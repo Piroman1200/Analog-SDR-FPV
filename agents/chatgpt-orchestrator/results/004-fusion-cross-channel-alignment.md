@@ -65,11 +65,11 @@ A field sequence is local to one decoder. It exists to distinguish repeated fiel
 ### Establishing correspondence
 
 1. **Standard gate:** only compare sources that agree on PAL/NTSC. A standard change invalidates the current pair model and pending line matches.
-2. **Field-start evidence:** use timestamped field-boundary observations, parity and expected alternating-field cadence to associate candidate fields. Require temporal consistency across successive field boundaries; do not accept one isolated coincidence.
+2. **Field-start evidence:** use timestamped field-boundary observations, parity and expected alternating-field cadence to maintain candidate field associations. Initial parity/acquisition history may leave more than one plausible pairing; preserve all still-plausible candidates (or mark the association unresolved) until successive observed field boundaries and row transitions disambiguate them. Do not collapse ambiguity using local field-sequence values, parity alone, or nearest timestamps alone; do not accept one isolated coincidence.
 3. **Picture-row correspondence:** once a field pair is associated, match active picture rows by their field-relative `picture_row`, with parity and standard still checked.
 4. **Timestamp gate:** require the candidate row's hsync time to fall within the current predicted inter-source timing envelope. The envelope is learned from observations and must include measured timestamp jitter, receiver-path delay and estimator uncertainty.
 5. **Continuity gate:** reject matches that cross either source's `stream_epoch`, a field-sequence discontinuity, standard change, or a gap/reacquisition event.
-6. **Ambiguity handling:** if two possible fields/rows fit the envelope, mark correspondence ambiguous and do not fuse those rows. Wait for more evidence or fall back to one complete source row.
+6. **Ambiguity handling:** if multiple field/row pairings fit the envelope, preserve the unresolved candidate set / ambiguous state and do not fuse those rows. Wait for observed transitions and additional evidence, or fall back to one complete source row. Never silently choose the nearest timestamp when field identity remains ambiguous.
 
 This is deliberately not a nearest-timestamp-only matcher: NTSC/PAL field parity, field cadence and row identity provide independent constraints. A local line counter alone is never sufficient.
 
@@ -101,9 +101,9 @@ For two matched source rows, estimate the time offset:
 
 A first-order coordinate transform into the reference grid is:
 
-`x_ref = x_i + delta_t_i / tau_px_ref`
+`x_ref = x_i * (tau_px_i / tau_px_ref) + (t0_i - t0_ref) / tau_px_ref`
 
-This sign convention follows from equating the estimated capture times of the same horizontal scene point. Verify the sign and fractional-pixel rounding with synthetic replay patterns (vertical bars and known horizontal shifts) before implementation.
+This is the general first-order time-coordinate transform: it accounts for both the active-origin offset and a potentially different pixel period in each decoder. The simpler offset-only form is valid only when `tau_px_i == tau_px_ref` (or when the measured difference is negligible over the active width); that assumption must be stated and tested if scale is disabled in an initial implementation. The sign follows by equating estimated capture times: `t0_i + x_i*tau_px_i = t0_ref + x_ref*tau_px_ref`. Verify sign, scale and fractional-pixel rounding with synthetic replay patterns (vertical bars and known horizontal shifts) before implementation.
 
 Important distinctions:
 
@@ -213,3 +213,14 @@ This task does not choose the final pixel-region width or quality score; those b
 ## HANDOFF
 
 Reviewer: independently challenge the field-association model, timestamp mapping, horizontal transform sign, uncertainty handling, and bounded-queue policy. Verify that local decoder counters are never treated as cross-receiver IDs. Implementation remains blocked until FUS-001's callback/metadata contract is accepted and synthetic replay tests establish numeric gates.
+
+
+## REVIEW CORRECTIONS — 2026-12-09
+
+This revision resolves the initial independent-review findings:
+
+- Horizontal registration now uses the general pixel-period ratio transform. Offset-only registration is a constrained special case that assumes equal pixel periods and must be justified by measured residuals.
+- Field association explicitly preserves unresolved alternatives when acquisition history or initial parity leaves multiple plausible pairings. Local sequence counters and nearest-timestamp selection cannot resolve that ambiguity.
+- The source-line timestamp remains distinct from delayed callback/draw-completion time; timestamp uncertainty and validity must travel with the observation.
+
+This remains a design proposal dependent on acceptance of the corrected FUS-001 contract and replay-derived numerical gates. No application source or tests were changed.
