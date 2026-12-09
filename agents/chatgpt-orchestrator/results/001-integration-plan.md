@@ -156,3 +156,28 @@ Do not start a fusion scheduler or pixel selector against the current provisiona
 - PAL/NTSC comb-delay and field-rollover tests.
 
 This review did not modify application source and did not run builds or tests.
+
+
+## REVIEWER DELIVERABLES DISCOVERED — 2026-12-09
+
+The reviewer queue has now produced three additional open, unmerged documentation PRs. These are deliverables available for integration, not evidence that the underlying hardware or runtime has been validated:
+
+| Work package | Pull request | Integration status |
+|---|---:|---|
+| UP-001 upstream/provenance audit | #29 | Submitted; independently review before relying on changed provenance statements |
+| HW-001 RTL8812BU adapter feasibility | #30 | Submitted; CF-924AC V2 remains conditional pending exact VID:PID / board enumeration; BL-M8812EU2 is not a drop-in for the current 8812BU path |
+| TEST-001 replay/regression strategy | #31 | Submitted; useful test/CI plan, but no build or test run is claimed |
+
+The reports explicitly distinguish source/manufacturer evidence from unknowns and do not claim physical adapter enumeration, RF testing, native build validation or CI execution. PRs #29–#31 remain open and are not yet part of `main`.
+
+HOST-001 (#21) is still a reviewer-owned dependency; no corresponding PR was present in the open-PR snapshot used for this update.
+
+### Revised sequencing and next action
+
+1. Keep FUS-001 (#24) as the immediate blocker. Its review comments on tracked line-grid origin, event-time metadata capture, delayed comb colour validity and sample-time convention must be resolved in the report before any callback implementation.
+2. Keep FUS-002 (#25) provisional until FUS-001 is settled; its registration model must consume source-line time and preserve ambiguous field pairing rather than infer identity from local counters.
+3. Review the newly submitted UP-001, HW-001 and TEST-001 reports; integrate only verified findings. The HW-001 conditional adapter result and UP-002 study must be reconciled before hardware purchase or multi-adapter implementation.
+4. RT-001 (#26) and HOST-001 (#21) must be reconciled before multi-adapter runtime implementation.
+5. TEST-001 provides a path to deterministic regression, but the next code change remains gated on a reproducible build and a specific test for the callback contract.
+
+No source implementation, build, CTest run, replay, RF measurement or hardware validation was performed by this status update.
