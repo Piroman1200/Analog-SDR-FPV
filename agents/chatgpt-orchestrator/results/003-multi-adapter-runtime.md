@@ -28,7 +28,7 @@ The receiver callback `on_bank()` copies the bank and its metadata into that Rad
 
 ### Existing queue and failure behaviour
 
-- Radio bank queue: `_qcap = 512`, documented as approximately 100 ms at 40 MS/s (`native/radio/radio.h`, bank-queue members near the end of the class).
+- Radio bank queue: `_qcap = 512`, documented as approximately 100 ms at 40 MS/s (`native/radio/radio.h:269-283`).
 - Decode queue: `DecodeQueue::kCap = 128`, documented as approximately 26 ms at 40 MS/s. On overflow, the oldest block is dropped and its `gap` flag is propagated (`native/radio/decode_queue.h:24-42`; `native/radio/thread_queue.h:20-45`).
 - DSP loop checks receiver status and marks the Radio dead when the receiver stops; it does not transparently construct a replacement receiver in that path (`native/radio/radio.cpp:352-388`).
 - Stream generation/sequence changes mark gaps. A new analog `FrontEnd` is created when rate or shift changes; a restarted stream can retain the decoder and re-phase (`native/radio/radio.cpp:515-535, 602-634`).
