@@ -14,7 +14,7 @@ The existing code has the required separation point:
 
 - `FrontEnd` constructs one `Decoder` in its constructor; `FrontEnd::decode()` feeds that decoder. The public header documents that `feed()` and callbacks are single-threaded on the caller's thread. See `native/dsp/video.cpp:41-47, 875-881` and `native/dsp/video.h:4-7, 142-159`.
 - Each `Decoder` instance owns its own sample counter and line grid (`n`, `T`, `line_start`, `line_idx`), field state (`cur_field`, `field_line0`), stream epoch, `FieldRhythm rhythm`, `LineHold hold`, and `VertSync vert`. See `native/dsp/video.cpp:132-184, 210-217`.
-- Horizontal tracking is performed by `track()` / `on_hsync()`; a missing pulse freewheels, while a run of off-grid pulses can re-phase the grid. See `native/dsp/video.cpp:234-280, 638-? `.
+- Horizontal tracking is performed by `track()` / `on_hsync()`; a missing pulse freewheels, while a run of off-grid pulses can re-phase the grid. See `native/dsp/video.cpp:236-280, 763-873`.
 - `close_line()` calls the independent `VertSync::line()`, passes detected field starts to `FieldRhythm`, and uses `FieldRhythm::overdue()` for vertical flywheel field starts. See `native/dsp/video.cpp:638-685, 688-705`, `native/dsp/vert_sync.cpp:8-35`, and `native/dsp/field_rhythm.h:21-60`.
 - `LineHold` owns the weak-signal fold/holdover state and returns a next line position and possible re-phase. See `native/dsp/line_hold.h:72-80, 116-125` and `native/dsp/video.cpp:707-735`.
 
@@ -93,7 +93,7 @@ The minimum useful record should carry:
 | `hsync_sample`, `active_start_sample` | Decoder-local sample coordinates | Existing `LineInfo::ls`; derive active start from standard window |
 | `source_hsync_time` | Host steady-clock estimate of source hsync time | **New**; derive from `blk_t`, `blk_end`, `ls`, and `fs`, then preserve through comb delay |
 | `hsync_locked`, `holdover` | Distinguish direct hsync lock from line-grid hold | Existing `locked` argument and `hold.holding()` |
-| `colour_valid` | Whether the line has usable decoded colour | Existing `LineColour::on` / `LineInfo::colour` |
+| `colour_valid` | Whether the line has usable decoded colour | Existing `LineColour::on` result from `colour()`; the comb path must carry it with the delayed line |
 
 Do not invent a scalar per-line confidence from aggregate `DecoderStats`. Expose the facts above first; a later quality-scoring task can combine explicitly available per-line observations and aggregate diagnostics with documented freshness.
 
