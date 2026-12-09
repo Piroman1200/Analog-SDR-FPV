@@ -184,7 +184,25 @@ The current `Radio` class explicitly owns one `std::unique_ptr<wsdr::Receiver>`.
 
 All CPU numbers are estimates, not measured performance. They assume independent DSP/decoder work per receiver and near-linear scaling with sample rate. The Pi 5 must be benchmarked before declaring a supported receiver count.
 
-## 9. Handoff and limits
+## 9. Code references
+
+- [Native CMake targets and platform conditionals](../../../native/CMakeLists.txt)
+- [Radio class and single-receiver ownership](../../../native/radio/radio.h)
+- [Radio transfer depth and watch pipeline](../../../native/radio/radio.cpp)
+- [Linux CPU affinity / priority handling](../../../native/radio/thread_placement.cpp)
+- [AArch64-friendly compiler vector types](../../../native/dsp/vec.h)
+- [GLES3 video renderer](../../../native/render/video_renderer.cpp)
+- [Android JNI / Surface boundary](../../../native/jni/fpvdroid_jni.cpp)
+- [Desktop live receiver tool](../../../native/tools/kp_live.cpp)
+- [Desktop build script](../../../scripts/build-desktop.sh)
+- [Nix development shell](../../../shell.nix)
+- [wifi-sdr stream bank format](https://github.com/gilankpam/wifi-sdr/blob/6b70d2275b29afbd179b0bceaecba2c1c16db2b4/src/stream88xx.h)
+- [wifi-sdr 16 KiB libusb transfer buffers](https://github.com/gilankpam/wifi-sdr/blob/6b70d2275b29afbd179b0bceaecba2c1c16db2b4/src/bulkin88xx.h)
+- [wifi-sdr USB rate and two-path capability](https://github.com/gilankpam/wifi-sdr/blob/6b70d2275b29afbd179b0bceaecba2c1c16db2b4/src/receiver.cpp)
+- [Raspberry Pi 5 USB power budget](https://www.raspberrypi.com/documentation/computers/raspberry-pi.html)
+- [Raspberry Pi 5 thermal guidance](https://www.raspberrypi.com/news/heating-and-cooling-raspberry-pi-5/)
+
+## 10. Handoff and limits
 
 - **Branch:** `reviewer/host-001`
 - **Deliverable:** `agents/chatgpt-reviewer/results/001-rpi5-host-portability.md`
