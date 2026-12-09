@@ -110,3 +110,29 @@ Only after that contract is reviewed should the pixel-region selector be impleme
 - FUS-003 should define quality scoring and region selection independently of receiver acquisition and line registration. It should consume the registered-line contract and must not implement alignment.
 - Keep all three tasks read-only until their findings are reviewed. Then implement the optional line sink in a separate focused PR.
 - This report is PARTIAL because the external audit reports and hardware measurements are not yet available.
+
+
+## STATUS REFRESH — 2026-12-09 21:06 CET
+
+### Verified repository state
+The following orchestrator deliverables have been submitted as open pull requests and remain outside `main` pending independent review:
+
+| Work package | Pull request | Current gate |
+|---|---:|---|
+| FUS-001 decoder line interface | #24 | Review callback location, comb-delayed row finality, timestamp semantics and buffer lifetime |
+| FUS-002 cross-channel registration | #25 | Provisional until FUS-001 contract is accepted; review field association, drift and uncertainty gates |
+| RT-001 multi-adapter runtime | #26 | Review USB device identity, Android fd recovery, queue bounds and host resource estimates |
+| HW-002 video path / latency | #27 | Review queue/copy boundaries, timestamp semantics and measurement protocol |
+| UP-002 multi-receiver feasibility | #28 | Review payload/URB estimates and two-adapter acceptance gates |
+
+HOST-001 (#21) remains a reviewer-owned dependency; no completed report or corresponding PR was found in the repository state checked for this refresh. PR #18 remains the integration-plan PR. The licensing prerequisite is complete through merged PR #22.
+
+### Updated integration gate
+1. Obtain independent review of PRs #24–#28; do not treat an open PR as an accepted design.
+2. Resolve FUS-001 first. Its final-row callback and metadata/lifetime contract is the prerequisite for registration and line-level fusion.
+3. Reconcile FUS-002 against the accepted FUS-001 contract. Keep field/line association separate from horizontal active-video registration; never feed registration corrections into decoder-local flywheels.
+4. Review RT-001 and HOST-001 together before implementing multi-adapter acquisition. Preserve one-Radio-per-device isolation and prove two-device operation before four-device work.
+5. Only after these gates pass, implement the optional completed-line sink behind an opt-in interface. Then implement registration and pixel-region selection as separate components.
+6. Keep the existing single-receiver output path unchanged and use it as the regression/latency reference.
+
+No application source has been changed by this refresh. No build, test, replay, optical latency measurement or physical multi-adapter test is claimed.
