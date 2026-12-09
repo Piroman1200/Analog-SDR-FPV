@@ -151,3 +151,41 @@ This revision resolves the initial independent-review findings and supersedes th
 5. **No calibrated confidence:** the record exposes observations and validity, not a fabricated scalar confidence or an assumed cross-device timestamp accuracy.
 
 The exact callback ABI remains a proposal. This report is still design-only; no application source, build or test was changed by this correction.
+
+## FOLLOW-UP SOURCE AUDIT — FINAL-ROW HANDOFF DETAILS (2026-12-09)
+
+A second pass over native/dsp/video.cpp, native/dsp/line_separator.h and native/dsp/line_separator.cpp confirms the common completion point and exposes a specific metadata propagation requirement.
+
+### Existing completion path
+
+- **Notch path:** notch_line() calls drawer.draw(field_row(l.k), ...) and then row_drawn(l.k). The original LineInfo l is still in scope, and l.colour was populated immediately before drawing.
+- **Comb path:** comb_line() stores {field, k, stream_epoch} in LineSeparator::Place; sep.take() and sep.refer(colour(...)) process the current line. sep.draw() returns the delayed middle row only after the required NTSC/PAL neighbour is present. LineSeparator::draw() has the delayed row's mid.at and mid.col available, but its current API returns only bool.
+- Both paths converge at row_drawn(k). It is a suitable completion notification point, but it does not currently receive the delayed row's original metadata.
+
+### Required narrow API adjustment
+
+Do not reconstruct the comb row's metadata from current decoder state in comb_line(). Extend the separator draw result (e.g. an output Place/completed-line record populated from mid.at) so the caller receives the identity and metadata of the exact row whose pixels were written. Extend Place or the retained line record with the original line's captured observations, at minimum:
+
+- tracked line-grid sample coordinate (l.ls);
+- field/parity and field-relative picture row;
+- stream epoch, plus owner-supplied decoder-instance and input-stream generations;
+- hsync-locked and holdover-at-line-event flags;
+- source-line time estimate and timestamp-validity state;
+- line-local colour/burst validity and PAL V-switch metadata (and any colour phase/quality observation the selector actually consumes).
+
+For the notch path, pass the same completed-line record from LineInfo to the shared handoff. For the comb path, return the retained record for mid from LineSeparator::draw. The common handoff should receive (completed row pixels, completed row metadata) together, before any subsequent field/row can overwrite the backing storage.
+
+### Important timing clarification
+
+The existing row_drawn() timestamp is a **row-completion / newest-sample-used** timestamp, used by LineTimes; it is not the tracked line-origin time. Keep both values. The line-origin estimate is tied to l.ls and the block timestamp convention already corrected above. The callback-arrival time, if useful for profiling, is a third separate measurement and must not enter cross-channel source-time registration.
+
+### Regression implications
+
+A callback test must assert the returned Place/metadata identifies the delayed middle row, not the newest comb input row:
+- NTSC: delayed middle row is one field row behind the newest row;
+- PAL: delayed middle row is two field rows behind the newest row;
+- field rollover and sep.forget() must not emit stale rows across the field/epoch boundary;
+- invalid/missing sample-ring data may still produce a completed black/grey row; metadata validity must distinguish this from a valid colour row;
+- callback disabled: existing FrameSink pixels, strip boundaries and LineTimes remain unchanged.
+
+This is still a source-audit/design update. No application source or tests were modified.
