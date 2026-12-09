@@ -17,12 +17,13 @@ The fusion stage is downstream of each receiver's own RF acquisition, FM demodul
 ## 2. Processing pipeline
 
 1. **Independent receiver pipelines** — each dongle produces its own decoded video and receiver-health telemetry.
-2. **Line/field identification** — identify PAL/NTSC mode, field parity, line number and horizontal sync position for every source.
-3. **Timing alignment** — associate corresponding lines and estimate horizontal phase/offset. Track drift continuously; do not assume independent dongles share a sample clock.
-4. **Readiness gate** — only admit sources whose line identity and horizontal alignment are within configured limits. A source that loses sync or exceeds the alignment tolerance is temporarily ineligible.
-5. **Local quality estimation** — calculate quality/confidence for each source around each output region.
-6. **Region selection** — choose the eligible source with the highest score for each region, with a small hysteresis margin to avoid rapid source flapping.
-7. **Streaming output** — emit the selected pixels as soon as the region decision is available. Keep buffering bounded to the minimum needed for alignment and scoring.
+2. **Per-channel flywheel synchronisation** — run an independent horizontal flywheel synchroniser for every receiver/channel. Each instance maintains its own timing estimate and sync confidence, rides through missing or noisy sync pulses, and reacquires lock independently. Maintain the corresponding vertical/field state per channel as well; never share flywheel phase, loop-filter state or lock state between receivers.
+3. **Line/field identification** — identify PAL/NTSC mode, field parity, line number and horizontal sync position for every source using that channel's own recovered timing.
+4. **Inter-channel timing alignment** — after independent flywheel recovery, associate corresponding lines and estimate residual horizontal offset and clock drift between sources. Flywheel sync is not a substitute for cross-channel registration.
+5. **Readiness gate** — only admit sources whose line identity and horizontal alignment are within configured limits. A source that loses sync or exceeds the alignment tolerance is temporarily ineligible.
+6. **Local quality estimation** — calculate quality/confidence for each source around each output region.
+7. **Region selection** — choose the eligible source with the highest score for each region, with a small hysteresis margin to avoid rapid source flapping.
+8. **Streaming output** — emit the selected pixels as soon as the region decision is available. Keep buffering bounded to the minimum needed for alignment and scoring.
 
 Single-receiver mode must bypass fusion and retain existing behaviour and latency.
 
@@ -43,7 +44,7 @@ Do not lock these values as final defaults until synthetic and recorded-stream t
 
 Start with explainable, independently logged features. Candidate features, subject to availability in the decoder:
 
-- **Sync confidence:** line/field lock state, horizontal sync timing stability and recent sync-loss events.
+- **Sync confidence:** per-channel flywheel lock state, line/field lock state, horizontal timing stability, phase-error history and recent sync-loss events.
 - **Luma noise:** robust local high-frequency/noise estimate; distinguish noise from genuine edges where possible.
 - **Clipping/overload:** fraction of samples near decoder limits and evidence of RF/ADC overload.
 - **Chroma confidence:** colour-burst lock/phase confidence and PAL/NTSC colour-decoder validity. A chroma failure should not automatically discard usable luma if the output format can represent that distinction.
@@ -57,7 +58,10 @@ Do not use RSSI alone as the region-quality score: received power is not equival
 ## 5. Timing and colour correctness
 
 - Align corresponding active-video samples, not merely line-start callbacks.
-- Preserve PAL/NTSC line cadence, field parity, active-video start and pixel/sample clock metadata.
+- Preserve PAL/NTSC line cadence, field parity, active-video start and pixel/sample clock metadata from each channel's independent flywheel synchroniser.
+- Give every channel its own flywheel loop/filter state, oscillator or numerically controlled phase accumulator, holdover state, acquisition state and lock-quality telemetry. Do not couple these states across receivers.
+- The flywheel should coast through absent or corrupted sync pulses using its recent period/phase estimate, with bounded holdover and explicit confidence decay; reacquisition must be controlled to avoid abrupt line timing jumps.
+- Keep per-channel flywheel recovery separate from the later cross-channel alignment estimator: each decoder first recovers a stable local raster, then fusion registers those rasters to a common output coordinate system.
 - Account for horizontal offset and clock-rate drift. Re-estimate alignment over time and reject a source when uncertainty exceeds the safe limit.
 - Do not splice a region across sources if their sample positions are not registered closely enough.
 - Treat chroma carefully: PAL phase alternation and NTSC colour-subcarrier phase mean that matching luma coordinates alone may not guarantee compatible chroma. The first implementation copies a complete decoded pixel (all components) from one source for each region.
@@ -85,19 +89,23 @@ The fusion stage must not add an unbounded queue or block the single-receiver ac
 
 Inspect the existing decoder/render interfaces and document the actual pixel format, line callback timing, PAL/NTSC metadata, field representation and buffer ownership. Define a narrow input contract for a decoded line plus timing/quality metadata. Add deterministic synthetic fixtures with two sources, known horizontal offsets, noise and dropouts.
 
-### Stage B — alignment only
+### Stage B — independent flywheel synchronisation
 
-Implement and test line/field association and horizontal offset/drift estimation without changing displayed pixels. Report when a source is eligible. Test clock-rate mismatch and intermittent sync loss.
+Implement or expose one independent horizontal flywheel synchroniser per receiver/channel, including per-channel vertical/field tracking, holdover, confidence decay and reacquisition. Verify that loss or corruption of sync in one channel does not perturb any other channel. Test missing pulses, noisy pulses, line-period variation and clock-rate mismatch.
 
-### Stage C — selector prototype
+### Stage C — cross-channel alignment only
+
+Implement and test line/field association and residual horizontal offset/drift estimation after each channel has recovered its own raster, without changing displayed pixels. Report when a source is eligible.
+
+### Stage D — selector prototype
 
 Implement configurable hard selection at 2/4/8/16-pixel granularity. Initially use synthetic inputs and offline replay. Keep the one-source path as a strict bypass. Compare against best-whole-line selection.
 
-### Stage D — quality model
+### Stage E — quality model
 
 Add local quality features incrementally, log scores and decisions, and tune against repeatable clean/noisy/fading recordings. Add hysteresis only after measuring switching behaviour.
 
-### Stage E — live two-receiver validation
+### Stage F — live two-receiver validation
 
 Only after replay tests pass, test two physically independent receivers. Record hardware revisions, USB topology, driver/kernel, sample rate, RF conditions, timing drift, CPU, USB throughput, dropped blocks, and glass-to-screen latency. Four receivers are out of scope until two-receiver results justify scaling.
 
@@ -108,7 +116,10 @@ Only after replay tests pass, test two physically independent receivers. Record 
 - One receiver degraded in only selected regions: selector changes source at region boundaries.
 - Known horizontal offsets: correct registration or explicit ineligibility.
 - Clock drift: alignment estimate tracks drift and rejects unsafe regions.
-- Sync loss / dropped line / field-parity mismatch: invalid source is excluded.
+- Sync loss / dropped line / field-parity mismatch: only the affected channel's flywheel loses confidence; other channels remain undisturbed.
+- Flywheel holdover: missing/noisy sync pulses cause bounded coast-through, confidence decay and stable reacquisition without uncontrolled phase jumps.
+- Independent-loop isolation: perturbing one channel's sync timing must not change another channel's flywheel state.
+- Cross-channel registration: independently recovered rasters are aligned before region selection.
 - PAL and NTSC: correct line and field association; no chroma phase discontinuities at source boundaries.
 - Region sizes 2, 4, 8 and 16: compare artifacts, switching rate and added latency.
 - No valid source: existing no-signal/concealment behaviour remains intact.
@@ -123,10 +134,11 @@ Only after replay tests pass, test two physically independent receivers. Record 
 
 ## 10. Open questions to resolve from source inspection
 
-1. What exact decoded pixel format and colour representation does the current analog decoder expose?
-2. Can the decoder expose stable line number, field parity, active-video start and per-line confidence without extra buffering?
-3. Is the current renderer fed complete lines, strips, or another chunk size?
-4. Which decoder signals can quantify chroma-burst validity and local noise?
-5. What horizontal registration tolerance is achievable with the current independent RTL8812BU clocks?
+1. Does the current decoder already implement a flywheel sync loop, and can it be instantiated independently for every receiver/channel?
+2. What exact decoded pixel format and colour representation does the current analog decoder expose?
+3. Can the decoder expose stable line number, field parity, active-video start and per-line confidence without extra buffering?
+4. Is the current renderer fed complete lines, strips, or another chunk size?
+5. Which decoder signals can quantify chroma-burst validity and local noise?
+6. What horizontal registration tolerance is achievable with the current independent RTL8812BU clocks?
 
 These are implementation gates. Do not invent interfaces or duplicate the decoder before answering them from the current source.
