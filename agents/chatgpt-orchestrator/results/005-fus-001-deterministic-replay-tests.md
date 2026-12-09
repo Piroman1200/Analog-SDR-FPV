@@ -1,0 +1,148 @@
+# FUS-001 — Deterministic replay test plan for line-time and delayed-row contracts
+
+- **TASK ID:** FUS-001 follow-up
+- **STATUS:** TEST DESIGN ONLY — no callback implementation or tests added
+- **Baseline:** `main` at `ac67c50977622743abee74ae7742a9608c75d617`
+- **Related design:** PR #24, `agents/chatgpt-orchestrator/results/002-fusion-decoder-line-interface.md`
+- **Existing test harness:** `native/tests/decoder_tests.cpp`, `native/tests/decoder_tests.h`
+- **Purpose:** convert the reviewed timestamp and comb-delay semantics into deterministic, bounded regression tests before adding the completed-line callback.
+
+## 1. Existing test infrastructure
+
+The decoder tests already generate deterministic synthetic NTSC/PAL discriminator streams, feed them in fixed-size blocks, and validate frame pixels, strip ordering, field cadence, and `LineTimes`. The shared `feed()` helper supplies each block's final-sample timestamp as:
+
+```cpp
+kT0 + double(at + block.size() - 1) / kFs
+```
+
+This matches the decoder contract that `t_end` is the time at which sample `blk_end - 1` was taken. The current `frames_say_when_their_lines_were_taken()` test checks approximate frame span and timestamp ordering, but it does not yet test chunk-size invariance, explicit one-sample indexing, line-origin versus row-completion timestamps, or the delayed comb row's identity.
+
+The existing harness is preferable to a wall-clock replay for these cases: generated samples and timestamps are deterministic and repeatable, and the tests do not need USB hardware or sleeping.
+
+## 2. Timestamp mapping: pure arithmetic test
+
+Before exposing timestamps in a line record, factor the sample-coordinate conversion into a small pure helper with a documented contract. Keep it independent of decoder state:
+
+- Inputs: exclusive block end `blk_end`, tracked line-grid coordinate `ls` (fractional sample coordinate allowed), sample rate `fs`, and `blk_t` (time of sample `blk_end - 1`).
+- Output: tracked line-origin time estimate, or invalid when `blk_t == 0`, `fs <= 0`, or inputs are non-finite / out of the supported range.
+- Formula: `blk_t - ((blk_end - 1) - ls) / fs`.
+- Name and documentation must say **tracked line-origin estimate**, not measured hsync edge.
+
+Required deterministic cases:
+
+1. **Last sample:** `ls == blk_end - 1` returns exactly `blk_t`.
+2. **One sample earlier:** `ls == blk_end - 2` returns `blk_t - 1/fs`; this catches the exclusive-end off-by-one.
+3. **Fractional grid:** `ls == blk_end - 1.25` returns `blk_t - 0.25/fs` within a floating-point tolerance derived from the time magnitude.
+4. **Earlier line:** known integer and fractional offsets across several line periods produce the analytically expected result.
+5. **Sample-rate scaling:** the same sample offset at two sample rates yields the corresponding inverse-rate time offset.
+6. **Unknown time:** zero `blk_t` remains explicitly invalid; it must not be interpreted as a real epoch timestamp.
+7. **Invalid arguments:** zero/negative/non-finite sample rate, non-finite `ls` or `blk_t`, and impossible sample coordinates are rejected or marked invalid according to the helper's explicit API.
+8. **Large counters:** use sample coordinates above 2^32 to catch accidental narrowing; preserve integer sample counters until the fractional subtraction is needed.
+
+Do not assert calibrated cross-device accuracy in this unit test. It validates arithmetic and indexing only.
+
+## 3. Decoder replay: block-boundary invariance
+
+Add a helper that feeds the same generated `Signal` using configurable block sizes while calculating each block's timestamp from its actual last sample. Run the same signal through fresh decoder instances with these block sizes:
+
+- 1 sample (edge case; use a short signal because this is intentionally expensive);
+- 257 samples (non-power-of-two boundary);
+- 4096 samples (current baseline);
+- 8191 samples (different large boundary);
+- one block containing the entire test signal.
+
+For NTSC and PAL, and for comb disabled/enabled:
+
+- compare final frame pixels exactly against the 4096-sample baseline;
+- compare frame count, frame dimensions, strip boundaries and `LineTimes`;
+- assert timestamps remain ordered and valid when supplied;
+- assert the timestamp associated with a given emitted frame does not depend on where decode blocks happened to end.
+
+If one-sample feeding is too slow for the full picture generator, limit it to a short deterministic signal and keep the other sizes on the full fixture. Never weaken the test by using wall-clock timestamps.
+
+## 4. Source-line time versus row-completion time
+
+The new line record must expose two different times:
+
+- **source-line time estimate:** derived from the original `LineInfo::ls` and the block timestamp convention; preserved through comb buffering;
+- **row-completion time:** time associated with the newest samples required to finish/draw the row, equivalent in concept to the existing `row_drawn()` / `LineTimes` timing.
+
+Add assertions that these values are not silently substituted for one another:
+
+- In notch mode, the completed record refers to the current source line.
+- In comb mode, the completed record refers to the delayed middle line, while row completion occurs after the required lower neighbour has arrived.
+- The source-line timestamp remains tied to the delayed middle line, not recomputed from the current input line or from callback arrival.
+- The completion timestamp is monotonic and is not used as the cross-channel registration timestamp.
+
+Do not require a fixed numerical callback delay from wall clock. Derive expected sample-domain delay from the generated line sequence and the standard's lag.
+
+## 5. Comb metadata and final-row drain
+
+The current separator stores `Place{field, k, epoch}` and `draw()` returns only `bool`. The implementation must return the exact retained metadata for the middle row whose pixels were written. Test using unique synthetic metadata per source line (e.g. line sequence, source sample coordinate, event-time lock/holdover flags, colour-valid flag and stream epoch).
+
+Required assertions:
+
+| Case | Expected completed row |
+|---|---|
+| NTSC comb | middle row is one picture row behind newest comb input |
+| PAL comb | middle row is two picture rows behind newest comb input |
+| Field rollover | no row from the previous field is mislabelled as the new field |
+| `sep.forget()` / stream epoch change | no stale row is emitted across the discontinuity |
+| Missing ring samples | a rendered black/grey row may complete, but metadata reports missing/invalid samples |
+| Invalid burst | row identity remains correct; colour validity is false |
+| Final active row | the last eligible active picture row is delivered before field storage is reused or overwritten |
+
+Test event-time metadata by changing decoder lock/holdover/colour state after the source line was inserted but before the delayed row is drawn. The emitted record must retain the original line's captured values, not the later live state.
+
+For PAL, include both V-switch phases. Preserve the actual per-line V-switch/burst validity needed downstream; do not infer it from the delayed draw event.
+
+## 6. Single-receiver regression / callback opt-in
+
+The optional callback must be disabled by default. With it disabled:
+
+- output pixels are byte-identical to the current baseline;
+- `FrameSink` callback count and order are unchanged;
+- strip `y0/y1` boundaries are unchanged;
+- `LineTimes` values are unchanged;
+- decoder statistics and sync acquisition/rephase counts are unchanged.
+
+With callback enabled but a callback that only records metadata:
+
+- existing `FrameSink` output remains identical;
+- callback order is deterministic;
+- callback pixel pointer is only consumed during callback invocation;
+- no callback can retain a pointer into decoder-owned field storage after return.
+
+Do not add full-frame copies to make this test pass. The callback's consumer-side copy/slot ownership belongs to the bounded fusion ring.
+
+## 7. Two-decoder independence test
+
+Feed two fresh decoder instances concurrently or in an interleaved deterministic schedule:
+
+- decoder A receives clean NTSC;
+- decoder B receives PAL or a deliberately interrupted/re-phased NTSC stream.
+
+Assert that loss/reacquisition, field sequence, stream epoch and line metadata in B do not change A's output or counters. Do not compare local field sequence or line indices as shared identities.
+
+This is a decoder isolation test, not a proof of clock synchronisation between independent physical adapters.
+
+## 8. Bounded replay / CI requirements
+
+- Keep synthetic decoder tests synchronous and bounded; no sleeps or real-time pacing.
+- If recorded RF/IF replay is added later, define a fixed fixture list and deterministic sample/timestamp metadata. A missing fixture must be a clear skip/failure according to CI policy, not a silent pass.
+- A replay executable must return non-zero on assertion failure and have a hard CI timeout.
+- Test output should identify standard, comb mode, block size, fixture and failed invariant.
+- Keep hardware-only USB, RF and display timing tests separate from hardware-free PR gates.
+
+## 9. Acceptance gates
+
+1. Pure timestamp helper arithmetic tests pass, including the exclusive-end one-sample case and fractional sample coordinates.
+2. Existing decoder suite passes unchanged.
+3. Block-size replay produces identical frame pixels and equivalent timestamps.
+4. Completed-line metadata identifies the exact delayed comb middle row for NTSC and PAL.
+5. Field rollover, epoch reset and final-row drain tests pass.
+6. Callback-disabled output remains byte-identical to baseline.
+7. Two decoder instances demonstrate independent sync/field state.
+8. CI has a bounded timeout and machine-checked pass/fail.
+
+**Not claimed:** no implementation, build, unit-test execution, recorded RF replay, Pi 5 test or hardware validation is included in this design deliverable.
