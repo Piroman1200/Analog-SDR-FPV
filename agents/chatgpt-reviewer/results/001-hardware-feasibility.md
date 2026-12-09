@@ -129,11 +129,11 @@ For the LB-LINK module:
 **Pinned implementation sources**
 - [wifi-sdr README at pinned commit](https://github.com/gilankpam/wifi-sdr/blob/6b70d2275b29afbd179b0bceaecba2c1c16db2b4/README.md)
 - [wifi-sdr session.h at pinned commit](https://github.com/gilankpam/wifi-sdr/blob/6b70d2275b29afbd179b0bceaecba2c1c16db2b4/src/session.h)
-- [wifi-sdr receiver.cpp at pinned commit](https://github.com/gilankpam/wifi-sdr/blob/6b70d2275b29afbd179b0bceaecba2c1c16db2b4/src/receiver.cpp)
-- [fpvDROID USB device filter](../../android/app/src/main/res/xml/device_filter.xml)
-- [fpvDROID UsbLink](../../android/app/src/main/java/com/fpvdroid/app/UsbLink.kt)
-- [fpvDROID native radio](../../native/radio/radio.cpp)
-- [fpvDROID native CMake / radio target](../../native/CMakeLists.txt)
+- [wifi-sdr receiver.cpp at pinned commit](https://github.com/gilankpam/wifi-sdr/blob/6b70d2275b29afbd179b0bceaecba2c1c16db2b4/src/receiver.cpp) and [USB mode switch](https://github.com/gilankpam/wifi-sdr/blob/6b70d2275b29afbd179b0bceaecba2c1c16db2b4/src/usbmode.cpp)
+- [fpvDROID USB device filter](../../../android/app/src/main/res/xml/device_filter.xml)
+- [fpvDROID UsbLink](../../../android/app/src/main/java/com/fpvdroid/app/UsbLink.kt)
+- [fpvDROID native radio](../../../native/radio/radio.cpp)
+- [fpvDROID native CMake / radio target](../../../native/CMakeLists.txt)
 - [Play RX Windows instructions and WinUSB requirements](https://github.com/scerstt/PlayRX/blob/8e7a3c02c07c98e503843f12e517a6e59a6df56c/README.md)
 
 ## Handoff
