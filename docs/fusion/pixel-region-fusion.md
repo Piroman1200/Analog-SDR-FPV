@@ -89,9 +89,9 @@ The fusion stage must not add an unbounded queue or block the single-receiver ac
 
 Inspect the existing decoder/render interfaces and document the actual pixel format, line callback timing, PAL/NTSC metadata, field representation and buffer ownership. Define a narrow input contract for a decoded line plus timing/quality metadata. Add deterministic synthetic fixtures with two sources, known horizontal offsets, noise and dropouts.
 
-### Stage B — independent flywheel synchronisation
+### Stage B — verify and expose existing per-decoder synchronisation
 
-Implement or expose one independent horizontal flywheel synchroniser per receiver/channel, including per-channel vertical/field tracking, holdover, confidence decay and reacquisition. Verify that loss or corruption of sync in one channel does not perturb any other channel. Test missing pulses, noisy pulses, line-period variation and clock-rate mismatch.
+The current decoder already contains per-instance horizontal line PLL/flywheel and vertical/field tracking state (including line closure, vertical sync and field rhythm). Do not implement a second flywheel algorithm by default. First verify the existing state is fully owned by each independent decoder instance, document lock/holdover/reacquisition behaviour from source and tests, and expose only the metadata needed downstream. Change the synchroniser algorithm only if a measured or source-demonstrated deficiency requires it. Test that loss or corruption of sync in one decoder instance cannot perturb another, including missing pulses, noisy pulses, line-period variation and clock-rate mismatch.
 
 ### Stage C — cross-channel alignment only
 
