@@ -136,3 +136,23 @@ HOST-001 (#21) remains a reviewer-owned dependency; no completed report or corre
 6. Keep the existing single-receiver output path unchanged and use it as the regression/latency reference.
 
 No application source has been changed by this refresh. No build, test, replay, optical latency measurement or physical multi-adapter test is claimed.
+
+
+## REVIEW FEEDBACK POSTED — 2026-12-09
+
+Independent-contract review notes have been posted to the open PRs:
+
+- **PR #24 / FUS-001:** clarify that LineInfo::ls is the decoder's tracked line-grid coordinate (PLL-smoothed / holdover-capable), not necessarily a raw measured hsync edge; capture lock/holdover flags at the original line event; carry the final line's colour-valid flag through the comb separator; define the inclusive/exclusive sample-time convention for blk_end and t_end.
+- **PR #25 / FUS-002:** consume the corrected line-origin semantics and preserve source-time separately from callback/draw-completion time; establish field pairing from observed row/field transitions and cadence, never local sequence-number equality; preserve ambiguity when initial parity cannot be resolved; document the equal-pixel-period assumption in the simplified horizontal transform.
+
+These comments are recorded on GitHub as review comments (PR #24 review 6268332232; PR #25 review 6268332766). They are not approvals. The design PRs remain open and require resolution before implementation.
+
+### Current implementation gate
+Do not start a fusion scheduler or pixel selector against the current provisional metadata. First settle the four FUS-001 metadata semantics above. Once accepted, implement the optional line callback as a small DSP-only change with:
+- no callback by default and byte-identical existing FrameSink output;
+- one shared final-row handoff for notch and comb paths;
+- original per-line metadata preserved through LineSeparator;
+- bounded, non-blocking consumer ownership (copy into a fixed-capacity slot; never retain the borrowed row pointer);
+- PAL/NTSC comb-delay and field-rollover tests.
+
+This review did not modify application source and did not run builds or tests.
