@@ -114,9 +114,9 @@ The pinned wifi-sdr source documents approximately 16 kB per bulk-IN transfer an
 | Configuration | Approx. posted memory per adapter | Two adapters | Four adapters |
 |---|---:|---:|---:|
 | 768 transfers × 16 KiB (current 40 MS/s watch depth) | 12 MiB | 24 MiB | 48 MiB |
-| 256 transfers × 16 KiB (wifi-sdr default at supported rates) | 4 MiB | 8 MiB | 16 MiB |
+| 64 transfers × 16 KiB (wifi-sdr default documented for 8812BU) | 1 MiB | 2 MiB | 4 MiB |
 
-These are arithmetic estimates. They show why per-adapter depth cannot be multiplied blindly. The current 768-depth choice was measured to reduce USB bank drops on a Pixel 8 Pro at 40 MS/s; reducing it without testing may trade memory use for stream gaps. The Pi 5 experiment must record the actual `usbfs_memory_mb`, URB depth, allocation failures and stream drops.
+These are arithmetic estimates. The pinned header describes a 256-transfer default for 8812CU at supported rates and 64 otherwise; the candidate 8812BU default is therefore 64, not 256. The current Radio overrides that default with depth 768 for a 40 MS/s USB 3 watch. That 768-depth choice was measured to reduce USB bank drops on a Pixel 8 Pro at 40 MS/s; reducing it without testing may trade memory use for stream gaps. The Pi 5 experiment must record the actual `usbfs_memory_mb`, URB depth, allocation failures and stream drops.
 
 ### Queueing
 
