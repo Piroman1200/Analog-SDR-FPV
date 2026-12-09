@@ -208,4 +208,6 @@ the one you tapped. fpvDROID builds on its radio and decoder and adds:
 [docs/development.md](docs/development.md) has the build steps, the phone and desktop test tools, and the exact
 rules behind the scan and the Spectrum tab.
 
-License: GPL-2.0 (wifi-sdr is GPL-2.0-only).
+## License
+
+The application and project source code are licensed under **GNU GPL version 2 only** (`GPL-2.0-only`). See [LICENSE](LICENSE). Third-party components retain their own licenses; see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). In particular, `third_party/wifi-sdr` and its `devourer` submodule are GPL-2.0-only, while `third_party/libusb` is LGPL-2.1.
