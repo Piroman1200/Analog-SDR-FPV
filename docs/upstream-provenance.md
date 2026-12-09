@@ -32,7 +32,7 @@ This register records the source lineage, immutable revisions and redistributed 
 - `patches/README.md` distinguishes Play RX-derived changes from additional fpvDROID-specific changes. The importing commit messages identify Play RX but do not record one upstream SHA for every adapted hunk. The two source snapshots above anchor the relevant upstream patch/code state; do not claim a line-for-line source mapping where the import history does not prove one.
 
 ### FPVDesktopWiFiReceiver
-- Original repository attribution: https://github.com/Pwn3dP4nd4/FPVDesktopWiFiReceiver (repository has since moved to https://github.com/me8myself/FPVDesktopWiFiReceiver).
+- Original repository attribution: https://github.com/Pwn3dP4nd4/FPVDesktopWiFiReceiver (the repository was subsequently renamed to https://github.com/Pwn3dP4nd4/FPV-PitScope).
 - License: root `LICENSE` is GNU GPL version 2.
 - Source revision: `70c14afc5994e9f8565a760ec6ef94fcdd706162` (2026-11-22), which contains `src/kp_ext/digital_scan.cpp` and `test/digital_scan_test.cpp`.
 - fpvDROID importing commit: `658301e60622472e9eba9019b43535d384aaa121`. It identifies the source paths and the upstream detector/test PRs. The ported paths are `native/dsp/digital.cpp` / `digital.h`, `native/tests/digital_tests.cpp` and `native/tools/digital_tx.h`.
