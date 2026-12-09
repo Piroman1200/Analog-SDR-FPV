@@ -1,0 +1,112 @@
+# TASK ORCH-001 — Integration plan for SDR-FPV
+
+STATUS: PARTIAL
+
+## FINDINGS
+
+### VERIFIED FACTS
+
+Baseline inspected at `main`, commit `c2c5d0d060855c08531a22630836767050178534` (2026-12-09).
+
+#### Dependency and module map
+
+| Layer | Paths / targets | Responsibility | Portability boundary |
+|---|---|---|---|
+| Android application | `android/app/src/main/java/com/fpvdroid/app/`, `android/app/build.gradle.kts` | Kotlin UI, USB permission/device lifecycle, app settings and presentation | Android framework; keep outside portable core |
+| Android native bridge | `native/jni/fpvdroid_jni.cpp` | JNI entry points, Android USB fd handoff, screen/radio ownership and logging | Android JNI / native window |
+| DSP | `native/dsp/`, CMake target `fpvdroid_dsp` | IQ front end, FM demodulation, sync/field tracking, PAL/NTSC colour and pixel-line rendering | Predominantly standard C++20; no Android APIs in the DSP target |
+| Radio / acquisition | `native/radio/`, CMake target `fpvdroid_radio` | RTL8812BU stream ownership, USB bank queue, DSP/decode threads, tuning, gain, recording, same-adapter antenna diversity | Tied to `wifi-sdr`, `devourer`, libusb and platform thread/USB support |
+| Rendering | `native/render/`, target `fpvdroid_render` when GLES is found | GLES 3 texture upload, view layout, front-buffer and display timing | GLES/EGL context supplied by host; renderer is not the decoder |
+| Web host | `web/`, `web/CMakeLists.txt`, `web/fpvdroid_web.cpp` | Emscripten build, WebUSB/libusb bridge, worker and page presentation | Demonstrates a second host path; requires Emscripten, JSPI, pthreads, shared memory and COOP/COEP |
+| Desktop tools | `native/tools/` | Replay, synthetic signal generation, live/simulated receiver and off-screen rendering | Useful for deterministic DSP and host-side integration |
+| Tests | `native/tests/` and CTest targets in `native/CMakeLists.txt` | Decoder sync, weak signal, radio rules, scan, screen, spectrum, digital and Wi-Fi regression | DSP tests can run without physical RF hardware |
+| External dependencies | `third_party/wifi-sdr`, `third_party/libusb`, `patches/` | USB/sample acquisition and platform integration | Pin exact gitlink revisions; audit patch provenance and licenses before modifying or redistributing |
+
+Submodule gitlinks at the inspected commit:
+- `third_party/wifi-sdr`: `6b70d2275b29afbd179b0bceaecba2c1c16db2b4`
+- `third_party/libusb`: `15a7ebb4d426c5ce196684347d2b7cafad862626`
+
+#### Existing decoder and radio flow
+
+1. `Radio::on_bank` copies USB banks into a bounded queue. The USB callback does not run DSP.
+2. `Radio::dsp_loop` consumes banks, manages watch/scan/sweep mode and stream restarts, then `handle_watch` unpacks samples.
+3. `Radio::new_front_end` creates one `FrontEnd` for the watched stream. `FrontEnd` owns one `Decoder`, one channel filter and its own DSP state.
+4. Demodulated blocks pass through `DecodeQueue` to `Radio::decode_loop`, which calls `FrontEnd::decode`.
+5. The internal `Decoder` tracks hsync, line PLL/flywheel, vertical sync and field rhythm. `close_line`, `VertSync`, `FieldRhythm`, `LineHold`, `SyncLevels`, colour/burst tracking and sample rings are all decoder-instance state.
+6. `render_line` draws a decoded line into a field buffer. With the comb filter enabled, `LineSeparator` can defer the final row until neighbouring lines are available.
+7. `row_drawn` knows when a field row is final and records its sample timestamp in `row_t`. Existing public output is `FrameSink`, with optional 32-row strips; there is no public final-line callback today.
+8. The renderer consumes frame/strip updates. It is not part of sync recovery.
+
+The present `Radio` owns one `FrontEnd` (`_fe`) and one watched stream. Its diversity combiner aligns and combines the two antenna paths from the same RTL8812BU adapter before decoding. It is not a multi-dongle fusion layer. A separate `Radio` / `FrontEnd` per physical receiver is the natural initial isolation boundary, subject to adapter-selection and USB acquisition work.
+
+### FUSION ARCHITECTURE CONSTRAINTS
+
+- **Independent flywheels are mandatory.** Each physical receiver must own its own `Radio`, `FrontEnd`, `Decoder`, hsync PLL/flywheel, vertical/field tracker, holdover/coast and reacquisition state. No shared sync loop, sync correction or lock state between receivers.
+- **Registration is downstream of decoding.** Independent decoders have independent sample clocks and line phase. Their local line counters cannot be treated as globally equivalent. A registration stage must associate decoded field/line observations using timestamps, field parity/standard, line timing and measured horizontal active-video offset, while tracking drift and confidence.
+- **Fusion granularity is spatial.** After line registration, choose a source for each small horizontal pixel region (initial sweep: 2, 4, 8 and 16 pixels). Copy complete decoded RGBX pixels from one receiver; do not blend independent composite waveforms or chroma values.
+- **Quality context may exceed output granularity.** A selector may decide every 2–4 pixels while scoring a wider local neighbourhood, so a single noisy pixel does not cause rapid source toggling.
+- **Line completion must be explicit.** A line is eligible for fusion only after its decoded pixels are final. In comb mode this can be delayed by the separator; the callback must originate after the final row draw, not merely when the source hsync closes.
+- **Single-receiver path is the reference.** One receiver must preserve current output bytes, frame cadence, strips, and latency. Fusion must be opt-in and must not add buffering to the baseline.
+- **No coherent-IQ assumption.** Ordinary RTL8812BU adapters are not known to share RF/sample clocks. IQ combining across independent dongles is out of scope unless hardware synchronization is demonstrated.
+
+### VERIFIED RISKS / UNKNOWNS
+
+- The repository's provenance register explicitly says there is no root license identified for the fpvDROID application and that each inherited component needs file-level provenance verification. Do not treat the fork relationship or README wording as blanket permission to redistribute modified code.
+- The current web target is a useful portability proof for the DSP/radio host split, but it does not establish native Windows support.
+- Multiple physical adapters need stable device enumeration/selection. Desktop `Radio::open(fd < 0)` currently asks the receiver layer for the first 8812BU; the Android path accepts an fd. A multi-adapter manager cannot rely on repeatedly opening the default first device.
+- USB bandwidth, root-hub topology, host scheduling, RF isolation, per-adapter tuning/gain differences and thermal/CPU load need measurements with two actual adapters before four-adapter work.
+- No FUS-001/FUS-002/FUS-003 result reports were available on `main` at this inspection. The existing dispatch board says its listed external tasks are prepared, not started. No agent execution or agreement is inferred here.
+
+## IMPLEMENTATION
+
+No application code changed in this task. This is a source-backed architecture and integration plan.
+
+### Staged plan
+
+| Stage | Work | Exit criteria |
+|---|---|---|
+| 0. Baseline and provenance | Complete hardware, DSP, USB and license audits; pin upstream revisions and notices | Exact source/commit/license map; unresolved licensing blockers explicitly listed |
+| 1. Single-receiver instrumentation | Establish repeatable recordings, lock/recovery, CPU, memory, USB-drop and glass-to-screen latency measurements | Reproducible baseline on supported RTL8812BU hardware; current tests pass |
+| 2. Decoder line interface | Add an optional final-line callback at the point a field row becomes final; expose pixels, width, field/line identity, standard/parity and sample timestamp; retain FrameSink unchanged | Existing decoder tests and output remain unchanged when callback is absent; callback lifetime and comb latency tested |
+| 3. Two-receiver acquisition | Open and identify two physical adapters deterministically; run independent Radio/FrontEnd instances and bounded queues | Both streams remain stable; no cross-coupled sync state; per-adapter loss/restart diagnostics |
+| 4. Cross-channel registration | Associate lines/fields by timestamp and observed raster; estimate horizontal offset and drift; confidence, holdover and reacquisition | Stable registration through realistic independent-clock drift and dropouts; bounded memory and latency |
+| 5. Pixel-region selector | Add a pure decoded-pixel selector; test region widths 2/4/8/16, hard source copy, quality hysteresis and invalid-source fallback | Deterministic unit tests; one-source exact pass-through; measured latency/CPU overhead |
+| 6. End-to-end two-receiver trial | Integrate line callback, registration and selector behind an opt-in mode | Replay evidence plus controlled RF test; no regression to single receiver |
+| 7. Four-receiver decision | Scale only after two-receiver results justify it | USB topology, CPU, memory and quality/latency measurements support four inputs |
+
+### Next implementation task (priority P0)
+
+Implement an **optional decoded-line sink in the DSP layer**, not a pixel selector or radio rewrite yet.
+
+Suggested contract (names illustrative; settle after the decoder audit):
+- `DecodedLine`: borrowed `const uint32_t *pixels`, `width`, `field_kind`, `field_line`, `VideoStd` identity, `LineTimes` or per-line sample timestamp, and quality/lock metadata.
+- `LineSink`: synchronous callback on the existing decode thread; pixel memory valid only for the callback.
+- Emit only after the row is final. In notch mode this is after `LineDrawer::draw`; in comb mode it is after `LineSeparator::draw` returns the row. `row_drawn` is the likely shared handoff point.
+- Keep `FrameSink` and its strip behavior unchanged. The line sink is optional and absent by default.
+- Do not expose the decoder's internal sample counter as a cross-device absolute line ID. Registration owns cross-device association.
+- Add callback tests for PAL/NTSC, fields/woven mode, comb on/off, dropped/invalid lines and timestamp monotonicity.
+
+Only after that contract is reviewed should the pixel-region selector be implemented as a separate pure-DSP component. This avoids prematurely binding selection logic to a frame-strip API or to a not-yet-final line.
+
+## TESTS
+
+- Source inspection only; no build or test command was run in this task.
+- Relevant existing regression targets identified: `kp_decoder_tests`, `kp_weak_signal_tests`, `kp_radio_tests`, plus the complete CTest suite.
+- Required future commands on a configured desktop build: `cmake --build <build-dir> --parallel` and `ctest --test-dir <build-dir> --output-on-failure`.
+- Hardware validation is not claimed.
+
+## CONCERNS
+
+1. Licensing/provenance remains a gate for any reuse or redistribution. New original work must still be reviewed against the repository's actual licensing basis before release.
+2. A line callback must not expose a row before comb dependencies make it final.
+3. `row_t` is currently recorded at row completion from the newest sample used; use this as a source timestamp, not as proof of cross-receiver raster identity.
+4. The current two-antenna combiner is a different problem from independent-dongle video fusion.
+5. The web and Android builds list DSP sources separately; any new DSP source must be added to both CMake source lists (and any other host target) or the build matrix will diverge.
+
+## HANDOFF
+
+- FUS-001 decoder/line-interface audit should be completed first.
+- FUS-002 should specify registration and drift handling using the actual line callback contract, not frame callbacks.
+- FUS-003 should define quality scoring and region selection independently of receiver acquisition and line registration.
+- Keep all three tasks read-only until their findings are reviewed. Then implement the optional line sink in a separate focused PR.
+- This report is PARTIAL because the external audit reports and hardware measurements are not yet available.
