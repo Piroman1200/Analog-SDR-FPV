@@ -47,6 +47,7 @@ Available decoder-local information:
 Not present in the current line callback/API:
 
 - a monotonically increasing field sequence identifier (the current `field` is parity 0/1, not a unique field number);
+- an explicit decoder-instance generation and input-stream generation/discontinuity token. `stream_epoch` changes on decoder re-phase, but a decoder can be recreated or input can be interrupted/restarted without providing a globally unique identity for queued observations;
 - a timestamp or source-sample coordinate carried through `LineSeparator::Place`;
 - a per-line completion callback or explicit row-buffer lease;
 - a cross-receiver line/field identity (and none should be inferred from local `line_idx` values).
@@ -59,11 +60,11 @@ Each decode block supplies `t_end`, the steady-clock time at which its last disc
 
 That existing value is a useful **decoder-time / latest-sample-at-draw** timestamp. It is not necessarily the timestamp of the original line's hsync or active-video origin, especially when the comb separator delays final drawing by one/two lines. A new line interface intended for cross-channel registration should preserve source-line timing from the original `render_line()` event and carry it through the comb separator, rather than timestamping only when the delayed row is painted.
 
-A candidate mapping for the original hsync edge is:
+`blk_end` is the exclusive end sample coordinate (`n + cnt`), while `blk_t` is the time at which the block's last sample (`blk_end - 1`) was taken. If `ls` is expressed in the same sample-coordinate system, the candidate mapping is therefore:
 
-`t_hsync = blk_t - (blk_end - ls) / fs`
+`t_hsync = blk_t - ((blk_end - 1) - ls) / fs`
 
-where `ls` is the decoder-local sample coordinate and `fs` is that decoder's discriminator sample rate. The active-video origin is separately described by `VideoStd::window.start_us` (`native/dsp/video_std.h:8-13, 16-22`). This mapping should be verified against replay traces before it is treated as a calibrated timestamp; the current code does not expose a line timestamp or prove cross-device timestamp accuracy.
+where `fs` is that decoder's discriminator sample rate. This corrects the one-sample convention error in the earlier expression. `LineInfo::ls` is the tracked line-grid coordinate: it is PLL-smoothed and may be extrapolated during holdover; it is not necessarily the raw measured hsync edge. The timestamp must therefore be labelled as a **tracked line-origin estimate**, not a direct edge timestamp. The active-video origin is separately offset by `VideoStd::window.start_us` (`native/dsp/video_std.h:8-13, 16-22`). Verify the indexing and fractional-coordinate handling against replay traces before treating it as calibrated; the current code does not prove cross-device timestamp accuracy.
 
 ## RECOMMENDED ADDITIVE INTERFACE
 
@@ -89,10 +90,10 @@ The minimum useful record should carry:
 | `field_sequence` | Unique monotonically increasing field ID per decoder | **New**; increment in `start_field()` |
 | `picture_row` | Row within field picture window | Existing `LineInfo::k` |
 | `decoder_line_index` | Decoder-local line counter for diagnostics only | Existing `line_idx`; never a cross-channel key |
-| `stream_epoch` | Discontinuity generation | Existing `stream_epoch` |
-| `hsync_sample`, `active_start_sample` | Decoder-local sample coordinates | Existing `LineInfo::ls`; derive active start from standard window |
-| `source_hsync_time` | Host steady-clock estimate of source hsync time | **New**; derive from `blk_t`, `blk_end`, `ls`, and `fs`, then preserve through comb delay |
-| `hsync_locked`, `holdover` | Distinguish direct hsync lock from line-grid hold | Existing `locked` argument and `hold.holding()` |
+| `stream_epoch` | Decoder's existing re-phase/discontinuity generation | Existing `stream_epoch`; not sufficient by itself to identify every input gap or decoder recreation |
+| `line_grid_sample`, `active_start_sample` | Decoder-local tracked-grid sample coordinate and derived active-window coordinate | Existing `LineInfo::ls`; it is PLL-smoothed / holdover-capable, not necessarily a raw edge |
+| `source_line_time_estimate` | Host steady-clock estimate associated with the tracked line-grid origin | **New**; derive using the exclusive-end / last-sample convention above; preserve through comb delay |
+| `hsync_locked`, `holdover` | Lock/holdover state at the original line event | Capture the event's `locked` result and `hold.holding()` state when `render_line()` creates the line metadata; do not read mutable decoder state later at delayed draw time |
 | `colour_valid` | Whether the line has usable decoded colour | Existing `LineColour::on` result from `colour()`; the comb path must carry it with the delayed line |
 
 Do not invent a scalar per-line confidence from aggregate `DecoderStats`. Expose the facts above first; a later quality-scoring task can combine explicitly available per-line observations and aggregate diagnostics with documented freshness.
@@ -137,3 +138,16 @@ Do not invent a scalar per-line confidence from aggregate `DecoderStats`. Expose
 ## HANDOFF
 
 Reviewer: independently verify the cited source paths/line ranges, the delayed comb-row lifecycle, the timestamp interpretation, and the proposed callback/ownership contract. In particular, check that field rollover drains the final active picture row before the next field is begun. Do not approve implementation until those points are resolved.
+
+
+## REVIEW CORRECTIONS — 2026-12-09
+
+This revision resolves the initial independent-review findings and supersedes the corresponding earlier wording above:
+
+1. **Line origin semantics:** `LineInfo::ls` is the tracked decoder line grid (PLL-smoothed and holdover-capable), not a guaranteed raw hsync edge. The API must name it accordingly and label its timestamp as an estimate.
+2. **Sample indexing:** `blk_end = n + cnt` is exclusive, but `blk_t` timestamps the last sample at `blk_end - 1`. The candidate coordinate mapping uses `((blk_end - 1) - ls) / fs`; this remains subject to replay verification.
+3. **Event-time metadata:** lock/holdover and burst/colour validity must be captured at the original line event and stored with the line/comb placement record. Delayed comb rendering must not read live decoder state for an earlier line.
+4. **Generation identity:** add decoder-instance and input-stream generation tokens in addition to the existing re-phase `stream_epoch`. Local field sequence remains local to one decoder instance.
+5. **No calibrated confidence:** the record exposes observations and validity, not a fabricated scalar confidence or an assumed cross-device timestamp accuracy.
+
+The exact callback ABI remains a proposal. This report is still design-only; no application source, build or test was changed by this correction.
