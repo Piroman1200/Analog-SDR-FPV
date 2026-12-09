@@ -181,3 +181,28 @@ HOST-001 (#21) is still a reviewer-owned dependency; no corresponding PR was pre
 5. TEST-001 provides a path to deterministic regression, but the next code change remains gated on a reproducible build and a specific test for the callback contract.
 
 No source implementation, build, CTest run, replay, RF measurement or hardware validation was performed by this status update.
+
+
+## ORCHESTRATOR STATUS UPDATE — 2026-12-09 21:35 CET
+
+### Reviewer deliverables now present
+The open reviewer-owned PR set now includes:
+- **#32 HOST-001:** Raspberry Pi 5 host portability and resource budget (documentation-only; no Pi 5 build, benchmark, USB test, power measurement or thermal soak).
+- **#33 FUS-003:** pixel-region selector and colour-safe scoring (documentation-only; no replay build or multi-receiver test).
+
+These reports are submitted, not merged or accepted. Their estimates and proposed gates must not be presented as measured runtime capability.
+
+### FUS-001 / FUS-002 review corrections committed
+The orchestrator branches now contain revisions addressing the initial independent review findings:
+- **FUS-001 branch `orchestrator/fus-001`, commit `d5f40fed9b21f930fda36c7b8830f8301222c40c`:** identifies `LineInfo::ls` as a tracked PLL/holdover line-grid coordinate; corrects the exclusive `blk_end` / last-sample `blk_t` indexing convention; requires event-time capture of lock/holdover and colour validity through comb delay; adds decoder-instance and input-stream generation tokens to the proposed record.
+- **FUS-002 branch `orchestrator/fus-002`, commit `4a8e04353c85a97391c98b842fbb5a52777c13c4`:** uses the general pixel-period-ratio horizontal transform and explicitly preserves unresolved field-pair ambiguity instead of resolving it by local counters or nearest timestamp.
+
+These are documentation revisions only. They do not establish that the proposed callback ABI is accepted, calibrated or implemented. The PRs remain open pending independent re-review.
+
+### Revised next gates
+1. Re-review the revised PR #24 and PR #25 against the correction commits; FUS-001 remains the contract gate.
+2. Reconcile FUS-003 (#33) with the corrected FUS-001/2 metadata. In particular, output RGB rail occupancy must not be treated as a direct ADC/RF clipping detector; preserve burst/colour metadata from the original line event.
+3. Reconcile HOST-001 (#32) with RT-001 (#26) and the adapter feasibility work before implementing the Linux/Pi host or scaling receiver count.
+4. Keep the existing single-receiver output byte-identical when any optional line callback is absent. Do not begin scheduler/selector implementation until FUS-001 and FUS-002 contracts are accepted and a bounded deterministic replay gate exists.
+
+No application source has been changed. No builds, tests, replay runs, or hardware measurements are claimed by this update.
