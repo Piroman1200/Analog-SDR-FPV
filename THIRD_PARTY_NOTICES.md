@@ -26,10 +26,10 @@ independent third-party components. Exact pins and source-path provenance are tr
 - **FPVDesktopWiFiReceiver** — `native/dsp/digital.cpp` / `digital.h` are adapted from
   `src/kp_ext/digital_scan.cpp`; `native/tests/digital_tests.cpp` and
   `native/tools/digital_tx.h` adapt `test/digital_scan_test.cpp`. The importing commit is
-  `658301e60622472e9eba9019b43535d384aaa121`. The upstream repository (now at
-  [me8myself/FPVDesktopWiFiReceiver](https://github.com/me8myself/FPVDesktopWiFiReceiver))
+  `658301e60622472e9eba9019b43535d384aaa121`. The upstream repository (renamed to
+  [Pwn3dP4nd4/FPV-PitScope](https://github.com/Pwn3dP4nd4/FPV-PitScope))
   has a GPLv2 `LICENSE`; the source/test snapshot is
-  [commit `70c14afc5994e9f8565a760ec6ef94fcdd706162`](https://github.com/me8myself/FPVDesktopWiFiReceiver/commit/70c14afc5994e9f8565a760ec6ef94fcdd706162).
+  [commit `70c14afc5994e9f8565a760ec6ef94fcdd706162`](https://github.com/Pwn3dP4nd4/FPV-PitScope/commit/70c14afc5994e9f8565a760ec6ef94fcdd706162).
   Preserve this attribution when modifying the detector or its fixtures.
 - **wifi-sdr** — submodule `third_party/wifi-sdr`, pinned at
   `6b70d2275b29afbd179b0bceaecba2c1c16db2b4` from the `gilankpam/wifi-sdr` fork's
