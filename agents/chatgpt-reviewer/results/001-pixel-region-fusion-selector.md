@@ -259,7 +259,33 @@ Use synthetic IQ from `kp_gen`, replay with `kp_replay`, and the simulated recei
 
 The current `kp_replay` tool is diagnostic rather than a pass/fail harness; the test runner should parse expected lock, colour and frame results and return nonzero on failure. Do not treat a successful process exit alone as a selector pass.
 
-## 11. Handoff and limits
+## 11. Source references
+
+**Current decoder/pixel pipeline**
+- [Frame and RGBX pixel contract](../../../native/dsp/video.h)
+- [RGBX byte layout and YUV-to-RGB conversion](../../../native/dsp/pixels.h)
+- [Per-line RGB / colour drawing](../../../native/dsp/line_draw.cpp)
+- [Burst lock and LineColour metadata](../../../native/dsp/burst_lock.h)
+- [Burst phase and PAL V-switch detection](../../../native/dsp/burst_lock.cpp)
+- [PAL/NTSC subcarrier and BT.601 picture window](../../../native/dsp/video_std.h)
+- [Decoder line tracking, comb and row finalisation](../../../native/dsp/video.cpp)
+- [Comb row delay and metadata storage](../../../native/dsp/line_separator.h)
+- [Comb row output](../../../native/dsp/line_separator.cpp)
+- [GLES RGBX upload](../../../native/render/video_renderer.cpp)
+
+**Radio timing / replay**
+- [Radio bank gap detection and decode loop](../../../native/radio/radio.cpp)
+- [Radio receiver ownership](../../../native/radio/radio.h)
+- [Decode block timestamp metadata](../../../native/radio/decode_queue.h)
+- [Synthetic IQ generator](../../../native/tools/kp_gen.cpp)
+- [IQ replay tool](../../../native/tools/kp_replay.cpp)
+- [Native decoder tests](../../../native/tests/decoder_tests.cpp)
+
+**Dependency proposals under review**
+- [FUS-001 proposal, PR #24](https://github.com/Piroman1200/Analog-SDR-FPV/pull/24)
+- [FUS-002 proposal, PR #25](https://github.com/Piroman1200/Analog-SDR-FPV/pull/25)
+
+## 12. Handoff and limits
 
 - **Branch:** `reviewer/fus-003`
 - **Deliverable:** `agents/chatgpt-reviewer/results/001-pixel-region-fusion-selector.md`
