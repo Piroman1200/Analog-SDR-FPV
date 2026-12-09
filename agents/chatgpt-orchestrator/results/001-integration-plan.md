@@ -6,7 +6,7 @@ STATUS: PARTIAL
 
 ### VERIFIED FACTS
 
-Baseline inspected at `main`, commit `c2c5d0d060855c08531a22630836767050178534` (2026-12-09).
+Baseline inspected at `main`, commit `ac67c50977622743abee74ae7742a9608c75d617` (2026-12-09). The earlier report revision used `c2c5d0d...`; this reconciliation updates the baseline after the licensing fix was merged.
 
 #### Dependency and module map
 
@@ -51,7 +51,7 @@ The present `Radio` owns one `FrontEnd` (`_fe`) and one watched stream. Its dive
 
 ### VERIFIED RISKS / UNKNOWNS
 
-- The repository's provenance register explicitly says there is no root license identified for the fpvDROID application and that each inherited component needs file-level provenance verification. Do not treat the fork relationship or README wording as blanket permission to redistribute modified code.
+- **Licensing blocker resolved:** PR #22 (`0f685e6371077f36babe6d857163fafd8fee0c18`) added the root GPLv2 license text, explicit `GPL-2.0-only` README declaration and expanded `THIRD_PARTY_NOTICES.md`. The source-backed audit in `agents/chatgpt-reviewer/results/019-licensing-provenance.md` reports GO for modifying the inherited decoder/DSP under GPL-2.0-only, with attribution and GPLv2 §2(a) modified-file notices preserved. This is a source/provenance audit, not a legal opinion. Keep third-party components under their own licenses and re-audit changed submodule pins/assets.
 - The current web target is a useful portability proof for the DSP/radio host split, but it does not establish native Windows support.
 - Multiple physical adapters need stable device enumeration/selection. Desktop `Radio::open(fd < 0)` currently asks the receiver layer for the first 8812BU; the Android path accepts an fd. A multi-adapter manager cannot rely on repeatedly opening the default first device.
 - USB bandwidth, root-hub topology, host scheduling, RF isolation, per-adapter tuning/gain differences and thermal/CPU load need measurements with two actual adapters before four-adapter work.
@@ -65,7 +65,7 @@ No application code changed in this task. This is a source-backed architecture a
 
 | Stage | Work | Exit criteria |
 |---|---|---|
-| 0. Baseline and provenance | Complete hardware, DSP, USB and license audits; pin upstream revisions and notices | Exact source/commit/license map; unresolved licensing blockers explicitly listed |
+| 0. Baseline and provenance | Preserve the completed LIC-001 audit and PR #22 license/notice changes; complete remaining hardware, DSP and USB audits | GPL-2.0-only basis and reviewed DSP lineage documented; third-party pins/notices retained; hardware and runtime unknowns explicitly listed |
 | 1. Single-receiver instrumentation | Establish repeatable recordings, lock/recovery, CPU, memory, USB-drop and glass-to-screen latency measurements | Reproducible baseline on supported RTL8812BU hardware; current tests pass |
 | 2. Decoder line interface | Add an optional final-line callback at the point a field row becomes final; expose pixels, width, field/line identity, standard/parity and sample timestamp; retain FrameSink unchanged | Existing decoder tests and output remain unchanged when callback is absent; callback lifetime and comb latency tested |
 | 3. Two-receiver acquisition | Open and identify two physical adapters deterministically; run independent Radio/FrontEnd instances and bounded queues | Both streams remain stable; no cross-coupled sync state; per-adapter loss/restart diagnostics |
@@ -76,7 +76,7 @@ No application code changed in this task. This is a source-backed architecture a
 
 ### Next implementation task (priority P0)
 
-Implement an **optional decoded-line sink in the DSP layer**, not a pixel selector or radio rewrite yet.
+Implement an **optional decoded-line sink in the DSP layer**, not a pixel selector or radio rewrite yet. LIC-001 is complete and PR #22 is merged, so licensing is no longer the blocker for this scoped decoder change; preserve inherited attribution and add the GPLv2 §2(a) modified-file/date notice.
 
 Suggested contract (names illustrative; settle after the decoder audit):
 - `DecodedLine`: borrowed `const uint32_t *pixels`, `width`, `field_kind`, `field_line`, `VideoStd` identity, `LineTimes` or per-line sample timestamp, and quality/lock metadata.
@@ -97,7 +97,7 @@ Only after that contract is reviewed should the pixel-region selector be impleme
 
 ## CONCERNS
 
-1. Licensing/provenance remains a gate for any reuse or redistribution. New original work must still be reviewed against the repository's actual licensing basis before release.
+1. LIC-001 is complete for the audited application/DSP lineage and declared dependencies. Re-audit any new dependency, submodule pin, bundled asset or upstream code import; do not infer its license from the project-level GPL declaration.
 2. A line callback must not expose a row before comb dependencies make it final.
 3. `row_t` is currently recorded at row completion from the newest sample used; use this as a source timestamp, not as proof of cross-receiver raster identity.
 4. The current two-antenna combiner is a different problem from independent-dongle video fusion.
@@ -105,8 +105,8 @@ Only after that contract is reviewed should the pixel-region selector be impleme
 
 ## HANDOFF
 
-- FUS-001 decoder/line-interface audit should be completed first.
-- FUS-002 should specify registration and drift handling using the actual line callback contract, not frame callbacks.
-- FUS-003 should define quality scoring and region selection independently of receiver acquisition and line registration.
+- FUS-001 decoder/line-interface audit should be completed first; its Codex order is on `fusion/agent-task-dispatch` and awaits execution/result PR.
+- FUS-002 should specify registration and drift handling using the actual line callback contract, not frame callbacks. It remains downstream of FUS-001's verified metadata/lifetime contract.
+- FUS-003 should define quality scoring and region selection independently of receiver acquisition and line registration. It should consume the registered-line contract and must not implement alignment.
 - Keep all three tasks read-only until their findings are reviewed. Then implement the optional line sink in a separate focused PR.
 - This report is PARTIAL because the external audit reports and hardware measurements are not yet available.
