@@ -1,0 +1,25 @@
+# ChatGPT Reviewer — active work queue
+
+**Owner:** ChatGPT Reviewer  
+**Repository:** `Piroman1200/Analog-SDR-FPV`  
+**Policy:** Reviewer owns independent evidence gathering, risk audits, test strategy and critical review. Reviewer does not silently merge or modify application source while performing an audit.
+
+## Assigned issues
+
+| Issue | Task | Responsibility | Exit criteria |
+|---|---|---|---|
+| [#2](https://github.com/Piroman1200/Analog-SDR-FPV/issues/2) | HW-001 — adapter/USB feasibility | Verify candidate adapter revisions, chipset/VID:PID, driver and OS support, acquisition path and RF chain. | Primary-source evidence; separate verified facts, assumptions and unknowns; no purchasing recommendation without exact revision evidence. |
+| [#4](https://github.com/Piroman1200/Analog-SDR-FPV/issues/4) | UP-001 — upstream/dependency provenance | Maintain upstream commit/path/license map and verify dependency/submodule/patch/asset notices. | Build on completed LIC-001 audit; do not reopen resolved GPL blocker without new evidence; identify any remaining gaps. |
+| [#5](https://github.com/Piroman1200/Analog-SDR-FPV/issues/5) | REV-001 — baseline review | Independently inspect inherited source, documentation, submodule pins, PR scope and task acceptance criteria. | Findings with severity and exact paths/commits; confirm no unsupported claims or unintended inherited-source changes. |
+| [#7](https://github.com/Piroman1200/Analog-SDR-FPV/issues/7) | TEST-001 — replay/regression strategy | Define deterministic native/replay tests, build matrix, CI split and latency instrumentation. | Reproducible commands, dataset/fixture format, PAL/NTSC/dropout/restart cases and hardware-only test boundary. |
+| [#16](https://github.com/Piroman1200/Analog-SDR-FPV/issues/16) | FUS-003 — pixel-region selector | Independently assess region selection, quality features, hysteresis, fallback and PAL/NTSC colour-boundary correctness against actual decoder format. | Design-only report; depends on #14 and #15 contracts; no source changes before review. |
+| [#21](https://github.com/Piroman1200/Analog-SDR-FPV/issues/21) | HOST-001 — Raspberry Pi 5 portability | Audit Android/native boundaries, Linux USB/display options, build toolchain and 1/2/4 receiver resource budget. | Evidence-backed GO/CONDITIONAL/NO-GO; estimates labelled; Android single-receiver path retained. |
+
+## Review protocol
+
+- Review orchestrator outputs for evidence, scope, correctness, latency/memory consequences and regression risk.
+- Distinguish source-verified facts from hypotheses and proposed designs.
+- Check every proposed cross-channel feature against independent decoder clocks and per-channel sync isolation.
+- Require byte-identical single-receiver bypass tests and PAL/NTSC colour-boundary fixtures before accepting fusion implementation.
+- Review PRs; do not merge on behalf of the repository owner.
+- No external agent is assumed to be running. Do not retain obsolete assignments to unavailable agents.
