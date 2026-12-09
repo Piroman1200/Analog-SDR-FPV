@@ -214,3 +214,30 @@ One current Radio starts a receiver stream worker plus DSP and decode threads. N
 ## HANDOFF
 
 Reviewer: independently check the pinned wifi-sdr selector and Android fd recovery behaviour, validate transfer-memory and payload calculations, and review whether a collection of isolated `Radio` instances is the safest first architecture. Coordinate with HW-001 (#2), UP-002 (#6) and HOST-001 (#21) for measured USB/host constraints. Do not implement four-device support before the two-device sustained experiment passes.
+
+
+## REVIEW CORRECTIONS — RESOURCE ACCOUNTING AND QUEUE LATENCY (2026-12-09)
+
+This addendum incorporates the independent review of PR #26. It clarifies accounting semantics; it does not turn estimates into measured results.
+
+### Transfer-memory accounting
+
+The 16 KiB × 768 calculation is **posted USB transfer-buffer memory per adapter** (approximately 12 MiB under the stated assumptions). It is not the adapter's total memory footprint. It excludes libusb/kernel bookkeeping and transfer descriptors, receiver-bank queues and reusable bank-pool storage, unpacked IQ working vectors and DSP scratch buffers, decode queues, line/frame buffers and future completed-line rings, plus allocator and thread-stack overhead.
+
+Consequently, do not use the 12 MiB figure as a total-RAM estimate. The documented 16 MiB usbfs limit is a separate host-side constraint on USB transfer allocations, not a complete process-memory budget. Validate actual usbfs allocation and process RSS independently on the target Linux image.
+
+### Packed bank word versus RF paths
+
+The current unpacker consumes an 8-byte packed bank word for each complex sample slot. This is the adapter's packed bank representation, not 8 bytes per antenna path. For a dual-path device, do not multiply the table's payload rate by two unless a different bank format is measured and confirmed. Keep this distinction adjacent to the rate table in any future resource report.
+
+The 20/40 MS/s figures remain payload arithmetic from the packed representation (160/320 MB/s per adapter before protocol overhead), not measured sustained USB throughput. Hardware captures and bus counters are required before setting an admission limit.
+
+### Queue duration is capacity, not steady-state latency
+
+The approximately 100 ms bank-queue and 26 ms decode-queue figures describe the maximum representable backlog under the report's stated sample-rate assumptions. They are not measured or expected steady-state latency. A queue can remain nearly empty during normal operation or accumulate substantial age under overload.
+
+Instrumentation must report instantaneous and high-water queue occupancy, oldest-item age / enqueue-to-dequeue residence time, drop count and gap propagation, and source timestamp age separately from callback/processing delay. Do not add queue capacities and present the sum as normal pipeline latency. Report measured queue-age distributions under sustained one- and two-adapter load.
+
+### Admission gate remains unchanged
+
+A sustained two-adapter test is the admission gate before attempting four adapters. It must record USB topology (including whether adapters share a hub/controller), actual bus throughput, usbfs transfer allocation, process RSS, CPU utilisation, queue occupancy/age and sample/block drops. The architecture remains conditional until this experiment passes with measured headroom.
