@@ -1,0 +1,139 @@
+# FUS-001 — Decoder sync and completed-line interface audit
+
+- **TASK ID:** FUS-001
+- **STATUS:** COMPLETE (source audit and interface design; implementation intentionally not included)
+- **Baseline:** `main` at `ac67c50977622743abee74ae7742a9608c75d617`
+- **Branch:** `orchestrator/fus-001`
+- **Scope:** Read-only audit. No application source or tests were changed.
+
+## FINDINGS
+
+### 1. Synchronisation is already decoder-local
+
+The existing code has the required separation point:
+
+- `FrontEnd` constructs one `Decoder` in its constructor; `FrontEnd::decode()` feeds that decoder. The public header documents that `feed()` and callbacks are single-threaded on the caller's thread. See `native/dsp/video.cpp:41-47, 875-881` and `native/dsp/video.h:4-7, 142-159`.
+- Each `Decoder` instance owns its own sample counter and line grid (`n`, `T`, `line_start`, `line_idx`), field state (`cur_field`, `field_line0`), stream epoch, `FieldRhythm rhythm`, `LineHold hold`, and `VertSync vert`. See `native/dsp/video.cpp:132-184, 210-217`.
+- Horizontal tracking is performed by `track()` / `on_hsync()`; a missing pulse freewheels, while a run of off-grid pulses can re-phase the grid. See `native/dsp/video.cpp:234-280, 638-? `.
+- `close_line()` calls the independent `VertSync::line()`, passes detected field starts to `FieldRhythm`, and uses `FieldRhythm::overdue()` for vertical flywheel field starts. See `native/dsp/video.cpp:638-685, 688-705`, `native/dsp/vert_sync.cpp:8-35`, and `native/dsp/field_rhythm.h:21-60`.
+- `LineHold` owns the weak-signal fold/holdover state and returns a next line position and possible re-phase. See `native/dsp/line_hold.h:72-80, 116-125` and `native/dsp/video.cpp:707-735`.
+
+**Conclusion:** create one `FrontEnd` / `Decoder` instance per physical receiver. The existing per-instance horizontal tracking, vertical tracking, and field rhythm remain authoritative. Do not add a fusion-level flywheel or share PLL corrections between receivers.
+
+The current `Radio` is still a one-adapter runtime: `radio.h` describes one RTL8812BU, and `new_front_end()` constructs one `FrontEnd` for the watched stream (`native/radio/radio.h:1-4, 144-159`; `native/radio/radio.cpp:515-525`). Multi-adapter ownership is a separate task (#20), not evidence that decoder state is global.
+
+### 2. Current output boundary is frame/strip, not completed line
+
+The public API is `FrameSink = std::function<void(const Frame&)>`. A `Frame` describes a whole RGBX image plus the changed vertical interval `[y0,y1)`; its pixel pointer is valid only during the callback. With strips enabled, the decoder emits successive strips, not individual rows. See `native/dsp/video.h:21-42, 75-87, 126-137`.
+
+The decoder's row path is:
+
+1. `render_line()` builds `LineInfo` with the decoder-local sample coordinate `ls`, field-relative picture row `k`, field parity `field`, and optional per-line sync levels (`own`). See `native/dsp/video.cpp:524-538` and `native/dsp/line_draw.h:18-30`.
+2. Without comb filtering, `notch_line()` decodes the burst, draws directly into `field_row(k)`, then calls `row_drawn(k)`. See `native/dsp/video.cpp:540-546`.
+3. With comb filtering, `comb_line()` passes every line (including non-picture lines) through `LineSeparator`. The separator draws the row `lag()` lines behind only when it has the required neighbours. `lag()` is one for NTSC and two for PAL. See `native/dsp/video.cpp:548-558`, `native/dsp/line_separator.h:50-78`, and `native/dsp/line_separator.cpp:270-295`.
+4. Only after the row is final does `row_drawn(k)` update row timing and potentially emit a strip. See `native/dsp/video.cpp:581-605`.
+
+The comb path therefore cannot publish the just-ended input line immediately. Its final pixels become available after the corresponding `LineSeparator::draw()` succeeds. The existing code deliberately feeds non-picture lines to `sep.pass()` so the final picture rows are drained at the end of the field (`video.cpp:548-558`).
+
+### 3. Existing line metadata is insufficient for cross-receiver matching
+
+Available decoder-local information:
+
+- `LineInfo`: `ls`, picture row `k`, field parity `field`, optional own sync levels, and burst-derived colour information (`native/dsp/line_draw.h:18-30`).
+- `LineSeparator::Place`: field parity, picture row, and `stream_epoch`; the epoch prevents combing across a discontinuity (`native/dsp/line_separator.h:43-50`).
+- `DecoderStats`: aggregate acquisition/loss, recent lock fraction, line period, field count, sync SNR, colour/burst error, holdover, grid and field origin (`native/dsp/video.h:45-73`).
+- `LineTimes`: only first/last timestamps for the rows in a frame/strip (`native/dsp/video.h:21-27`).
+
+Not present in the current line callback/API:
+
+- a monotonically increasing field sequence identifier (the current `field` is parity 0/1, not a unique field number);
+- a timestamp or source-sample coordinate carried through `LineSeparator::Place`;
+- a per-line completion callback or explicit row-buffer lease;
+- a cross-receiver line/field identity (and none should be inferred from local `line_idx` values).
+
+Do not compare independent `line_idx`, `field_line0`, `field`, or `stream_epoch` values as if they were shared counters. Those are local decoder coordinates.
+
+### 4. Timestamp caveat
+
+Each decode block supplies `t_end`, the steady-clock time at which its last discriminator sample was taken. The decoder records `blk_end` and `blk_t` in `push_block()`. At row finalisation, `row_drawn()` records `blk_t - (blk_end - n) / fs` in `row_t[k]`. See `native/dsp/video.cpp:107-110, 147-149, 581-590`.
+
+That existing value is a useful **decoder-time / latest-sample-at-draw** timestamp. It is not necessarily the timestamp of the original line's hsync or active-video origin, especially when the comb separator delays final drawing by one/two lines. A new line interface intended for cross-channel registration should preserve source-line timing from the original `render_line()` event and carry it through the comb separator, rather than timestamping only when the delayed row is painted.
+
+A candidate mapping for the original hsync edge is:
+
+`t_hsync = blk_t - (blk_end - ls) / fs`
+
+where `ls` is the decoder-local sample coordinate and `fs` is that decoder's discriminator sample rate. The active-video origin is separately described by `VideoStd::window.start_us` (`native/dsp/video_std.h:8-13, 16-22`). This mapping should be verified against replay traces before it is treated as a calibrated timestamp; the current code does not expose a line timestamp or prove cross-device timestamp accuracy.
+
+## RECOMMENDED ADDITIVE INTERFACE
+
+### Callback placement
+
+Add an optional completed-line callback alongside the existing `FrameSink`; keep the current frame/strip API unchanged.
+
+- **No-comb path:** invoke after `drawer.draw()` has written the field row.
+- **Comb path:** invoke only after `sep.draw()` returns true and the final row has been written.
+- Route both paths through one finalisation point (conceptually a `completed_line(row, metadata)` helper) immediately before the existing row/strip bookkeeping.
+- Keep the callback synchronous on the owning decoder thread. Document that the pixel pointer is borrowed and valid only for the callback duration, matching the existing `Frame` lifetime rule. A consumer that needs to wait for another receiver must copy the row into its own bounded per-source line slot before returning; it must not retain a pointer into `fieldA`/`fieldB`.
+- The callback is optional and disabled by default. The existing `FrameSink` path and single-receiver behaviour must remain byte-identical when it is absent.
+
+### Proposed line record
+
+The minimum useful record should carry:
+
+| Field | Purpose | Source / status |
+|---|---|---|
+| `pixels`, `width`, `pixel_format` | Borrowed RGBX8888 row | Existing `field_row(k)`; format documented in `Frame` |
+| `standard` | PAL or NTSC cadence | Existing `std_` |
+| `field_parity` | Odd/even field | Existing `cur_field` |
+| `field_sequence` | Unique monotonically increasing field ID per decoder | **New**; increment in `start_field()` |
+| `picture_row` | Row within field picture window | Existing `LineInfo::k` |
+| `decoder_line_index` | Decoder-local line counter for diagnostics only | Existing `line_idx`; never a cross-channel key |
+| `stream_epoch` | Discontinuity generation | Existing `stream_epoch` |
+| `hsync_sample`, `active_start_sample` | Decoder-local sample coordinates | Existing `LineInfo::ls`; derive active start from standard window |
+| `source_hsync_time` | Host steady-clock estimate of source hsync time | **New**; derive from `blk_t`, `blk_end`, `ls`, and `fs`, then preserve through comb delay |
+| `hsync_locked`, `holdover` | Distinguish direct hsync lock from line-grid hold | Existing `locked` argument and `hold.holding()` |
+| `colour_valid` | Whether the line has usable decoded colour | Existing `LineColour::on` / `LineInfo::colour` |
+
+Do not invent a scalar per-line confidence from aggregate `DecoderStats`. Expose the facts above first; a later quality-scoring task can combine explicitly available per-line observations and aggregate diagnostics with documented freshness.
+
+### Buffer ownership and concurrency
+
+- Callback row memory is borrowed; never retain it after callback return.
+- The callback executes on the decoder's caller thread. Separate receiver decoders may call concurrently, so a shared fusion coordinator must be thread-safe.
+- For asynchronous cross-channel matching, copy into fixed-capacity per-receiver line slots/rings with explicit ownership. Bound queue depth and define stale-line eviction; do not allow a slow receiver to block the decoder indefinitely.
+- Do not add a full-frame copy or frame wait. Fusion should consume completed rows/regions and retain only the small number of pending lines needed for correspondence.
+- Keep fusion downstream: no line phase, period, field start, or holdover correction may be written back into `FrontEnd`, `Decoder`, `LineHold`, `VertSync`, or `FieldRhythm`.
+
+## IMPLEMENTATION ORDER / HANDOFF
+
+1. **FUS-001 (this task):** accept the line-record contract and callback location. No application code changed in this PR.
+2. **FUS-002 (#15):** design line/field correspondence and drift tracking using timestamps plus standard/parity/field-relative row. Do not match on local counters. Keep line identity and horizontal active-video registration as separate estimates.
+3. **FUS-003 (#16):** define region quality scoring and switching only after the metadata contract is accepted.
+4. **RT-001 (#20):** instantiate and supervise one independent `FrontEnd` per physical receiver; the current `Radio` is single-adapter and needs a separate runtime design.
+
+## TESTS
+
+- Source audit only; no build or runtime tests were run.
+- No application source was modified.
+- Required follow-up tests before implementation is accepted:
+  - prove the optional callback is byte-neutral when disabled;
+  - verify callback ordering in comb-off and comb-on modes;
+  - verify NTSC one-line and PAL two-line comb delays;
+  - verify the final active picture row is delivered before field rollover;
+  - verify a stream epoch change never combines rows across a discontinuity;
+  - verify two decoder instances can lose/reacquire sync independently;
+  - replay PAL/NTSC recordings with dropped blocks, holdover, re-phase and field-start recovery;
+  - verify callback buffer use-after-return is prevented by the consumer's bounded copy/slot ownership.
+
+## CONCERNS
+
+- The exact callback API and row-buffer ownership should be reviewed before implementation; this report proposes a contract, not an ABI.
+- Source timestamps are estimates mapped from the supplied block end time. Accuracy and inter-adapter skew require measurement on replay/hardware.
+- `LineSeparator::Place` currently stores parity/row/epoch only. The comb path must preserve the new field sequence and source timestamp with the delayed line.
+- A per-line callback must not silently add blocking work to the decoder thread. Queue-full behaviour must be explicit and measured.
+- No Pi 5 or multi-dongle tests are claimed.
+
+## HANDOFF
+
+Reviewer: independently verify the cited source paths/line ranges, the delayed comb-row lifecycle, the timestamp interpretation, and the proposed callback/ownership contract. In particular, check that field rollover drains the final active picture row before the next field is begun. Do not approve implementation until those points are resolved.
