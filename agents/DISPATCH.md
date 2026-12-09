@@ -3,19 +3,19 @@
 Repository: https://github.com/Piroman1200/Analog-SDR-FPV
 Baseline: `main` (fpvDROID fork). Read `AGENTS.md` before work.
 
-This board defines handoffs for external model sessions. It does **not** launch those models. The user/orchestrator must paste or otherwise assign each order in the corresponding model session and bring back its report or PR.
+GitHub Issues are enabled and are the canonical task tracker. The Markdown task orders below remain the detailed technical specifications. Creating an issue does **not** launch an external model; the user/orchestrator must assign each issue in the corresponding model session.
 
 ## Parallel work packages
 
-| Priority | Suggested model/session | Task | Order | Output |
+| Priority | Suggested model/session | Issue | Task order | Expected output |
 |---|---|---|---|---|
-| P0 | Claude session A | RTL8812BU adapter and USB acquisition feasibility | [HW-001](claude-1/orders/001-hardware-feasibility.md) | [001-hardware-feasibility.md](claude-1/results/001-hardware-feasibility.md) |
-| P0 | Claude session B | Trace DSP/video pipeline and establish latency measurement protocol | [HW-002](claude-1/orders/002-video-path-latency.md) | [002-video-path-latency.md](claude-1/results/002-video-path-latency.md) |
-| P0 | Another capable model | Audit upstream code, dependencies and licenses | [UP-001](claude-2/orders/001-upstream-audit.md) | [001-upstream-audit.md](claude-2/results/001-upstream-audit.md) |
-| P1 | Another capable model | Evaluate independent multi-receiver diversity/fusion | [UP-002](claude-2/orders/002-multi-receiver-study.md) | [002-multi-receiver-study.md](claude-2/results/002-multi-receiver-study.md) |
-| P1 | Another capable model | Build/replay/regression strategy | [TEST-001](claude-2/orders/003-replay-regression-strategy.md) | [003-replay-regression-strategy.md](claude-2/results/003-replay-regression-strategy.md) |
-| P0 | Independent reviewer model | Review baseline transfer and task quality | [REV-001](chatgpt-reviewer/orders/001-baseline-review.md) | [001-baseline-review.md](chatgpt-reviewer/results/001-baseline-review.md) |
-| P1 | Orchestrator model | Integrate findings into staged technical roadmap | [ORCH-001](chatgpt-orchestrator/orders/001-integration-plan.md) | [001-integration-plan.md](chatgpt-orchestrator/results/001-integration-plan.md) |
+| P0 | Claude session A | [#2 HW-001](https://github.com/Piroman1200/Analog-SDR-FPV/issues/2) | [Hardware feasibility](claude-1/orders/001-hardware-feasibility.md) | [Report](claude-1/results/001-hardware-feasibility.md) |
+| P0 | Claude session B | [#3 HW-002](https://github.com/Piroman1200/Analog-SDR-FPV/issues/3) | [Video path and latency](claude-1/orders/002-video-path-latency.md) | [Report](claude-1/results/002-video-path-latency.md) |
+| P0 | Another capable model | [#4 UP-001](https://github.com/Piroman1200/Analog-SDR-FPV/issues/4) | [Upstream/license audit](claude-2/orders/001-upstream-audit.md) | [Report](claude-2/results/001-upstream-audit.md) |
+| P0 | Independent reviewer model | [#5 REV-001](https://github.com/Piroman1200/Analog-SDR-FPV/issues/5) | [Baseline review](chatgpt-reviewer/orders/001-baseline-review.md) | [Report](chatgpt-reviewer/results/001-baseline-review.md) |
+| P1 | Another capable model | [#6 UP-002](https://github.com/Piroman1200/Analog-SDR-FPV/issues/6) | [Multi-receiver study](claude-2/orders/002-multi-receiver-study.md) | [Report](claude-2/results/002-multi-receiver-study.md) |
+| P1 | Another capable model | [#7 TEST-001](https://github.com/Piroman1200/Analog-SDR-FPV/issues/7) | [Replay/regression strategy](claude-2/orders/003-replay-regression-strategy.md) | [Report](claude-2/results/003-replay-regression-strategy.md) |
+| P1 | Orchestrator model | [#8 ORCH-001](https://github.com/Piroman1200/Analog-SDR-FPV/issues/8) | [Integration plan](chatgpt-orchestrator/orders/001-integration-plan.md) | [Report](chatgpt-orchestrator/results/001-integration-plan.md) |
 
 ## Execution order and dependencies
 
@@ -33,7 +33,7 @@ For each task:
 4. Keep audit/research tasks read-only with respect to application source. Write the requested report under the specified `results/` path.
 5. Cite primary sources and exact commit SHAs. Separate VERIFIED FACTS, MEASURED RESULTS, ASSUMPTIONS and UNKNOWNs.
 6. Open a focused PR. Include commands, test outcomes and limitations. Do not merge.
-7. Do not modify another task's order or results. Do not overwrite another agent's branch.
+7. Update the linked GitHub issue with progress and final report/PR links. Do not modify another task's order or results. Do not overwrite another agent's branch.
 
 ## Integration gates
 
@@ -45,4 +45,4 @@ For each task:
 
 ## Current status
 
-All listed tasks are prepared, not started. A task is considered started only after a model session accepts it; complete only after its report/PR is available and reviewed.
+All seven issues are open and the task orders are prepared. Tasks are not considered started until a model session accepts the assignment; complete only after its report/PR is available and reviewed.
