@@ -25,6 +25,9 @@ struct LineInfo {
   // against these, its own
   std::optional<LevelPair> own;
   uint64_t decoder_line_index = 0, stream_epoch = 0, field_sequence = 0;
+  uint64_t input_stream_generation = 0, decoder_instance_generation = 0;
+  double source_line_time_estimate = 0;
+  bool source_line_time_valid = false;
   bool hsync_locked = false, holdover = false;
 };
 
@@ -45,7 +48,8 @@ public:
   // likewise, turned onto the burst's phase and scaled, PAL-D averaged with the line before, to RGB. Pixels
   // whose samples are not in the rings (past the stream's end, or too far back) are black. With the channel
   // filter in the colour is sized for the brightness it lies on as well, FilterColour::kStretch pixels at a time.
-  void draw(uint32_t *row, const SampleRings &R, const LineInfo &l, const DrawParams &p);
+  // True only when every output pixel had source samples; black edge fill returns false.
+  bool draw(uint32_t *row, const SampleRings &R, const LineInfo &l, const DrawParams &p);
 
 private:
   // pixels [x0, x1) of the row, from the samples at base (the picture's start) on. sized: behind the channel
