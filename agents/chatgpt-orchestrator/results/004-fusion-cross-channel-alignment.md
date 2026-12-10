@@ -42,9 +42,9 @@ Each completed-line callback should publish:
 
 Use the FUS-001 timestamp mapping as a candidate, not a calibrated fact:
 
-`t_hsync_i = blk_t_i - (blk_end_i - ls_i) / fs_i`
+`t_hsync_i = blk_t_i - ((blk_end_i - 1) - ls_i) / fs_i`
 
-where `ls_i` is the decoder-local hsync sample coordinate and `fs_i` is that decoder's discriminator sample rate. The active-video origin is separately offset by `VideoStd::window.start_us` (`native/dsp/video_std.h:8-13, 16-22`). The mapping must be checked against replay traces and the precise sample-index convention before thresholds are selected.
+where `ls_i` is the decoder-local tracked line-grid sample coordinate and `fs_i` is that decoder's discriminator sample rate. `blk_end_i` is the exclusive end sample coordinate, while `blk_t_i` is the time of sample `blk_end_i - 1`; the subtraction by one is therefore required. `ls_i` is PLL-smoothed and may be extrapolated during holdover, so this is a tracked line-origin estimate, not a measured hsync edge. The active-video origin is separately offset by `VideoStd::window.start_us` (`native/dsp/video_std.h:8-13, 16-22`). Validate fractional-coordinate handling and the mapping against deterministic replay before selecting thresholds.
 
 The timestamp represents an estimate of source sampling time, not callback arrival time. Decoder completion time should be recorded separately if needed for latency instrumentation. Do not mix capture-time and callback-time measurements in the same estimator.
 
@@ -224,3 +224,8 @@ This revision resolves the initial independent-review findings:
 - The source-line timestamp remains distinct from delayed callback/draw-completion time; timestamp uncertainty and validity must travel with the observation.
 
 This remains a design proposal dependent on acceptance of the corrected FUS-001 contract and replay-derived numerical gates. No application source or tests were changed.
+
+
+## REVIEW CORRECTION — 2026-12-10
+
+The source-line timestamp formula now follows the decoder's exclusive-end / last-sample convention: `blk_t - ((blk_end - 1) - ls) / fs`. The previous expression was one sample early. `ls` is explicitly identified as the PLL-smoothed tracked grid coordinate (and potentially holdover-extrapolated), not a measured hsync edge. The corrected formula fixes indexing only; it does not establish cross-device timestamp calibration or accuracy. Deterministic replay and physical receiver measurements remain required.
