@@ -4,7 +4,7 @@
 //   FrontEnd fe(fs_in, shift_hz, on_frame);   // fs_in 40e6 (halfband to 20 MS/s) or 20e6
 //   for (each IQ sample) fe.feed(x);
 //
-// Single-threaded: feed() and every callback run on the caller's thread.
+// Single-threaded: feed() and every callback run on the caller's thread. LineSink rows are borrowed only for the callback.
 #pragma once
 #include <atomic>
 #include <complex>
