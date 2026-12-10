@@ -41,6 +41,12 @@ struct Frame {
 };
 using FrameSink = std::function<void(const Frame &)>;
 
+// Identity owned by the receiver/runtime, not by Decoder's restartable local counters.
+struct LineSinkIdentity {
+  uint64_t input_stream_generation = 0;
+  uint64_t decoder_instance_generation = 0;
+};
+
 // A final decoded field row. pixels is borrowed and valid only during the synchronous LineSink callback.
 // Coordinates and counters are decoder-local; never use them as cross-receiver identities.
 struct CompletedLine {
@@ -52,7 +58,12 @@ struct CompletedLine {
   int64_t picture_row = -1;
   uint64_t decoder_line_index = 0;
   uint64_t stream_epoch = 0;
+  uint64_t input_stream_generation = 0, decoder_instance_generation = 0;
   double line_grid_sample = -1;  // tracked PLL grid coordinate, not necessarily a measured hsync edge
+  double source_line_time_estimate = 0;  // distinct from row completion and callback arrival
+  uint64_t completion_line_index = 0;    // decoder-local line being processed when this row completed
+  bool source_line_time_valid = false;
+  bool samples_valid = false;            // all output pixels had source samples; independent of colour_valid
   bool hsync_locked = false;
   bool holdover = false;
   bool colour_valid = false;
@@ -163,16 +174,19 @@ class ChannelFilter;
 class FrontEnd {
 public:
   FrontEnd(double fs_in, double shift_hz, FrameSink sink, const DecoderOpts &o = {}, const PictureOpts &p = {},
-           LineSink line_sink = {});
+           LineSink line_sink = {}, LineSinkIdentity line_identity = {});
   ~FrontEnd();
   void set_shift(double shift_hz);  // carrier offset from the stream centre (Hz) to bring to 0
   double shift() const { return _shift; }
   // Any thread. decode() takes the new set at the next line of video.
   void set_picture(const PictureOpts &p) { _picture.store(p, std::memory_order_relaxed); }
+  // Call on the feed/decode owner thread before publishing rows from a new runtime generation.
+  void set_line_sink_identity(const LineSinkIdentity &identity);
   void feed(const cf *x, size_t n);  // demod + decode
   // The two halves, for running them on two threads: demod() -> discriminator output (MHz at fs_demod),
   // decode() -> frames. Each half is single-threaded.
-  // t_end: when the adapter took the last sample of d (steady clock, s; 0: not known), for the frames' LineTimes.
+  // t_end: steady-clock time of the last raw-IQ sample represented by d (0: unknown). The front end
+  // separately corrects FIR group delay for source-line estimates; legacy LineTimes remain unchanged.
   void demod(const cf *x, size_t n, std::vector<float> &out);
   void decode(const std::vector<float> &d, double t_end = 0);
   DecoderStats stats() const;
