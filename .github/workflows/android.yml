@@ -201,7 +201,7 @@ jobs:
           cmake --build build-kestrel-audit --target kestrel_halbb kestrel_halrf \
             --parallel 1 --verbose 2>&1 | tee build-kestrel-audit/compiler-include-trace.log
 
-      - name: Extract repository-local compiler-resolved headers
+      - name: Extract per-target compiler-resolved include closures
         shell: bash
         run: |
           python3 - <<'PY'
@@ -212,24 +212,44 @@ jobs:
           trace = pathlib.Path("build-kestrel-audit/compiler-include-trace.log").read_text(
               errors="replace"
           )
-          found = set()
+          targets = {"kestrel_halbb": set(), "kestrel_halrf": set()}
+          translation_units = set()
+          current = None
           for line in trace.splitlines():
-              match = re.match(r"^\.+\s+(.+)$", line)
-              if not match:
+              built = re.search(r"Building C object CMakeFiles/(kestrel_halbb|kestrel_halrf)\.dir/", line)
+              if built:
+                  current = built.group(1)
+                  source = re.search(r"(hal/.*\.c)\.o", line)
+                  if source:
+                      translation_units.add(source.group(1))
                   continue
-              candidate = pathlib.Path(match.group(1).strip())
+              included = re.match(r"^\.+\s+(.+)$", line)
+              if not included or current is None:
+                  continue
+              candidate = pathlib.Path(included.group(1).strip())
               try:
-                  resolved = candidate.resolve(strict=True)
-                  relative = resolved.relative_to(root)
+                  relative = candidate.resolve(strict=True).relative_to(root)
               except (OSError, ValueError):
                   continue
-              found.add(relative.as_posix())
+              targets[current].add(relative.as_posix())
 
-          output = pathlib.Path("build-kestrel-audit/kestrel-compiler-include-closure.txt")
-          output.write_text("".join(path + "\n" for path in sorted(found)))
-          print(f"Captured {len(found)} repository-local included files.")
-          if not found:
-              raise SystemExit("No repository-local headers found in compiler -H trace")
+          output = pathlib.Path("build-kestrel-audit")
+          for target, paths in targets.items():
+              if not paths:
+                  raise SystemExit(f"No repository-local includes captured for {target}")
+              (output / f"{target}-compiler-include-closure.txt").write_text(
+                  "\n".join(sorted(paths)) + "\n"
+              )
+              print(f"{target}: {len(paths)} repository-local included files.")
+          combined = targets["kestrel_halbb"] | targets["kestrel_halrf"]
+          (output / "kestrel-compiler-include-closure.txt").write_text(
+              "\n".join(sorted(combined)) + "\n"
+          )
+          (output / "kestrel-compiled-translation-units.txt").write_text(
+              "\n".join(sorted(translation_units)) + "\n"
+          )
+          print(f"Combined include closure: {len(combined)} files.")
+          print(f"Compiled translation units: {len(translation_units)}.")
           PY
 
       - name: Upload compiler evidence
