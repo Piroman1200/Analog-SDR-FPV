@@ -33,7 +33,7 @@ namespace {
 // line_grid_sample is the tracked PLL/holdover grid, not a measured hsync edge.
 std::optional<double> tracked_line_origin_time(uint64_t blk_end, double line_grid_sample,
                                                double sample_rate, double blk_t) noexcept {
-  if (blk_end == 0 || blk_t == 0.0 || !std::isfinite(blk_t) ||
+  if (blk_end == 0 || blk_t <= 0.0 || !std::isfinite(blk_t) ||
       !std::isfinite(line_grid_sample) || !std::isfinite(sample_rate) || sample_rate <= 0.0)
     return std::nullopt;
   const double last_sample = static_cast<double>(blk_end - 1);
