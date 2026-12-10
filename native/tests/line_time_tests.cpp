@@ -66,6 +66,8 @@ bool test_invalid_arguments() {
          check(invalid(2, 0, nan, 1.0, 1.0), "NaN fractional offset accepted") &&
          check(invalid(2, 0, inf, 1.0, 1.0), "infinite fractional offset accepted") &&
          check(invalid(2, 0, 0.0, inf, 1.0), "infinite sample rate accepted") &&
+         check(invalid(2, 1, 0.0, std::numeric_limits<double>::min(), 1.0),
+               "overflowing sample-time offset accepted") &&
          check(invalid(2, 0, 0.0, 1.0, nan), "NaN block time accepted") &&
          check(invalid(2, 0, 0.0, 1.0, inf), "infinite block time accepted");
 }
