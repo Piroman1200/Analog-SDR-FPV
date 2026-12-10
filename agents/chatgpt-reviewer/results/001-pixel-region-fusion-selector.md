@@ -1,7 +1,7 @@
 # FUS-003 — Pixel-region selector and colour-safe quality scoring
 
 - **TASK ID:** FUS-003
-- **STATUS:** COMPLETE (design only; provisional on FUS-001/FUS-002 contract corrections)
+- **STATUS:** COMPLETE (design only; implementation remains gated on deterministic replay and live timing validation)
 - **OWNER:** ChatGPT Reviewer
 - **DATE:** 2026-12-09
 - **BASE:** `main` at `ac67c50977622743abee74ae7742a9608c75d617`
@@ -15,7 +15,7 @@ Use a **hard source selector over registered decoded RGBX pixels**, not an RF/co
 
 Whole-pixel copying prevents mixing luma from one receiver with chroma from another, but does not guarantee invisible seams: receiver-specific colour phase, saturation, black/white level, gain and residual horizontal registration can still differ. PAL V-switch parity must match; NTSC burst phase/lock must be stable.
 
-This design is provisional. PR #24 and PR #25 are still open and are not accepted implementation contracts. PR #25 now contains the exclusive-end sample-time indexing correction, but that formula still needs deterministic replay validation; PR #24's completed-line metadata and immediate input-gap generation semantics also remain unresolved. In particular, the current decoder-local `stream_epoch` is not a reliable immediate input-gap token. Do not implement the selector against the provisional contracts until the contracts are reviewed and accepted.
+FUS-001 (#24) and FUS-002 (#25) have since been merged. Their design contracts are now recorded on `main`, but merge status is not replay validation: timestamp calibration, live raw-IQ-to-discriminator timing, and implementation of the generation/metadata contract still require deterministic tests. In particular, decoder-local `stream_epoch` alone is not an immediate input-gap token. Keep implementation gates explicit and do not claim calibrated cross-receiver timing until replay and hardware measurements support it.
 
 ## 2. Verified decoder output and colour path
 
@@ -91,8 +91,9 @@ A source is scored only after it passes all required gates for the output region
 
 4. **Horizontal registration**
    - The region maps into valid source pixels after FUS-002's horizontal transform.
-   - Registration uncertainty must be below a measured threshold. Sweep 0.25, 0.5 and 1.0 pixel during replay; do not hard-code a threshold before measuring.
-   - Reject regions that map outside the active picture window or across an unmodelled line boundary.
+   - **Initial fractional-pixel policy: integer-coordinate selection only.** Map each output pixel to the nearest integer source coordinate using the estimated transform; copy that source's complete RGBX pixel without interpolation. Record the signed fractional residual for the region/row and admit it only when the residual and its uncertainty are within a replay-derived bound. Do not invent that bound before replay measurements.
+   - If the mapped coordinate is outside the active picture window, reject the candidate region; do not clamp or wrap at edges. Reject a region that crosses an unmodelled line boundary.
+   - Per-source resampling is explicitly deferred. If nearest-integer selection cannot meet the measured seam/registration requirement, evaluate a separate resampling design with its own image-quality, latency and CPU measurements before changing this contract.
 
 5. **Line/decode validity**
    - Direct-lock lines are preferred.
@@ -118,7 +119,7 @@ Compute line-level features once per completed line, then region-level features 
 | `Ssync` | Confidence in line timing and sync | Direct-lock flag, holdover age, per-line sync levels; decoder `sync_snr` as a slower prior with freshness |
 | `Snoise` | Lower local luma noise is better | High-frequency luma residual / flat-area noise estimate; avoid mistaking edges for noise |
 | `Schroma` | Colour/burst quality | `LineColour.on`, burst size, phase-error/stability, `calm`, PAL `v_switched` agreement |
-| `Sclip` | Lower clipping/overload is better | One minus the fraction of RGBX pixels near black/white rails in the region |
+| `Srail` | Output-rail occupancy (weak scene-dependent feature) | Fraction of RGBX pixels near black/white output rails; never treat this alone as ADC/RF clipping |
 | `Sdetail` | Useful picture detail | Local luma edge energy after subtracting/penalising the noise estimate; cap the result |
 | `Stability` | Persistence of a source's recent quality | Weak tie-breaker only; never a primary selector |
 
@@ -134,7 +135,7 @@ Normalize each main feature to [0,1]. A first replay-tuning seed is:
 Q = 0.30*Ssync
   + 0.25*Snoise
   + 0.20*Schroma
-  + 0.15*Sclip
+  + 0.15*Srail
   + 0.10*Sdetail
 ```
 
@@ -144,7 +145,7 @@ Definitions:
 - `Ssync`: 1 for fresh direct lock; holdover decays with age; sync SNR can modulate it.
 - `Snoise`: monotonic inverse of local noise, clamped to [0,1].
 - `Schroma`: 0 when colour is invalid; otherwise combines burst size, phase-error stability and `calm`. PAL V-switch mismatch is a hard rejection, not a small penalty.
-- `Sclip`: 1 minus the clipped-pixel fraction.
+- `Srail`: a weak, scene-dependent output-rail occupancy feature. It may be used only as a low-weight heuristic after normalization; dark/bright legitimate scene content can naturally reach output rails. It is not an ADC/RF clipping detector and must not be a hard eligibility gate. Prefer a real front-end overload/sample-clipping indicator if one becomes available.
 - `Sdetail`: clamped edge energy after a noise penalty.
 - `Stability`: a weak preference for the incumbent when two candidates are otherwise nearly equal.
 
@@ -222,7 +223,7 @@ The selector is downstream of each decoder. It must not feed timing, sync or col
 
 ## 9. Dependency review: FUS-001 and FUS-002
 
-PR #24 and PR #25 are useful design proposals, not accepted implementation contracts yet. PR #25 has since incorporated the exclusive-end indexing correction below; replay validation and the remaining metadata semantics are still outstanding. The following points need to be resolved before FUS-003 implementation:
+PR #24 and PR #25 were merged into `main` as the FUS-001/FUS-002 design contracts. The merge records the agreed semantics; it does not demonstrate runtime implementation, calibrated timestamps or successful replay. The following implementation/validation requirements remain:
 
 1. **Line coordinate:** `LineInfo::ls` is the decoder's tracked line-grid origin, not necessarily the raw observed hsync edge. Name and document it as `line_origin_sample`; distinguish direct hsync detection from holdover.
 2. **Comb metadata:** capture per-line lock/holdover and `LineColour` metadata at the original line event and carry it through `LineSeparator::Place` with the delayed RGBX row.
@@ -259,6 +260,8 @@ Use synthetic IQ from `kp_gen`, replay with `kp_replay`, and the simulated recei
 
 The current `kp_replay` tool is diagnostic rather than a pass/fail harness; the test runner should parse expected lock, colour and frame results and return nonzero on failure. Do not treat a successful process exit alone as a selector pass.
 
+For fractional horizontal registration, the first selector version uses nearest-integer source coordinates only. The signed fractional residual and its uncertainty remain explicit eligibility inputs; replay determines the acceptable bound. No interpolation/resampling is performed in this version. Out-of-range coordinates invalidate the candidate rather than being clamped. This keeps the output as untouched complete RGBX source pixels and avoids silently adding an unmeasured resampling kernel/latency.
+
 ## 11. Source references
 
 **Current decoder/pixel pipeline**
@@ -291,7 +294,7 @@ The current `kp_replay` tool is diagnostic rather than a pass/fail harness; the 
 - **Deliverable:** `agents/chatgpt-reviewer/results/001-pixel-region-fusion-selector.md`
 - Design only. No application source or tests changed.
 - No numerical weights, hysteresis thresholds, registration tolerance or region size are claimed as calibrated.
-- PR #24/#25 remain provisional until their metadata, generation and timing semantics are corrected and accepted.
+- PR #24/#25 are merged design contracts; their live implementation and deterministic replay/hardware validation remain outstanding.
 - No replay build or physical multi-receiver test was run.
 
 ## REVIEW CORRECTIONS — FUS-002 TIMESTAMP STATUS (2026-12-10)
