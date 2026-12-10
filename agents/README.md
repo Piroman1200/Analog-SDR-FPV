@@ -11,22 +11,22 @@ Tasks are handoffs, not proof that another AI agent has started or completed wor
 
 The Orchestrator and Reviewer are the required project execution path. They own task progression, implementation, validation, integration and independent review. They must be able to move every milestone forward without waiting for any other model.
 
-## Optional Claude contributors
+## One optional Claude contributor
 
-Claude 1 and Claude 2 are restored as optional, best-effort contributors. They are advisory only: no critical-path ownership, no blocking dependencies, no required sign-offs, and no merge/release gates. Token exhaustion or inactivity is treated as an ordinary unavailable contributor; the Orchestrator continues the work.
+There is exactly one optional Claude contributor. Its unified role combines:
+- Hardware / receiver feasibility, including raw data paths, USB constraints, independent per-receiver synchronization and fusion.
+- Upstream provenance / licensing audit, including exact revisions, license evidence, attribution and reuse constraints.
 
-- **Claude 1 — Hardware / receiver feasibility:** bounded investigations into RTL8812BU capabilities, SDR capture paths, USB constraints, receiver synchronization and latency/resource trade-offs.
-- **Claude 2 — Upstream / licensing audit:** bounded research into fpvDROID, kepyur, PlayRX, wifi-sdr, devourer and other relevant upstreams; verify provenance, exact revisions, licenses and reuse constraints.
-
-Claude work should normally be research-only and produce a concise report with sources, confidence, unresolved questions and actionable recommendations. They may submit optional PRs, but implementation must remain independently understandable and maintainable by the required execution path. Do not assign both Claude agents interdependent work.
+Claude is advisory only: no critical-path ownership, no blocking dependencies, no required sign-offs and no merge/release gates. Token exhaustion or inactivity is treated as an ordinary unavailable contributor; the Orchestrator continues the work. The unified assignment is deliberately bounded and should return partial findings rather than consume the entire session budget.
 
 Use the common handoff format in `AGENTS.md`. The repository is the shared source of truth.
 
 ## Claude Code quick start
 
-After checking out this branch, start the bounded assignments from the Claude Code prompt:
+After checking out this branch, start the single combined assignment in Claude Code:
 
-- Claude 1: run `/claude1` — hardware, raw receiver data path and per-receiver synchronization feasibility.
-- Claude 2: run `/claude2` — upstream provenance and license audit.
+```text
+/claude
+```
 
-The command files live in `.claude/commands/`. Each command reads only the minimum relevant project instructions, has a fixed scope and asks for a concise handoff report. Claude can return the report directly in chat; committing a report or opening a PR is optional. Do not wait for either Claude session before continuing project work.
+The command lives in `.claude/commands/claude.md`. It reads only the minimum relevant project instructions, covers both hardware and licensing work, and asks for one concise handoff report. Returning findings directly in chat is sufficient; a commit or PR is optional. Do not wait for Claude before continuing project work.
