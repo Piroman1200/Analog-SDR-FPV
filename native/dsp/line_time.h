@@ -45,11 +45,11 @@ inline std::optional<double> tracked_line_origin_time(
 }
 
 
- // Convert the decoder's current absolute-double PLL coordinate to the integer-distance
- // representation. The PLL itself still stores an absolute double, so its fractional
- // coordinate becomes unrepresentable once the counter reaches 2^52. Refuse estimates
- // beyond that boundary instead of emitting a timestamp with fabricated precision.
- inline std::optional<double> tracked_line_origin_time_from_grid(
+// Convert the decoder's current absolute-double PLL coordinate to the integer-distance
+// representation. The PLL itself still stores an absolute double, so its fractional
+// coordinate becomes unrepresentable at 2^52 samples. Refuse estimates at and beyond
+// that boundary instead of emitting a timestamp with fabricated precision.
+inline std::optional<double> tracked_line_origin_time_from_grid(
      uint64_t blk_end, double line_grid_sample, double sample_rate, double blk_t) noexcept {
    constexpr uint64_t kMaxExactInteger = uint64_t{1} << 52;
    if (blk_end == 0 || blk_end > kMaxExactInteger || !std::isfinite(line_grid_sample) ||
