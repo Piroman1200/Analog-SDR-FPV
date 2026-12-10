@@ -21,3 +21,12 @@ Claude 1 and Claude 2 are restored as optional, best-effort contributors. They a
 Claude work should normally be research-only and produce a concise report with sources, confidence, unresolved questions and actionable recommendations. They may submit optional PRs, but implementation must remain independently understandable and maintainable by the required execution path. Do not assign both Claude agents interdependent work.
 
 Use the common handoff format in `AGENTS.md`. The repository is the shared source of truth.
+
+## Claude Code quick start
+
+After checking out this branch, start the bounded assignments from the Claude Code prompt:
+
+- Claude 1: run `/claude1` — hardware, raw receiver data path and per-receiver synchronization feasibility.
+- Claude 2: run `/claude2` — upstream provenance and license audit.
+
+The command files live in `.claude/commands/`. Each command reads only the minimum relevant project instructions, has a fixed scope and asks for a concise handoff report. Claude can return the report directly in chat; committing a report or opening a PR is optional. Do not wait for either Claude session before continuing project work.
