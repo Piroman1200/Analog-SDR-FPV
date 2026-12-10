@@ -102,8 +102,10 @@ independent third-party components. Exact pins and source-path provenance are tr
 - **libusb** — submodule `third_party/libusb`, pinned at
   `15a7ebb4d426c5ce196684347d2b7cafad862626` (version 1.0.29), under GNU LGPL version 2.1.
   The upstream `COPYING` file is retained in the submodule. The Android build compiles libusb
-  as a static library (`usb-1.0-static`) and links it into devourer; verify the LGPL-2.1
-  relinking/distribution requirements for each published binary workflow.
+  as a static library (`usb-1.0-static`) and links it into devourer. The inspected Android
+  release workflow publishes APKs (`main-latest` and versioned releases) but no relinkable
+  object files or relink kit. This is an unresolved LGPL-2.1 static-link release gate, not a
+  finding of non-compliance; inspect the actual APK and check for any separate delivery path.
 - **HDZero OSD font** — `android/app/src/main/assets/osd/BTFL_000.bmp`, the Betaflight OSD font
   from [hdzero-goggle](https://github.com/hd-zero/hdzero-goggle)
   (`mkapp/app/resource/OSD/FC/BTFL_000.bmp`), unmodified. Its blob matches the upstream file;
