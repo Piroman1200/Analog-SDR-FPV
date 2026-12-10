@@ -19,6 +19,7 @@
 #include "line_draw.h"
 #include "line_hold.h"
 #include "line_separator.h"
+#include "line_time.h"
 #include "log.h"
 #include "picture_filters.h"
 #include "rings.h"
@@ -29,16 +30,34 @@
 namespace kp {
 
 namespace {
-// blk_end is exclusive; blk_t is the time of discriminator sample blk_end - 1.
-// line_grid_sample is the tracked PLL/holdover grid, not a measured hsync edge.
-std::optional<double> tracked_line_origin_time(uint64_t blk_end, double line_grid_sample,
-                                               double sample_rate, double blk_t) noexcept {
-  if (blk_end == 0 || blk_t <= 0.0 || !std::isfinite(blk_t) ||
-      !std::isfinite(line_grid_sample) || !std::isfinite(sample_rate) || sample_rate <= 0.0)
+// line_start is currently stored as an absolute double sample coordinate. Split it before
+// calculating the distance so the helper never converts a large absolute uint64_t counter
+// to double. At/above 2^53 the decoder's existing PLL coordinate itself cannot retain a
+// fractional sample; return unknown rather than publish a falsely precise timestamp. A
+// future PLL-coordinate refactor must carry whole and fractional parts separately to
+// extend source-time estimates beyond this limit.
+std::optional<double> tracked_line_origin_time_from_grid(uint64_t blk_end, double line_grid_sample,
+                                                          double sample_rate, double blk_t) noexcept {
+  constexpr uint64_t kMaxExactInteger = uint64_t{1} << 53;
+  if (blk_end == 0 || blk_end > kMaxExactInteger || !std::isfinite(line_grid_sample) ||
+      line_grid_sample < 0.0 || !std::isfinite(sample_rate) || sample_rate <= 0.0)
     return std::nullopt;
-  const double last_sample = static_cast<double>(blk_end - 1);
-  if (line_grid_sample < 0.0 || line_grid_sample > last_sample) return std::nullopt;
-  return blk_t - (last_sample - line_grid_sample) / sample_rate;
+  double whole_part = 0.0;
+  const double fractional_part = std::modf(line_grid_sample, &whole_part);
+  if (whole_part < 0.0 || whole_part >= static_cast<double>(blk_end)) return std::nullopt;
+  const uint64_t whole_grid_sample = static_cast<uint64_t>(whole_part);
+  const uint64_t last_sample = blk_end - 1;
+  if (whole_grid_sample > last_sample) return std::nullopt;
+
+  uint64_t whole_samples_before_last = last_sample - whole_grid_sample;
+  double fractional_samples_before_last = 0.0;
+  if (fractional_part > 0.0) {
+    if (whole_samples_before_last == 0) return std::nullopt;
+    --whole_samples_before_last;
+    fractional_samples_before_last = 1.0 - fractional_part;
+  }
+  return kp::tracked_line_origin_time(blk_end, whole_samples_before_last,
+                                      fractional_samples_before_last, sample_rate, blk_t);
 }
 }  // namespace
 
@@ -569,7 +588,7 @@ private:
       l.input_stream_generation = line_identity.input_stream_generation;
       l.decoder_instance_generation = line_identity.decoder_instance_generation;
       l.identity_valid = line_identity.valid;
-      if (const auto t = tracked_line_origin_time(blk_end, ls, fs, source_blk_t)) {
+      if (const auto t = tracked_line_origin_time_from_grid(blk_end, ls, fs, source_blk_t)) {
         l.source_line_time_estimate = *t;
         l.source_line_time_valid = true;
       }
