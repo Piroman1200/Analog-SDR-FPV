@@ -17,7 +17,7 @@ namespace kp {
 
 // A line of video between the decoder's sync tracking and the picture: where it is and what was measured on it.
 struct LineInfo {
-  double ls = -1;      // its start (the hsync's leading edge), in samples
+  double ls = -1;      // tracked line-grid origin (PLL-smoothed / holdover-capable), in samples
   int64_t k = -1;      // its row in the field's picture; outside 0 .. PictureWindow::lines - 1 it is not picture
   int field = -1;
   LineColour colour;   // whether it is drawn in colour, and against what (the burst lock's reference)
