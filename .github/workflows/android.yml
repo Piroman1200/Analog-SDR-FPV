@@ -259,5 +259,8 @@ jobs:
           path: |
             build-kestrel-audit/compiler-include-trace.log
             build-kestrel-audit/kestrel-compiler-include-closure.txt
+            build-kestrel-audit/kestrel_halbb-compiler-include-closure.txt
+            build-kestrel-audit/kestrel_halrf-compiler-include-closure.txt
+            build-kestrel-audit/kestrel-compiled-translation-units.txt
           if-no-files-found: error
           retention-days: 30
