@@ -2,6 +2,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <cmath>
 #include <vector>
 
 #include "decoder_tests.h"
@@ -44,7 +45,9 @@ static void completed_lines_keep_the_delayed_rows_metadata() {
         CHECK(line.input_stream_generation == 17);
         CHECK(line.decoder_instance_generation == 23);
         CHECK(line.samples_valid);
-        CHECK(!line.source_line_time_valid);  // feed() supplies no source timestamp
+        CHECK(line.source_line_time_valid);
+        CHECK(std::abs(line.source_line_time_estimate -
+                       (kT0 + (line.line_grid_sample - 11.0) / kFs)) < 1e-9);
         CHECK(line.completion_line_index >= line.decoder_line_index);
         CHECK(line.completion_line_index - line.decoder_line_index ==
               (comb ? (tv == &kPalTv ? 2u : 1u) : 0u));
@@ -87,6 +90,33 @@ static void completed_lines_keep_the_delayed_rows_metadata() {
 }
 
 // Installing a no-op LineSink must not change the existing frame callback's pixels or frame count.
+static void runtime_generation_change_discards_pending_comb_rows() {
+  const Signal signal = moving_stripes(0.24, kPalTv);
+  PictureOpts picture; picture.comb = true;
+  std::vector<std::pair<uint64_t, uint64_t>> generations;
+  FrontEnd fe(kFs, 0, [](const Frame &) {}, DecoderOpts{}, picture,
+              [&](const CompletedLine &line) {
+                generations.emplace_back(line.input_stream_generation, line.decoder_instance_generation);
+              }, LineSinkIdentity{31, 41});
+  bool changed = false;
+  feed(fe, signal, [&](size_t at) {
+    if (!changed && at >= signal.d.size() / 2) {
+      fe.set_line_sink_identity({32, 41});
+      changed = true;
+    }
+  });
+  CHECK(changed);
+  bool saw_new = false, stale_after_new = false;
+  for (const auto &g : generations) {
+    if (g.first == 32) saw_new = true;
+    if (saw_new && g.first == 31) stale_after_new = true;
+    CHECK(g.second == 41);
+    CHECK(g.first == 31 || g.first == 32);
+  }
+  CHECK(saw_new);
+  CHECK(!stale_after_new);
+}
+
 static void an_unused_line_sink_is_pixel_neutral() {
   const Signal signal = moving_stripes(0.24);
   for (const bool comb : {false, true}) {
@@ -110,6 +140,7 @@ static void an_unused_line_sink_is_pixel_neutral() {
 
 int main() {
   completed_lines_keep_the_delayed_rows_metadata();
+  runtime_generation_change_discards_pending_comb_rows();
   an_unused_line_sink_is_pixel_neutral();
   std::printf("%d checks, %d failed\n", g_checks, g_failed);
   return g_failed ? 1 : 0;
