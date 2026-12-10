@@ -26,10 +26,13 @@
 - HDZero OSD bitmap: fork blob SHA `1db263fb2966424543ee58f2280b35cc1f76e3f0` matches the upstream HDZero bitmap and kepyur copy, confirming the asset is unchanged and MIT-noticed.
 - coi-serviceworker: file is v0.1.7 from upstream commit `6229991f...`; its file blob matches exactly and the adjacent MIT license is retained.
 
-### 4. LGPL static-link distribution check remains — MEDIUM FOLLOW-UP
-- `third_party/libusb` is pinned at `15a7ebb4d426c5ce196684347d2b7cafad862626`, version 1.0.29, with LGPL-2.1 `COPYING`.
-- `native/cmake/libusb_android.cmake` builds `usb-1.0-static`; `native/CMakeLists.txt` links it into devourer for Android.
-- This audit did not inspect released APK contents or the binary/source delivery process. Verify that the published distribution meets the applicable LGPL-2.1 static-link/relinking requirements. This is a compliance check, not a finding of non-compliance.
+### 4. LGPL static-link distribution check — concrete release-process gap; compliance still BLOCKED
+- `third_party/libusb` is pinned at `15a7ebb4d426c5ce196684347d2b7cafad862626` (1.0.29); its retained upstream `COPYING` identifies GNU LGPL version 2.1.
+- `native/cmake/libusb_android.cmake` creates `usb-1.0-static` from libusb source files. `native/CMakeLists.txt` links that static target into `devourer` for Android; `FPVDROID_RADIO` defaults ON.
+- `android/app/build.gradle.kts` builds the Android `fpvdroid` target. `.github/workflows/android.yml` builds and signs `app-release.apk` on pushes to `main`, publishes the APK as rolling `main-latest`, and creates a draft versioned release when the app version changes. `README.md` directs users to those APK downloads.
+- The inspected workflow publishes APK files only. It has no step to publish relinkable object files or a relink kit, and the inspected build/release documentation does not explain how a recipient can relink the application with a modified libusb. The public source tree and retained `COPYING` are useful but do not, by themselves, establish that the APK distribution supplies the materials and permissions required for the chosen static-link arrangement.
+- **Not established:** actual contents of a published APK, whether object files or relink instructions are delivered elsewhere, whether the combined work's terms and reverse-engineering permissions are properly documented, or whether a compliant shared-library alternative is used. No APK was downloaded or inspected in this audit.
+- **Required release gate:** inspect one exact published APK and its release page; trace all distribution channels; either provide the applicable LGPL notices plus the necessary relinkable object files and instructions for that exact build, or document and verify another LGPL-2.1-compliant mechanism. This is a concrete gap in the inspected workflow, not a final finding of non-compliance or legal advice.
 
 ### 5. Vendored Realtek Kestrel HAL file-level inventory — PARTIAL; header closure remains open
 - At the exact nested gitlink `snokvist/devourer@80f0284f5916e0945c3d0e4dbea77c25d699ab0f`, the pinned `CMakeLists.txt` has both `DEVOURER_KESTREL_8852B` and `DEVOURER_KESTREL_8852C` default ON (lines 33–34). The Kestrel object targets use the common HALBB/HALRF source globs and append the 8852B and 8852C backend globs (lines 549–565); the two targets additionally compile four local glue/helper C files (lines 568–618).
@@ -127,7 +130,7 @@ Per-file C-source notice inventory (all paths below are under `hal/`):
 - This is not legal advice and does not establish compliance of every historical source blob or released binary.
 - The Play RX import commits do not embed an immutable upstream SHA for every adapted hunk; the documented snapshots are provenance anchors, not a claim that every patch line is byte-identical.
 - The 51-file vendor C-source inventory and three BSD C-file notices have been re-fetched and revalidated. All 201 vendor headers are classified (198 GPLv2 boilerplate, three BSD-3-Clause); the exact recursive Kestrel include closure remains open.
-- The LGPL-2.1 static-link distribution check remains a separate release-process follow-up.
+- The Android release workflow was inspected: it publishes signed APKs but no relinkable object files or relink kit. This narrows the LGPL follow-up to checking actual release artifacts and any separate delivery mechanism; it does not by itself establish non-compliance.
 
 ## HANDOFF
 
