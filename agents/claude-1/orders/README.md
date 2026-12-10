@@ -1,18 +1,13 @@
-# Claude 1 orders
+# Claude orders — unified assignment
 
-Assignments here are optional research requests. The Orchestrator and Reviewer must proceed without their completion.
+There is one optional Claude contributor. The Orchestrator and Reviewer must proceed without its completion.
 
-## C1-001 — Receiver hardware and synchronization feasibility
+## CLAUDE-001 — Hardware feasibility + upstream provenance/licensing
 
 **Status:** AVAILABLE / OPTIONAL
 
-Investigate the practical hardware and software constraints for the planned multi-receiver analog FPV SDR system, with emphasis on RTL8812BU-class USB receivers.
+Run `/claude` from Claude Code. The command combines:
+1. RTL8812BU/RTL8812EU receiver data-path, USB, host and per-receiver synchronization/fusion feasibility.
+2. Upstream provenance and licensing audit for relevant projects, prioritizing components actually present or proposed for reuse.
 
-Answer:
-1. What raw sample/data paths are actually exposed by the relevant chipset/driver stacks?
-2. What are the realistic USB bandwidth and host-processing limits for 1, 2 and 4 receivers?
-3. What synchronization primitives are available, and what must be estimated in software independently per receiver?
-4. What are the risks of flywheel/clock tracking and pixel-level fusion when receivers are not phase- or sample-clock-locked?
-5. Which assumptions need bench measurements before implementation?
-
-Deliver a concise research report with source links, exact revisions where applicable, confidence levels, risks and recommended measurements. Research only; no code is required. This report is advisory and must not be a prerequisite for implementation.
+The command defines the bounded questions, evidence standards, context limits and required handoff format. Research only; no code changes or PR are required. A partial report is useful and must be returned immediately if the session budget is running low. This assignment is advisory and must never be a prerequisite for implementation, review or merging.
