@@ -232,6 +232,20 @@ The current unpacker consumes an 8-byte packed bank word for each complex sample
 
 The 20/40 MS/s figures remain payload arithmetic from the packed representation (160/320 MB/s per adapter before protocol overhead), not measured sustained USB throughput. Hardware captures and bus counters are required before setting an admission limit.
 
+### Receiver-bank queue payload capacity
+
+The HOST-001 source audit (PR #32) confirms the current bank queue's payload bound: each queued `on_bank()` entry owns a copied 64-KiB bank vector, and `Radio::_qcap` is 512. At full queue occupancy this is **32 MiB of bank payload per Radio**. The linear capacity totals are:
+
+| Radio instances | Maximum queued bank payload |
+|---:|---:|
+| 1 | 32 MiB |
+| 2 | 64 MiB |
+| 4 | 128 MiB |
+
+These figures are payload capacity, not a prediction of steady-state resident memory: actual occupancy depends on load, and vector/object/allocator overhead is additional. The `_pool` recycles bank vectors; do not automatically add another 32 MiB per Radio as a second pool allocation unless simultaneous ownership is demonstrated by the implementation. This accounting is separate from the posted USB transfer buffers above, decode queue/buffers, unpacked IQ/DSP working storage, frame/line buffers, and fusion slots. The 12-MiB URB estimate must not be presented as a total per-adapter memory budget.
+
+On a 2-GiB Pi 5, admission and degradation policy must consider this queue payload bound alongside measured process RSS and actual queue occupancy. Instrument queue occupancy/high-water mark and oldest-item residence time; do not rely on queue duration alone.
+
 ### Queue duration is capacity, not steady-state latency
 
 The approximately 100 ms bank-queue and 26 ms decode-queue figures describe the maximum representable backlog under the report's stated sample-rate assumptions. They are not measured or expected steady-state latency. A queue can remain nearly empty during normal operation or accumulate substantial age under overload.
