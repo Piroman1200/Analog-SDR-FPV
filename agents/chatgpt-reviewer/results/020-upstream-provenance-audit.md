@@ -33,6 +33,7 @@
 
 ### 5. Vendored Realtek Kestrel HAL file-level inventory — PARTIAL; header closure remains open
 - At the exact nested gitlink `snokvist/devourer@80f0284f5916e0945c3d0e4dbea77c25d699ab0f`, the pinned `CMakeLists.txt` has both `DEVOURER_KESTREL_8852B` and `DEVOURER_KESTREL_8852C` default ON (lines 33–34). The Kestrel object targets use the common HALBB/HALRF source globs and append the 8852B and 8852C backend globs (lines 549–565); the two targets additionally compile four local glue/helper C files (lines 568–618).
+- **New reproducibility blocker (2026-12-10):** the parent `snokvist/wifi-sdr@6b70d2275b29afbd179b0bceaecba2c1c16db2b4` still contains this exact `external/devourer` gitlink, but GitHub's canonical `snokvist/devourer` API currently returns `No commit found for SHA` for `80f0284f5916e0945c3d0e4bea77c25d699ab0f`; the raw-file endpoint also cannot resolve it. Therefore the source inventory below reflects earlier inspection notes, but this pass cannot independently re-fetch the pinned tree or reproduce the claimed CMake/include analysis. Do not silently substitute a moving branch or a different upstream commit. The owner must restore the object or provide a verifiable immutable archive before this part can be closed.
 - Enumerated all **51 CMake-selected vendor C files** in the common + 8852B + 8852C sets and inspected their file headers. **48 carry Realtek GPLv2 boilerplate; three explicitly declare BSD-3-Clause**:
   - `hal/halbb/g6/vendor/halbb_dig.c`
   - `hal/halbb/g6/vendor/halbb_math_lib.c`
