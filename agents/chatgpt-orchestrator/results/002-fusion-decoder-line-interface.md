@@ -70,7 +70,7 @@ There is also a known fixed digital pipeline delay between the raw-IQ timestamp 
 
 The discriminator's sample-time convention adds one more fixed offset. In `FrontEnd::demod()`, each output `d[j]` is calculated from the phase difference between adjacent filtered IQ samples, `yr[j]` and `yr[j-1]` (`native/dsp/demod.cpp`, discriminator loop). That frequency estimate describes the interval between those two sample instants, so its natural physical timestamp is the interval midpoint, 0.5 discriminator-sample before the newer sample. The decoder's integer sample coordinate labels the output by the newer/end sample index; therefore, when mapping a decoder coordinate back to host time, subtract an additional `0.5 / fs_demod` from the end-sample mapping. At the 20 MS/s discriminator rate used by both supported input paths, this is 25 ns. Equivalently:
 
-`t_line = t_last_discriminator_sample - (((blk_end - 1) - ls) + 0.5) / fs_demod - t_pipeline`
+`t_line = t_last_raw_iq_sample - t_pipeline - (((blk_end - 1) - ls) + 0.5) / fs_demod`
 
 Here `t_pipeline` is the known raw-IQ-to-discriminator group delay above (0.55 us at 20 MS/s input, approximately 0.825 us at 40 MS/s input). This midpoint term is a DSP timestamp convention, not an extra filter group delay; do not fold it into the 23-tap filter delay. If a future implementation deliberately defines discriminator sample coordinates at interval midpoints instead, it must remove the explicit 0.5-sample correction and document that alternate convention consistently. Replay tests at both input rates should verify the complete mapping, including this 25 ns term.
 
