@@ -125,6 +125,21 @@ bool test_aliased_source_and_output() {
              "partially overlapping source/output rejected")) return false;
   for (std::size_t i = 0; i < width; ++i)
     if (!check(destination[i] == expected[i], "partial source/output overlap corrupted a region")) return false;
+
+  // Repeat with source B selected and aliased to the output. Both source positions
+  // must be snapshotted symmetrically; this is not specific to input A.
+  std::array<uint32_t, width + 1> shifted_b{};
+  for (std::size_t i = 0; i < width + 1; ++i) shifted_b[i] = static_cast<uint32_t>(300 + i);
+  std::copy_n(shifted_b.begin(), width, expected.begin());
+  std::span<const uint32_t> source_b(shifted_b.data(), width);
+  std::span<uint32_t> destination_b(shifted_b.data() + 1, width);
+  qa = {0.1f, 0.1f};
+  qb = {0.9f, 0.9f};
+  selector.reset();
+  if (!check(selector.fuse({b, qa, eligible}, {source_b, qb, eligible}, destination_b),
+             "partially overlapping source B/output rejected")) return false;
+  for (std::size_t i = 0; i < width; ++i)
+    if (!check(destination_b[i] == expected[i], "partial source B/output overlap corrupted a region")) return false;
   return true;
 }
 
