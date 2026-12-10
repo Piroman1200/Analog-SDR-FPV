@@ -184,22 +184,26 @@ class SpectrumScenariosTest : AppHarness() {
     @Test
     fun exactFrequencyModePreservesMeasuredPeakAndAppliesFineCorrection() {
         running()
-        fake.carriers += Carrier(5806.35, 12.0, 25f)   // measured off-centre from nominal R5
+        fake.carriers += Carrier(5809.4, 12.0, 25f)   // measured off-centre from nominal R5
         showTab("Spectrum")
         advance(300)
         pick(segmented("Tune"), 1, 2)
         fake.clearCalls()
 
         click(usedChip("R5"))
-        assertEquals(call("watch", 5806.35e6, true), fake.last("watch"))
-        assertEquals(5806.35, savedSettings().exactFrequencyMhz, 0.000001)
+        assertEquals(call("watch", 5809.4e6, true), fake.last("watch"))
+        assertEquals(5809.4, savedSettings().exactFrequencyMhz, 0.000001)
         assertTrue(savedSettings().exactFrequencyMode)
 
         click(pill("+0.1"))
-        assertEquals(call("watch", 5806.45e6, true), fake.last("watch"))
+        assertEquals(call("watch", 5809.5e6, true), fake.last("watch"))
         assertEquals(0.1f, savedSettings().frequencyCorrectionMhz, 0.0001f)
         assertTrue(views(menu).any { it is android.widget.TextView && it.isShown &&
             it.text.toString().contains("Correction +0.1 MHz") })
+
+        pick(segmented("Tune"), 0, 2)
+        assertEquals(5806, savedSettings().channelMhz)  // Channel mode returns to the snapped R5 centre
+        assertEquals(0.0, savedSettings().exactFrequencyMhz, 0.000001)
     }
 
     // ------------------------------------------------------------------------------------------ digital systems
