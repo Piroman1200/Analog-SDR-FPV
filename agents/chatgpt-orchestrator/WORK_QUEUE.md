@@ -15,6 +15,10 @@
 | [#15](https://github.com/Piroman1200/Analog-SDR-FPV/issues/15) | FUS-002 — cross-channel registration | Design line/field correspondence, active-video offset, drift tracking, uncertainty and bounded holdover. | Blocked until #14 contract is reviewed; downstream only, never feed corrections into decoder PLLs. |
 | [#20](https://github.com/Piroman1200/Analog-SDR-FPV/issues/20) | RT-001 — multi-adapter runtime (Phase 2, deferred) | Retain the follow-up design for 2–4 independent USB adapters, device lifecycle, hotplug/restart, bounded queues and failure isolation. | Not a Phase 1 task. Do not implement or spend active effort until Android single-dongle/two-channel fusion is demonstrated. |
 
+| [#39](https://github.com/Piroman1200/Analog-SDR-FPV/issues/39) | BUG — non-wrapping Fold bounds | Fix the ASan-confirmed prefix-sum out-of-bounds read, add a deterministic edge-window regression, and preserve pulse detection behavior. | Reproduce and validate under ASan/UBSan; run weak-signal and full hardware-free Release tests. Adjust unrelated sanitizer timeouts separately. |
+| [#43](https://github.com/Piroman1200/Analog-SDR-FPV/issues/43) | FUS-004 — tracked line-origin timestamp helper | Implement the pure arithmetic helper and deterministic tests; keep it separate from decoder state and callback work. | Reject invalid inputs; preserve single-receiver behavior; run focused and Release tests; independent review before merge. |
+| [#45](https://github.com/Piroman1200/Analog-SDR-FPV/issues/45) | FUS-005 — optional completed-line callback | Implement additive `LineSink` with notch/comb-safe delayed-row metadata, borrowed-buffer lifetime and disabled-by-default behavior. | Gated on acceptance of FUS-001 contract; preserve FrameSink/LineTimes output; pass PAL/NTSC, rollover, stale-epoch and independent-decoder tests. |
+
 ## Execution order
 
 1. Complete/review #3, #6 and #14 source-backed audits for the Android, one-USB-device/two-logical-channel target.
