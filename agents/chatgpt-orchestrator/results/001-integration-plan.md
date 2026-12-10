@@ -226,8 +226,9 @@ This refresh records the current open pull-request state after the latest work s
 | TEST-001 strategy | #31 | Open; design-only; existing replay tools identified | Convert deterministic cases into executable regression work after callback contract is accepted |
 | HOST-001 Pi 5 | #32 | Open; estimates only, no Pi 5 build or benchmark | Reconcile with RT-001; hardware and thermal validation still required |
 | FUS-003 selector | #33 | Open; design-only; RGBX/colour-boundary constraints identified | Reconcile against final FUS-001/2 contracts; no selector implementation yet |
-| FUS-001 replay tests | #34 | Open; deterministic test design only | Review exact timestamp indexing, block-size invariance and delayed comb-row metadata assertions |
+| FUS-001 replay tests | #34 | Open; deterministic test design only; generation-boundary cases added | Review exact timestamp indexing, block-size invariance, delayed comb-row metadata and stale-record rejection |
 | Optional Claude roles | #35 | Draft PR; Claude 1/2 advisory only and explicitly non-blocking | Independent review/merge; neither role is an execution dependency |
+| Native PR CI | #36 | Open; first Ubuntu 24.04 hardware-free native configure/build/CTest run passed | Independent review before merge; radio-dependent, Android, USB and RF validation remain separate |
 
 ### Current technical direction
 
@@ -265,16 +266,16 @@ Opened PR #36, `ci/native-ctest-pr`, adding `.github/workflows/native-tests.yml`
 - Builds the native CMake targets and runs registered CTest cases with per-test and job timeouts.
 - Leaves the existing signed Android release workflow unchanged.
 
-This is a hardware-free regression gate, not a substitute for radio-dependent, Android, USB, RF or display validation. The new workflow has not yet produced a run; no build/test pass is claimed. Radio-dependent targets guarded by `FPVDROID_RADIO` remain outside this job.
+This is a hardware-free regression gate, not a substitute for radio-dependent, Android, USB, RF or display validation. The first GitHub Actions run (#48500660868) completed successfully on Ubuntu 24.04: CMake configure, native build and all registered CTest cases passed with `FPVDROID_RADIO=OFF`. Radio-dependent targets guarded by `FPVDROID_RADIO` remain outside this job.
 
 ### Current action order
 
-1. **CI:** review and merge #36 only after independent review; inspect the first Actions run and correct any build/test failures before relying on it as a gate.
+1. **CI:** obtain independent review of #36, then merge only after review; retain the successful hardware-free run as a narrow native regression gate, not as evidence for radio-dependent or Android builds.
 2. **Fusion contract:** continue independent review of #24 and #34 together. The completed-line callback must preserve the delayed comb middle row's event-time metadata and distinguish source-line time from row-completion time.
 3. **Implementation:** only after FUS-001 contract acceptance, implement the optional callback and deterministic PAL/NTSC tests; preserve callback-disabled output.
 4. **Runtime:** validate two independent receivers before scaling to four; no physical adapter/USB test is claimed by #36.
 
-No application source was modified in this CI change. The workflow itself has not yet been executed successfully.
+No application source was modified in this CI change. The workflow's first hardware-free native run passed; no radio-dependent, Android, USB, RF or multi-receiver validation is claimed.
 
 
 ## Status refresh — 2026-12-10 08:06 CET
