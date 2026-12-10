@@ -393,3 +393,40 @@ The first prototype remains Android, one host-facing USB device, and two indepen
 The current PR #18 branch `agent/orch-001-fusion-integration-plan` compares with `main` as **21 commits ahead and 5 behind**, diverged from merge base `c2c5d0d060855c08531a22630836767050178534`; current `main` is `ac67c50977622743abee74ae7742a9608c75d617`. This update does not rewrite or force-push that branch. PR #18 remains draft and requires a deliberate rebase/reconciliation before merge.
 
 This refresh changes documentation only. No application source, Android build, replay, USB/RF test, or physical two-channel measurement was performed.
+
+
+## ORCHESTRATOR STATUS REFRESH — 2026-12-10 15:00 CET
+
+This section supersedes the older status snapshots above where they conflict. The historical notes are retained as an audit trail; open PRs are not treated as accepted work, and merged documentation is not treated as hardware validation.
+
+### Current integration state on main
+
+Baseline: `main` at `583f7568573a8f9ddc12696cd0b379c67b309855`.
+
+| Work package | Current GitHub state | What is actually established | Remaining gate |
+|---|---|---|---|
+| LIC-001 | PR #22 merged | Root GPL-2.0-only declaration and notices are present | Continue preserving third-party notices and modified-file attribution |
+| FUS-001 design | PR #24 merged; issue #14 completed | Decoder-local sync/field state and the proposed final-row interface contract are documented | The implementation is separate: PR #49 / issue #45 |
+| FUS-002 design | PR #25 merged; issue #15 completed | Downstream line/field association and horizontal registration design is documented | Replay and Android two-source measurements remain unproven |
+| HW-002 | PR #27 merged; issue #3 open | Source-backed pipeline map, queue/copy inventory and reproducible latency protocol are documented | Controlled current-hardware baseline still requires a physical test run |
+| UP-002 | PR #28 merged; issue #6 open | Single-dongle/two-source architecture options and feasibility constraints are documented | No bridge has yet been proven to expose two independent simultaneous streams on the target Android host; PR #54 is still draft |
+| RT-001 | PR #26 merged; issue #20 reopened/deferred | Multi-adapter supervision design is documented | Phase 2 only; do not implement before Phase 1 single-device/two-source proof |
+| HW-001 / TEST-001 / HOST-001 | PRs #30, #31 and #32 merged | Adapter feasibility, replay strategy and host-portability reports are available | Their hardware/build/resource claims remain conditional where no physical test was run |
+| UP-001 | PR #29 open | Selected Kestrel C-source notice inventory and partial header trace are recorded | Recursive active header include closure and libusb LGPL-2.1 static-link release check remain open |
+| FUS-004 + FUS-005 implementation | PR #49 open, draft | Timestamp helper and optional completed-line callback are implemented on the PR branch; Release CTest passed on the recorded head | ASan/UBSan was still running at this refresh; independent review and exact-head sanitizer pass are required |
+| Dual-CVBS bridge qualification | PR #54 open, draft | Candidate comparison is documented | Independent simultaneous UVC stream descriptors and Android-host validation remain absent |
+| FUS-003 selector design | PR #33 closed without merge | No accepted selector design is recorded on main from that PR | Reviewer-owned task; reconcile against accepted FUS-001/FUS-002 contracts before implementation |
+
+### Sequencing decisions
+
+1. Keep #3 open until a controlled single-adapter latency baseline is actually measured. The README's historical 13 ms / 22 ms result remains a reported result, not a new measurement.
+2. Keep #6 open and hardware-blocked. Do not recommend buying a bridge based on input count or marketing claims; require descriptors and a concurrent two-stream capture on the target Android host.
+3. Treat #14 and #15 as completed design deliverables. Their implementation/validation gates are tracked separately and are not implied by closing the design issues.
+4. Keep #49 draft until its exact head passes Release and ASan/UBSan and receives independent review. The callback remains additive, decoder-thread synchronous, and borrowed-row lifetime must not be extended by consumers.
+5. Keep #54 draft until the decisive bridge interface and simultaneous-stream evidence is obtained.
+6. Keep #20 deferred to Phase 2. Do not spend Phase 1 effort on 2–4 USB adapters or Raspberry Pi deployment.
+7. Do not start a pixel selector/scheduler until the line callback contract is accepted and registration has replay evidence. Preserve independent per-receiver flywheels and never feed cross-channel corrections into decoder PLLs.
+
+### Validation boundary
+
+At this refresh, no new physical RF test, dual-CVBS bridge capture, optical latency run, or Android device benchmark was performed. CI status is time-dependent and must be checked against the exact PR head before approval or merge. This document records repository state and task sequencing only; it is not a claim of hardware readiness.
