@@ -1,0 +1,106 @@
+name: Native
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: native-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  native-windows:
+    name: Native Windows (MSVC)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup MSVC
+        uses: ilammy/msvc-dev-cmd@v3
+
+      - name: Install CMake
+        uses: lukka/get-cmake@v1
+
+      - name: Install Ninja
+        uses: seanmiddleditch/gha-setup-ninja@v3
+
+      - name: Configure CMake
+        shell: pwsh
+        run: |
+          cmake -B native/build -S native -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER=cl.exe -DCMAKE_C_COMPILER=cl.exe -DCMAKE_CXX_FLAGS="/W4 /WX-" -DCMAKE_C_FLAGS="/W4 /WX-"
+
+      - name: Build
+        shell: pwsh
+        run: |
+          cmake --build native/build --config Release --target line_sink_tests
+
+      - name: Run Tests
+        shell: pwsh
+        run: |
+          $env:PATH = "native/build;${env:PATH}"
+          $env:CMAKE_BUILD_TYPE = "Release"
+          native/build/line_sink_tests.exe
+
+  native-linux:
+    name: Native Linux (GCC/Clang)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake ninja-build
+
+      - name: Configure CMake
+        run: |
+          cmake -B native/build -S native -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER=g++ -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_FLAGS="-Wextra -Werror" -DCMAKE_C_FLAGS="-Wextra -Werror"
+
+      - name: Build
+        run: |
+          cmake --build native/build --config Release --target line_sink_tests
+
+      - name: Run Tests
+        run: |
+          native/build/line_sink_tests
+
+  native-sanitizers:
+    name: Native Sanitizers (Linux)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake ninja-build libasan6 libubsan1
+
+      - name: Configure CMake (ASAN+UBSAN)
+        run: |
+          cmake -B native/build -S native \
+            -DCMAKE_BUILD_TYPE=Debug \
+            -DCMAKE_CXX_COMPILER=g++ \
+            -DCMAKE_C_COMPILER=gcc \
+            -DCMAKE_CXX_FLAGS="-fsanitize=address,undefined -fno-omit-frame-pointer" \
+            -DCMAKE_C_FLAGS="-fsanitize=address,undefined -fno-omit-frame-pointer" \
+            -DCMAKE_EXE_LINKER_FLAGS="-fsanitize=address,undefined"
+
+      - name: Build
+        run: |
+          cmake --build native/build --config Debug --target line_sink_tests
+
+      - name: Run Tests with Sanitizers
+        run: |
+          native/build/line_sink_tests
