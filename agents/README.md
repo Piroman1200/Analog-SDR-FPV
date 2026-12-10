@@ -8,7 +8,7 @@ Each active agent has an `orders/` and `results/` directory.
 Current roles and assignments are maintained in [DISPATCH.md](DISPATCH.md):
 - ChatGPT Orchestrator: technical lead, implementation and integration.
 - ChatGPT Reviewer: independent CI, regression and merge-readiness verification.
-- Kimi Reviewer: independent DSP/fusion algorithm and code review.
+- Qwen Reviewer: independent DSP/fusion algorithm and code review.
 
 Former Claude orders/results are retained as historical records, not active assignments. Agent orders are handoffs, not proof that another AI has started or completed work. The orchestrator/user must explicitly assign each task in the relevant model session and verify its returned report or PR.
 
