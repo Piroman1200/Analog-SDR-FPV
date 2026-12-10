@@ -184,7 +184,7 @@ class SpectrumScenariosTest : AppHarness() {
     @Test
     fun exactFrequencyModePreservesMeasuredPeakAndAppliesFineCorrection() {
         running()
-        fake.carriers += Carrier(5809.4, 12.0, 25f)   // measured off-centre from nominal R5
+        fake.carriers += Carrier(5807.4, 12.0, 25f)   // measured off-centre from nominal R5
         showTab("Spectrum")
         advance(300)
         pick(segmented("Tune"), 1, 2)
@@ -193,15 +193,15 @@ class SpectrumScenariosTest : AppHarness() {
         // Pick the measured carrier directly on the graph; its display label may snap to a nearby channel.
         val g = graph
         assertTrue("the graph is laid out", g.width > 0)
-        val x = ((5809.4 - 5635) / (5955 - 5635) * g.width).toFloat()
+        val x = ((5807.4 - 5635) / (5955 - 5635) * g.width).toFloat()
         tap(g, x, g.height * 0.3f)
-        assertEquals(call("watch", 5809.4e6, true), fake.last("watch"))
-        assertEquals(5809.4, savedSettings().exactFrequencyMhz, 0.000001)
+        assertEquals(call("watch", 5807.4e6, true), fake.last("watch"))
+        assertEquals(5807.4, savedSettings().exactFrequencyMhz, 0.000001)
         assertTrue(savedSettings().exactFrequencyMode)
 
         click(pill("+0.1"))
         val positiveWatch = fake.last("watch") ?: throw AssertionError("no watch after positive correction")
-        assertEquals(5809.5e6, positiveWatch.args[0] as Double, 2.0) // Float correction is quantized to ~1.5 Hz
+        assertEquals(5807.5e6, positiveWatch.args[0] as Double, 2.0) // Float correction is quantized to ~1.5 Hz
         assertEquals(true, positiveWatch.args[1])
         assertEquals(0.1f, savedSettings().frequencyCorrectionMhz, 0.0001f)
         assertTrue(views(menu).any { it is android.widget.TextView && it.isShown &&
@@ -210,7 +210,7 @@ class SpectrumScenariosTest : AppHarness() {
         click(pill("−0.1"))
         click(pill("−0.1"))
         val negativeWatch = fake.last("watch") ?: throw AssertionError("no watch after negative correction")
-        assertEquals(5809.3e6, negativeWatch.args[0] as Double, 2.0)
+        assertEquals(5807.3e6, negativeWatch.args[0] as Double, 2.0)
         assertEquals(true, negativeWatch.args[1])
         assertEquals(-0.1f, savedSettings().frequencyCorrectionMhz, 0.0001f)
 
