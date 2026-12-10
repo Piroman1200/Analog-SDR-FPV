@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <functional>
 
 namespace kp::fusion {
 
@@ -26,6 +27,26 @@ bool RegionSelector::fuse(const SourceLine &a, const SourceLine &b, std::span<ui
   if (a.quality.size() != count || b.quality.size() != count ||
       a.eligible.size() != count || b.eligible.size() != count)
     return false;
+
+  // Snapshot any source that overlaps the destination before writing the first region.
+  // Per-region memcpy/memmove alone is insufficient: an early output region can overwrite
+  // source pixels needed by a later region when the spans partially overlap.
+  std::vector<uint32_t> a_copy, b_copy;
+  std::span<const uint32_t> pixels_a = a.pixels.first(width);
+  std::span<const uint32_t> pixels_b = b.pixels.first(width);
+  const std::less<const uint32_t *> less;
+  const auto overlaps_output = [&](std::span<const uint32_t> source) {
+    return less(output.data(), source.data() + width) &&
+           less(source.data(), output.data() + width);
+  };
+  if (overlaps_output(pixels_a)) {
+    a_copy.assign(pixels_a.begin(), pixels_a.end());
+    pixels_a = a_copy;
+  }
+  if (overlaps_output(pixels_b)) {
+    b_copy.assign(pixels_b.begin(), pixels_b.end());
+    pixels_b = b_copy;
+  }
 
   if (_width != width || _regions.size() != count) {
     _width = width;
@@ -73,9 +94,9 @@ bool RegionSelector::fuse(const SourceLine &a, const SourceLine &b, std::span<ui
     const std::size_t x0 = r * region_pixels;
     const std::size_t n = std::min(region_pixels, width - x0);
     if (state.selected == 0)
-      std::memcpy(output.data() + x0, a.pixels.data() + x0, n * sizeof(uint32_t));
+      std::memcpy(output.data() + x0, pixels_a.data() + x0, n * sizeof(uint32_t));
     else if (state.selected == 1)
-      std::memcpy(output.data() + x0, b.pixels.data() + x0, n * sizeof(uint32_t));
+      std::memcpy(output.data() + x0, pixels_b.data() + x0, n * sizeof(uint32_t));
     else
       std::fill(output.begin() + static_cast<std::ptrdiff_t>(x0),
                 output.begin() + static_cast<std::ptrdiff_t>(x0 + n), 0xff000000u);
