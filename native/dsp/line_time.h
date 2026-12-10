@@ -2,11 +2,17 @@
 // This is an estimate, not a measured hsync edge or a calibrated cross-device timestamp.
 #pragma once
 
+#include <bit>
 #include <cmath>
 #include <cstdint>
 #include <optional>
 
 namespace kp {
+
+inline bool finite_binary64(double value) noexcept {
+  constexpr uint64_t kExponentMask = UINT64_C(0x7ff0000000000000);
+  return (std::bit_cast<uint64_t>(value) & kExponentMask) != kExponentMask;
+}
 
 // blk_end is exclusive; blk_t MUST be the time of discriminator sample blk_end - 1,
 // not an uncorrected raw-IQ bank timestamp.
@@ -25,9 +31,9 @@ namespace kp {
 inline std::optional<double> tracked_line_origin_time(
     uint64_t blk_end, uint64_t whole_samples_before_last,
     double fractional_samples_before_last, double sample_rate, double blk_t) noexcept {
-  if (blk_end == 0 || blk_t == 0.0 || !std::isfinite(blk_t) ||
-      !std::isfinite(fractional_samples_before_last) ||
-      !std::isfinite(sample_rate) || sample_rate <= 0.0)
+  if (blk_end == 0 || blk_t == 0.0 || !finite_binary64(blk_t) ||
+      !finite_binary64(fractional_samples_before_last) ||
+      !finite_binary64(sample_rate) || sample_rate <= 0.0)
     return std::nullopt;
 
   if (whole_samples_before_last >= blk_end ||
@@ -38,8 +44,8 @@ inline std::optional<double> tracked_line_origin_time(
   const double whole_seconds = static_cast<double>(whole_samples_before_last) / sample_rate;
   const double fractional_seconds = fractional_samples_before_last / sample_rate;
   const double result = blk_t - whole_seconds - fractional_seconds;
-  if (!std::isfinite(whole_seconds) || !std::isfinite(fractional_seconds) ||
-      !std::isfinite(result))
+  if (!finite_binary64(whole_seconds) || !finite_binary64(fractional_seconds) ||
+      !finite_binary64(result))
     return std::nullopt;
   return result;
 }
@@ -52,7 +58,7 @@ inline std::optional<double> tracked_line_origin_time(
 inline std::optional<double> tracked_line_origin_time_from_grid(
      uint64_t blk_end, double line_grid_sample, double sample_rate, double blk_t) noexcept {
    constexpr uint64_t kMaxExactInteger = uint64_t{1} << 52;
-   if (blk_end == 0 || blk_end > kMaxExactInteger || !std::isfinite(line_grid_sample) ||
+   if (blk_end == 0 || blk_end > kMaxExactInteger || !finite_binary64(line_grid_sample) ||
        line_grid_sample < 0.0 || !std::isfinite(sample_rate) || sample_rate <= 0.0)
      return std::nullopt;
 
