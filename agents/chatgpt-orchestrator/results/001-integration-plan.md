@@ -206,3 +206,50 @@ These are documentation revisions only. They do not establish that the proposed 
 4. Keep the existing single-receiver output byte-identical when any optional line callback is absent. Do not begin scheduler/selector implementation until FUS-001 and FUS-002 contracts are accepted and a bounded deterministic replay gate exists.
 
 No application source has been changed. No builds, tests, replay runs, or hardware measurements are claimed by this update.
+
+## ORCHESTRATOR STATUS REFRESH — 2026-12-10 08:00 CET
+
+This refresh records the current open pull-request state after the latest work session. It does not treat open PRs or self-authored assessments as independent approvals.
+
+### Current deliverables and gates
+
+| Area | PR | State / evidence | Next action |
+|---|---:|---|---|
+| Agent allocation | #23 | Open; defines Orchestrator + Reviewer execution path | Independent review; keep as the canonical allocation model |
+| FUS-001 line interface | #24 | Open; source audit only; no review comments currently attached | Reviewer must verify delayed comb-row identity, final-row rollover, metadata capture, timestamp semantics and borrowed-buffer lifetime |
+| FUS-002 registration | #25 | Open; timestamp indexing correction recorded in the PR conversation on 2026-12-10 | Re-review corrected source-time formula and field-pair ambiguity; remains provisional on #24 |
+| RT-001 runtime | #26 | Open; design-only; one-Radio-per-device architecture proposed | Review stable USB identity, Android fd recovery, queue age, URB memory and isolation |
+| HW-002 latency | #27 | Open; audit/protocol only | Review source timestamp vs row-completion and callback-arrival semantics |
+| UP-002 feasibility | #28 | Open; arithmetic estimates and staged two-receiver experiment only | Review packed-bank payload and transfer-memory assumptions; no hardware capability claim |
+| UP-001 provenance | #29 | Open; source-backed provenance correction | Independent licensing/provenance review before relying on changed attribution records |
+| HW-001 adapter feasibility | #30 | Open; CF-924AC V2 remains conditional pending exact USB enumeration | Do not recommend purchase until exact VID:PID/board revision is confirmed |
+| TEST-001 strategy | #31 | Open; design-only; existing replay tools identified | Convert deterministic cases into executable regression work after callback contract is accepted |
+| HOST-001 Pi 5 | #32 | Open; estimates only, no Pi 5 build or benchmark | Reconcile with RT-001; hardware and thermal validation still required |
+| FUS-003 selector | #33 | Open; design-only; RGBX/colour-boundary constraints identified | Reconcile against final FUS-001/2 contracts; no selector implementation yet |
+| FUS-001 replay tests | #34 | Open; deterministic test design only | Review exact timestamp indexing, block-size invariance and delayed comb-row metadata assertions |
+| Optional Claude roles | #35 | Draft PR; Claude 1/2 advisory only and explicitly non-blocking | Independent review/merge; neither role is an execution dependency |
+
+### Current technical direction
+
+1. Preserve one independent `Radio` → `FrontEnd` → `Decoder` per physical receiver. The decoder's existing horizontal flywheel/PLL, vertical sync, field rhythm and holdover state remain local; do not introduce a shared fusion flywheel.
+2. Keep acquisition and decoder threads isolated. A downstream coordinator may own matching and selection, but may not block decoder callbacks or feed registration corrections back into local sync loops.
+3. Publish only completed RGBX rows. In comb mode the callback must identify the delayed middle row whose pixels were actually written, not the newest comb input row.
+4. Keep source-line timing, row-completion timing and callback-arrival timing as separate measurements. The candidate tracked-grid timestamp is `blk_t - ((blk_end - 1) - ls) / fs`; it is not a calibrated physical hsync timestamp.
+5. Associate fields/rows using observed transitions, parity, standard, row identity and timestamp uncertainty. Preserve ambiguous candidate associations; never equate local sequence counters or choose nearest timestamp alone.
+6. Start with a two-receiver experiment and a whole-source fallback. Four receivers remain gated on measured USB topology, transfer allocation, CPU, queue age, drop rate and thermal margin.
+
+### Execution plan — next concrete work
+
+- **P0:** obtain independent review of #24 and #34 together. Resolve the exact line-record and test contract before changing decoder source.
+- **P1:** once that contract is accepted, implement only the optional completed-line callback and metadata propagation through `LineSeparator`; keep it disabled by default and prove the existing `FrameSink` output is unchanged.
+- **P2:** implement synthetic PAL/NTSC callback tests, including NTSC one-line and PAL two-line comb delay, final-row drain, epoch invalidation, block-size invariance and source-time indexing.
+- **P3:** complete the two-adapter runtime admission experiment before enabling multi-source fusion on hardware.
+- **P4:** implement registration and pixel-region selection as separate downstream components after their contracts and replay gates pass.
+
+### Non-blocking external contributions
+
+Claude 1 may provide bounded hardware/synchronization research and Claude 2 may provide bounded upstream/licensing research under PR #35. Their token availability, completion and review are not dependencies. Orchestrator continues P0–P4 regardless; Reviewer remains the independent review path.
+
+### Evidence boundary
+
+The above is repository-state and source-design work. No application source changes, native builds, CTest runs, replay execution, physical USB/RF measurements or Pi 5 benchmarks are claimed by this refresh.
