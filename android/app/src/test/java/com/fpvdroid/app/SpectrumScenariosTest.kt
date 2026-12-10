@@ -190,7 +190,8 @@ class SpectrumScenariosTest : AppHarness() {
         pick(segmented("Tune"), 1, 2)
         fake.clearCalls()
 
-        click(usedChip("R5"))
+        // This peak is outside the channel-name matching tolerance, so its chip is labelled by measured MHz.
+        click(usedChip("5809"))
         assertEquals(call("watch", 5809.4e6, true), fake.last("watch"))
         assertEquals(5809.4, savedSettings().exactFrequencyMhz, 0.000001)
         assertTrue(savedSettings().exactFrequencyMode)
