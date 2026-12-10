@@ -14,8 +14,10 @@ inline bool finite_binary64(double value) noexcept {
   return (std::bit_cast<uint64_t>(value) & kExponentMask) != kExponentMask;
 }
 
-// blk_end is exclusive; blk_t MUST be the time of discriminator sample blk_end - 1,
-// not an uncorrected raw-IQ bank timestamp.
+// blk_end is exclusive; blk_t MUST be the source-time coordinate assigned to the
+// discriminator output at blk_end - 1. FrontEnd corrects this coordinate for the FM
+// discriminator's interval midpoint (0.5 output sample) and FIR group delays; it is not
+// an uncorrected raw-IQ bank timestamp.
 //
 // The distance from the last sample is represented as an integer sample count plus
 // a fractional remainder. Do not pass an absolute sample coordinate as double: once
@@ -24,7 +26,8 @@ inline bool finite_binary64(double value) noexcept {
 // Runtime integration note: FrontEnd::decode() must first convert the supplied raw-IQ
 // timestamp to the discriminator-sample time convention. The active 23-tap ChannelFilter
 // contributes 11 discriminator samples of group delay; at 40 MS/s the 23-tap halfband
-// adds 11 raw-IQ samples as well. Keep this correction with the front-end path, not here.
+// adds 11 raw-IQ samples as well. The FM discriminator midpoint is another 0.5 output
+// sample. Keep all of these corrections with the front-end path, not here.
 //
 // Returns nullopt for unknown time or invalid/out-of-block coordinates.
 // fractional_samples_before_last must be in [0, 1).
