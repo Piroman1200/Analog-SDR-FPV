@@ -10,7 +10,7 @@
 namespace kp {
 
 inline bool finite_binary64(double value) noexcept {
-  constexpr uint64_t kExponentMask = UINT64_C(0x7ff0000000000000);
+  constexpr uint64_t kExponentMask = 0x7ff0000000000000ULL;
   return (std::bit_cast<uint64_t>(value) & kExponentMask) != kExponentMask;
 }
 
