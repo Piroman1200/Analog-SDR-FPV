@@ -200,14 +200,18 @@ class SpectrumScenariosTest : AppHarness() {
         assertTrue(savedSettings().exactFrequencyMode)
 
         click(pill("+0.1"))
-        assertEquals(call("watch", 5809.5e6, true), fake.last("watch"))
+        val positiveWatch = fake.last("watch") ?: throw AssertionError("no watch after positive correction")
+        assertEquals(5809.5e6, positiveWatch.args[0] as Double, 2.0) // Float correction is quantized to ~1.5 Hz
+        assertEquals(true, positiveWatch.args[1])
         assertEquals(0.1f, savedSettings().frequencyCorrectionMhz, 0.0001f)
         assertTrue(views(menu).any { it is android.widget.TextView && it.isShown &&
             it.text.toString().contains("Correction +0.1 MHz") })
 
         click(pill("−0.1"))
         click(pill("−0.1"))
-        assertEquals(call("watch", 5809.3e6, true), fake.last("watch"))
+        val negativeWatch = fake.last("watch") ?: throw AssertionError("no watch after negative correction")
+        assertEquals(5809.3e6, negativeWatch.args[0] as Double, 2.0)
+        assertEquals(true, negativeWatch.args[1])
         assertEquals(-0.1f, savedSettings().frequencyCorrectionMhz, 0.0001f)
 
         pick(segmented("Tune"), 0, 2)
