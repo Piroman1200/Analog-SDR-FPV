@@ -292,3 +292,12 @@ No application source was modified in this CI change. The workflow's first hardw
 - **UP-002 / PR #28:** corrected the pinned wifi-sdr URB-depth interpretation: 256 transfers at >=20 MS/s (including 8812BU), 64 at lower rates / other applicable configurations. Updated the posted-memory table for 1/2/4 adapters and clarified that each 8-byte packed word is one complex sample slot containing packed path data, not 8 bytes per antenna path. Added RF-split calibration fields for cable/splitter differential delay and per-adapter tuning offsets.
 - **HW-002 / PR #27:** explicitly separates source/sample time, row-completion time, completed-line callback arrival, and display-present time. Queue duration figures are labelled maximum representable backlog, not normal steady-state residence.
 - **Validation:** documentation-only updates; no source build, replay or hardware test was run.
+
+
+## Status refresh — 2026-12-10 08:xx CET
+
+- **PR #36 native CI expansion:** added a second Ubuntu 24.04 job that builds the hardware-free native test suite in Debug with AddressSanitizer, UndefinedBehaviorSanitizer and leak detection. The existing Release job remains unchanged; Android release signing remains isolated from PR workflows.
+- **Current run:** GitHub Actions run [#48502088322](https://github.com/Piroman1200/Analog-SDR-FPV/actions/runs/48502088322) has completed configuration and compilation for both jobs. The Release CTest and ASan/UBSan CTest steps were still running at the time of this refresh; no result is claimed yet.
+- **Review status:** PR #36 has no independent review recorded. PRs #24 and #34 also have no independent approval; the comments currently visible are author-side review notes and must not be counted as independent acceptance.
+- **Implementation gate unchanged:** do not implement the completed-line callback until an independent reviewer accepts the delayed comb-row metadata, event-time flag capture, exclusive-end timestamp convention and runtime-owned stream/decoder generation contract.
+- **Evidence boundary:** CI covers only the hardware-free `FPVDROID_RADIO=OFF` native target set. It does not validate radio-dependent targets, Android, USB, RF reception, real receiver restarts or cross-receiver timing.
