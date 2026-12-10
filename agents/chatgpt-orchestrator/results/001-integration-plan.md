@@ -253,3 +253,25 @@ Claude 1 may provide bounded hardware/synchronization research and Claude 2 may 
 ### Evidence boundary
 
 The above is repository-state and source-design work. No application source changes, native builds, CTest runs, replay execution, physical USB/RF measurements or Pi 5 benchmarks are claimed by this refresh.
+
+
+## ORCHESTRATOR STATUS REFRESH — 2026-12-10 08:05 CET
+
+### Native PR validation gate
+
+Opened PR #36, `ci/native-ctest-pr`, adding `.github/workflows/native-tests.yml`:
+- Runs on pull requests, pushes to `main`, and manual dispatch.
+- Configures the existing `native/CMakeLists.txt` with `FPVDROID_RADIO=OFF`, avoiding USB hardware, wifi-sdr/devourer submodules and Android release-signing secrets.
+- Builds the native CMake targets and runs registered CTest cases with per-test and job timeouts.
+- Leaves the existing signed Android release workflow unchanged.
+
+This is a hardware-free regression gate, not a substitute for radio-dependent, Android, USB, RF or display validation. The new workflow has not yet produced a run; no build/test pass is claimed. Radio-dependent targets guarded by `FPVDROID_RADIO` remain outside this job.
+
+### Current action order
+
+1. **CI:** review and merge #36 only after independent review; inspect the first Actions run and correct any build/test failures before relying on it as a gate.
+2. **Fusion contract:** continue independent review of #24 and #34 together. The completed-line callback must preserve the delayed comb middle row's event-time metadata and distinguish source-line time from row-completion time.
+3. **Implementation:** only after FUS-001 contract acceptance, implement the optional callback and deterministic PAL/NTSC tests; preserve callback-disabled output.
+4. **Runtime:** validate two independent receivers before scaling to four; no physical adapter/USB test is claimed by #36.
+
+No application source was modified in this CI change. The workflow itself has not yet been executed successfully.
