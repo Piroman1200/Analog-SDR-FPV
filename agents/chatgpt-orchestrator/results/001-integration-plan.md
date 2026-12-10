@@ -301,3 +301,50 @@ No application source was modified in this CI change. The workflow's first hardw
 - **Review status:** PR #36 has no independent review recorded. PRs #24 and #34 also have no independent approval; the comments currently visible are author-side review notes and must not be counted as independent acceptance.
 - **Implementation gate unchanged:** do not implement the completed-line callback until an independent reviewer accepts the delayed comb-row metadata, event-time flag capture, exclusive-end timestamp convention and runtime-owned stream/decoder generation contract.
 - **Evidence boundary:** CI covers only the hardware-free `FPVDROID_RADIO=OFF` native target set. It does not validate radio-dependent targets, Android, USB, RF reception, real receiver restarts or cross-receiver timing.
+
+
+## CURRENT PROJECT DIRECTION — 2026-12-10 (supersedes earlier host/topology assumptions)
+
+The initial prototype target has been narrowed since the original integration plan was written:
+
+- **Host:** Android. Raspberry Pi 5 / Linux host work is deferred and is not an acceptance prerequisite for the first fusion prototype.
+- **USB topology:** one host-facing USB dongle/device, not two independent USB dongles.
+- **Fusion inputs:** two independent receiver/video channels exposed through that one host-facing device. The two channels still require independent decoder/synchronization state and downstream registration; sharing one USB transport does not imply shared sample clocks, line phase, or raster identity.
+- **Prototype scope:** demonstrate stable two-channel line registration and pixel-region selection on Android with this single-dongle topology. Four-channel support and multi-dongle acquisition remain future work, only after the two-channel prototype is measured.
+- **Latency/compute:** prioritize low-latency, bounded-memory processing. Do not introduce full-frame waits or make a high-compute host mandatory.
+
+This supersedes earlier Stage 3/7 wording that made two physical adapters, Raspberry Pi 5, or four-adapter feasibility appear to be prerequisites for the first prototype. Keep the architecture's decoder isolation and no-cross-flywheel-feedback rules: the two logical channels each retain their own decoder timing state, while matching/fusion occurs downstream.
+
+### Revised staged execution
+
+| Stage | Work | Exit criteria |
+|---|---|---|
+| A. Android single-channel baseline | Build/run the existing Android path and capture repeatable single-channel latency/drop diagnostics | Existing one-channel display remains the byte/cadence/latency reference |
+| B. Two logical channel ingest | Expose both receiver channels from the single host-facing USB device to separate processing paths | Both channels are independently observable, timestamped and bounded; no assumption of two USB devices |
+| C. Completed-line contract | Accept FUS-001 metadata/lifetime and deterministic replay requirements before adding the optional final-line callback | Correct delayed comb-row identity, source-time semantics, runtime-owned generation tokens and callback lifetime are testable |
+| D. Cross-channel registration | Implement FUS-002 against the accepted line contract; estimate relative timing/offset/drift without decoder feedback | Synthetic/replay tests establish field pairing, ambiguity handling, drift and reacquisition |
+| E. Pixel-region fusion | Implement FUS-003 as a downstream hard RGBX source selector | Deterministic region tests, source fallback and single-channel exact pass-through |
+| F. Android prototype validation | Measure latency, queue age, memory and CPU with both logical channels on the target Android device | Stable two-channel prototype with bounded latency/memory and no single-channel regression |
+| G. Expansion decision | Consider additional channels or multi-dongle hosts only after stage F | Evidence justifies the added USB/CPU/thermal complexity |
+
+### Current work-package state and blockers
+
+- **FUS-001 / PR #24:** design audit only; callback implementation remains blocked on independent acceptance of the completed-line metadata, event-time capture, timestamp and borrowed-buffer contract. Its report now includes the known demodulator filter-delay caveat; replay confirmation is still required.
+- **FUS-002 / PR #25:** provisional design only. It must consume the corrected FUS-001 source-time semantics, retain unresolved field-pair ambiguity, and size line queues from measured completed-line callback skew (including comb delay and scheduling), not source timestamp skew alone.
+- **FUS-003 / PR #33:** provisional selector design; must remain downstream of accepted line registration and must not infer ADC/RF clipping from RGB output rail occupancy.
+- **FUS-001 replay plan / PR #34:** design-only. Convert its deterministic timestamp, comb-delay, generation-boundary and stale-record cases into executable tests before implementation is considered validated.
+- **Native CI / PR #36:** hardware-free native test coverage is useful but does not validate Android, USB, RF, or two-channel timing. Preserve that evidence boundary.
+- **UP-001 / PR #29:** remains partial until the actual Kestrel header include closure and notices are classified; the separate libusb LGPL static-link distribution check remains a release follow-up.
+
+### Immediate execution order
+
+1. Obtain independent acceptance of FUS-001 (#24) and its replay contract (#34).
+2. Keep FUS-002 (#25) and FUS-003 (#33) provisional until they are reconciled with the accepted line contract.
+3. Implement the optional completed-line callback and deterministic PAL/NTSC tests, with the callback disabled by default and existing FrameSink output unchanged.
+4. Connect the two logical channels from the single host-facing USB device on Android; measure queue age, end-to-end latency, CPU and memory.
+5. Implement registration and pixel-region selection as separate downstream stages, then validate the two-channel prototype.
+6. Revisit multi-dongle, Raspberry Pi/Linux and 4-channel work only after the Android prototype has passed measured acceptance gates.
+
+### Repository synchronization note
+
+At this refresh, the PR #18 branch is 19 commits ahead of its merge base and 5 commits behind current `main` (diverged). This report update does not resolve that branch divergence. Before merge, rebase or otherwise reconcile the documentation branch against current `main`, then verify that no newer source-backed findings or project-direction changes were lost. PR #18 remains draft; this refresh is documentation only, with no application source change, build, replay or hardware validation.
