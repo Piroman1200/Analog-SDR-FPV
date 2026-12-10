@@ -48,6 +48,24 @@ bool test_large_sample_counter_and_fraction() {
                "fractional offset must remain precise with a counter above 2^53");
 }
 
+
+bool test_absolute_grid_conversion_and_precision_boundary() {
+  constexpr double fs = 2'000'000.0;
+  constexpr double t = 500.0;
+  auto ordinary = kp::tracked_line_origin_time_from_grid(1001, 900.25, fs, t);
+  auto before_limit = kp::tracked_line_origin_time_from_grid(
+      uint64_t{1} << 52, static_cast<double>((uint64_t{1} << 52) - 2) + 0.5, fs, t);
+  auto beyond_limit = kp::tracked_line_origin_time_from_grid(
+      (uint64_t{1} << 52) + 1, static_cast<double>(uint64_t{1} << 52), fs, t);
+  auto outside_block = kp::tracked_line_origin_time_from_grid(100, 100.0, fs, t);
+  return check(ordinary && near(*ordinary, t - 100.75 / fs),
+               "absolute grid conversion must preserve integer and fractional distance") &&
+         check(before_limit && near(*before_limit, t - 0.5 / fs),
+               "last representable fractional grid coordinate must remain valid") &&
+         check(!beyond_limit, "grid conversion must reject counters beyond double fractional precision") &&
+         check(!outside_block, "grid coordinate at or beyond exclusive block end accepted");
+}
+
 bool test_invalid_arguments() {
   const double nan = std::numeric_limits<double>::quiet_NaN();
   const double inf = std::numeric_limits<double>::infinity();
@@ -75,7 +93,7 @@ bool test_invalid_arguments() {
 int main() {
   if (!test_sample_indexing() || !test_fractional_and_earlier_lines() ||
       !test_sample_rate_scaling() || !test_large_sample_counter_and_fraction() ||
-      !test_invalid_arguments())
+      !test_absolute_grid_conversion_and_precision_boundary() || !test_invalid_arguments())
     return 1;
   std::cout << "Tracked line-origin time tests passed\n";
   return 0;
