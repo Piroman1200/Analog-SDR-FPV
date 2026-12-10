@@ -20,7 +20,7 @@ The existing code has the required separation point:
 
 **Conclusion:** create one `FrontEnd` / `Decoder` instance per physical receiver. The existing per-instance horizontal tracking, vertical tracking, and field rhythm remain authoritative. Do not add a fusion-level flywheel or share PLL corrections between receivers.
 
-The current `Radio` is still a one-adapter runtime: `radio.h` describes one RTL8812BU, and `new_front_end()` constructs one `FrontEnd` for the watched stream (`native/radio/radio.h:1-4, 144-159`; `native/radio/radio.cpp:515-525`). Multi-adapter ownership is a separate task (#20), not evidence that decoder state is global.
+The current `Radio` is still a one-adapter runtime: `radio.h` describes one RTL8812BU, and `new_front_end()` constructs one `FrontEnd` for the watched stream (`native/radio/radio.h:1-4, 144-159`; `native/radio/radio.cpp:515-525`). Multi-adapter ownership is tracked in PR #26, not evidence that decoder state is global.
 
 ### 2. Current output boundary is frame/strip, not completed line
 
