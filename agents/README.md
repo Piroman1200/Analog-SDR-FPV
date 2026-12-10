@@ -1,32 +1,26 @@
 # Agent workspaces
 
-Each agent has an `orders/` and `results/` directory.
+Each active agent has an `orders/` and `results/` directory.
 
 - `orders/`: scoped assignments, constraints and acceptance criteria.
 - `results/`: findings, test evidence and handoff reports.
 
-Tasks are handoffs, not proof that another AI agent has started or completed work. The orchestrator/user must explicitly assign the task in the relevant agent session. Do not claim agent execution without a returned report or observable commit/PR.
+Current roles and assignments are maintained in [DISPATCH.md](DISPATCH.md):
+- ChatGPT Orchestrator: technical lead, implementation and integration.
+- ChatGPT Reviewer: independent CI, regression and merge-readiness verification.
+- Qwen Reviewer: independent DSP/fusion algorithm and code review.
+- One optional Claude contributor: combined hardware/receiver feasibility and upstream provenance/licensing research.
 
-## Required execution path
+The Orchestrator and Reviewer are the required execution path and must progress every milestone without waiting for another model. Qwen provides independent review. Claude is advisory and best-effort only; token exhaustion or inactivity is not a blocker.
 
-The Orchestrator and Reviewer are the required project execution path. They own task progression, implementation, validation, integration and independent review. They must be able to move every milestone forward without waiting for any other model.
+Agent orders are handoffs, not proof that another AI has started or completed work. The orchestrator/user must explicitly assign each task in the relevant model session and verify its returned report or PR. Use the common handoff format in `AGENTS.md`. The repository is the shared source of truth.
 
-## One optional Claude contributor
+## Optional Claude quick start
 
-There is exactly one optional Claude contributor. Its unified role combines:
-- Hardware / receiver feasibility, including raw data paths, USB constraints, independent per-receiver synchronization and fusion.
-- Upstream provenance / licensing audit, including exact revisions, license evidence, attribution and reuse constraints.
-
-Claude is advisory only: no critical-path ownership, no blocking dependencies, no required sign-offs and no merge/release gates. Token exhaustion or inactivity is treated as an ordinary unavailable contributor; the Orchestrator continues the work. The unified assignment is deliberately bounded and should return partial findings rather than consume the entire session budget.
-
-Use the common handoff format in `AGENTS.md`. The repository is the shared source of truth.
-
-## Claude Code quick start
-
-After checking out this branch, start the single combined assignment in Claude Code:
+The single optional Claude contributor combines the former two Claude assignments into one bounded research task. After checking out the relevant branch, start it with:
 
 ```text
 /claude
 ```
 
-The command lives in `.claude/commands/claude.md`. It reads only the minimum relevant project instructions, covers both hardware and licensing work, and asks for one concise handoff report. Returning findings directly in chat is sufficient; a commit or PR is optional. Do not wait for Claude before continuing project work.
+The command lives in `.claude/commands/claude.md`. It covers hardware/receiver feasibility and upstream provenance/licensing. A concise partial report returned directly in chat is sufficient; a commit or PR is optional. Do not wait for Claude before continuing project work.
