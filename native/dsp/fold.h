@@ -4,12 +4,26 @@
 // line's hsync is due and the whole line coarsely: line_hold.h; a buffer at acquisition: acquire.h), and each asks
 // the same of its fold: is there an hsync in it, where, and at which levels.
 #pragma once
+#include <bit>
 #include <cmath>
+#include <cstdint>
 #include <cstddef>
 #include <optional>
 #include <vector>
 
 namespace kp {
+
+// std::isfinite may be folded to true under -ffast-math. Fold's prefix sums
+// deliberately use NaN to mark windows outside a non-wrapping buffer, so test
+// the IEEE exponent bits instead of relying on floating-point classification.
+inline bool fold_finite(float value) noexcept {
+  constexpr uint32_t kExponentMask = 0x7f800000u;
+  return (std::bit_cast<uint32_t>(value) & kExponentMask) != kExponentMask;
+}
+inline bool fold_finite(double value) noexcept {
+  constexpr uint64_t kExponentMask = 0x7ff0000000000000ull;
+  return (std::bit_cast<uint64_t>(value) & kExponentMask) != kExponentMask;
+}
 
 // An hsync as a fold shows it.
 struct FoldPulse {
