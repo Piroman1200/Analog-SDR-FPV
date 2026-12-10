@@ -26,6 +26,7 @@ struct LineInfo {
   std::optional<LevelPair> own;
   uint64_t decoder_line_index = 0, stream_epoch = 0, field_sequence = 0;
   uint64_t input_stream_generation = 0, decoder_instance_generation = 0;
+  bool identity_valid = false;
   double source_line_time_estimate = 0;
   bool source_line_time_valid = false;
   bool hsync_locked = false, holdover = false;
