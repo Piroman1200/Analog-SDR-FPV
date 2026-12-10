@@ -49,7 +49,8 @@ struct LineSinkIdentity {
 };
 
 // A final decoded field row. pixels is borrowed and valid only during the synchronous LineSink callback.
-// Coordinates and counters are decoder-local; never use them as cross-receiver identities.
+// Decoder-local coordinates/counters are not cross-receiver identities. Combine the valid runtime generations
+// with the adapter/source ID when constructing a downstream source identity.
 struct CompletedLine {
   const uint32_t *pixels = nullptr;
   int width = 0;
