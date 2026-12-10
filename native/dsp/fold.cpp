@@ -75,7 +75,7 @@ bool Fold::edge_of(int e, float tip, float blank, double &edge) const {
   while (c < end) {
     const float first = mean(c, c + w);
     const float second = mean(c + w, c + 2 * w);
-    if (std::isfinite(first) && std::isfinite(second) && first < mid && second < mid) break;
+    if (fold_finite(first) && fold_finite(second) && first < mid && second < mid) break;
     c++;
   }
   if (c >= end) return false;
@@ -86,10 +86,10 @@ bool Fold::edge_of(int e, float tip, float blank, double &edge) const {
     const float low = mean(l1, c + _e_low);
     const float area = mean(l0, l1);
     const float depth = blank - low;
-    if (!std::isfinite(low) || !std::isfinite(area) || !(depth > 0) || depth < 0.5f * (blank - tip))
+    if (!fold_finite(low) || !fold_finite(area) || !(depth > 0) || depth < 0.5f * (blank - tip))
       return false;
     edge = l0 + static_cast<double>(area - low) / depth * (l1 - l0);
-    if (!std::isfinite(edge)) return false;
+    if (!fold_finite(edge)) return false;
     const int again = static_cast<int>(std::lround(edge));
     if (again == c || std::abs(again - c) > _e_to) break;
     c = again;

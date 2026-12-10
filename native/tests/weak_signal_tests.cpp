@@ -66,6 +66,35 @@ static void the_fold_finds_the_hsync() {
   }
 }
 
+// Boundary regressions for Fold's prefix-sum windows. A candidate may have valid pulse-shape
+// windows while edge refinement reaches outside a non-wrapping fold; that candidate must be
+// rejected without reading out of bounds. A nearby pulse whose refinement windows fit remains
+// detectable, and a wrapping fold must still accept a pulse that begins at bin zero.
+static void fold_prefix_windows_respect_wrap_boundaries() {
+  {
+    Fold f;
+    f.shape(static_cast<size_t>(21 * kUs), kFs, 1, false);
+    const int edge = f.bins(0.5), candidate = f.bins(1.1);
+    for (int i = edge; i < edge + f.bins(4.7); ++i) f.v[static_cast<size_t>(i)] = kTip;
+    CHECK(!f.pulse(candidate, candidate));
+  }
+  {
+    Fold f;
+    f.shape(static_cast<size_t>(21 * kUs), kFs, 1, false);
+    const int edge = f.bins(2.5);
+    for (int i = edge; i < edge + f.bins(4.7); ++i) f.v[static_cast<size_t>(i)] = kTip;
+    const std::optional<FoldPulse> p = f.pulse(edge, edge);
+    CHECK(p && std::fabs(p->edge - edge) < 0.2);
+  }
+  {
+    Fold f;
+    f.shape(static_cast<size_t>(21 * kUs), kFs, 1, true);
+    for (int i = 0; i < f.bins(4.7); ++i) f.v[static_cast<size_t>(i)] = kTip;
+    const std::optional<FoldPulse> p = f.pulse(0, 0);
+    CHECK(p && std::fabs(p->edge) < 0.2);
+  }
+}
+
 // Noisy or not goes by how much of the time (sync_noise.h): one noisy moment in ten is not noise; noisy most of
 // the time is, after some thirty measurements at a fiftieth each; between the two limits it stays what it was;
 // and it is clean again once it has been over the upper one for four fifths of the time.
@@ -680,6 +709,7 @@ static void acquired_upside_down_then_upright() {
 int main() {
   if (std::getenv("KP_TEST_DEBUG")) set_log_debug(true);
   the_fold_finds_the_hsync();
+  fold_prefix_windows_respect_wrap_boundaries();
   noisy_by_how_much_of_the_time();
   the_channel_filter_stays_through_a_wavering_sync();
   the_grid_is_held_through_a_fade();
