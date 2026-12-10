@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <iostream>
 #include <limits>
@@ -23,10 +24,10 @@ bool test_region_widths() {
   const std::vector<uint32_t> a(width, 0x11223344u), b(width, 0x55667788u);
   std::vector<uint32_t> output(width, 0u);
   for (int region_pixels : {2, 4, 8, 16}) {
-    const size_t count = static_cast<size_t>((width + region_pixels - 1) / region_pixels);
+    const std::size_t count = static_cast<std::size_t>((width + region_pixels - 1) / region_pixels);
     std::vector<float> qa(count), qb(count);
     std::vector<uint8_t> eligible(count, 1);
-    for (size_t r = 0; r < count; ++r) {
+    for (std::size_t r = 0; r < count; ++r) {
       qa[r] = (r % 2 == 0) ? 0.9f : 0.1f;
       qb[r] = (r % 2 == 0) ? 0.1f : 0.9f;
     }
@@ -34,7 +35,7 @@ bool test_region_widths() {
     RegionSelector selector({region_pixels, 0.05f, 1});
     if (!check(selector.fuse(sa, sb, output), "valid region-width input rejected")) return false;
     for (int x = 0; x < width; ++x) {
-      const size_t region = static_cast<size_t>(x / region_pixels);
+      const std::size_t region = static_cast<std::size_t>(x / region_pixels);
       const uint32_t expected = region % 2 == 0 ? a[x] : b[x];
       if (!check(output[x] == expected, "wrong source selected or final partial region mishandled")) return false;
     }
