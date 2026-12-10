@@ -76,4 +76,4 @@ The exact upstream APK bytes were not inspected. Those upstream binaries predate
 2. Build and inspect a fork-owned release APK after the change; verify the shared object is present for every supported ABI and that the app loads it on a device.
 3. Keep UP-001 PARTIAL until those checks pass. Historical Auburn/fpvDROID APKs are separate upstream distributions and are not certified by this fork's change.
 
-No application behavior or dependency pin was changed by this follow-up.
+No application feature behavior or dependency pin was changed. The Android native dependency linkage was changed from static to shared for LGPL relinking.
