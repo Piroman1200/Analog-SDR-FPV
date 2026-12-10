@@ -294,7 +294,7 @@ No application source was modified in this CI change. The workflow's first hardw
 - **Validation:** documentation-only updates; no source build, replay or hardware test was run.
 
 
-## Status refresh — 2026-12-10 08:xx CET
+## CI follow-up — 2026-12-10
 
 - **PR #36 native CI expansion:** added a second Ubuntu 24.04 job that builds the hardware-free native test suite in Debug with AddressSanitizer, UndefinedBehaviorSanitizer and leak detection. The existing Release job remains unchanged; Android release signing remains isolated from PR workflows.
 - **Current run:** GitHub Actions run [#48502088322](https://github.com/Piroman1200/Analog-SDR-FPV/actions/runs/48502088322) has completed configuration and compilation for both jobs. The Release CTest and ASan/UBSan CTest steps were still running at the time of this refresh; no result is claimed yet.
