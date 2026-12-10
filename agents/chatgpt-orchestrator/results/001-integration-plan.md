@@ -284,3 +284,10 @@ No application source was modified in this CI change. The workflow's first hardw
 - **PR #34 test-plan review follow-up:** added deterministic tests for runtime-owned decoder-instance and input-stream generations. They explicitly cover a discontinuity with unchanged `stream_epoch`, decoder replacement with restarted local counters, equal local counters across distinct decoder instances, and invalidation ordering.
 - **Fusion gate:** the FUS-001 completed-line callback remains unimplemented pending independent acceptance of PR #24's delayed-row metadata and timestamp contract. The generation tokens are owned by the runtime, not generated from decoder-local counters.
 - **Next sequence:** obtain independent review of PR #24 and updated PR #34; then implement the callback and executable synthetic tests behind the accepted contract; retain two-receiver synchronization and hardware validation as later gates.
+
+
+## Status refresh — 2026-12-10 08:10 CET
+
+- **UP-002 / PR #28:** corrected the pinned wifi-sdr URB-depth interpretation: 256 transfers at >=20 MS/s (including 8812BU), 64 at lower rates / other applicable configurations. Updated the posted-memory table for 1/2/4 adapters and clarified that each 8-byte packed word is one complex sample slot containing packed path data, not 8 bytes per antenna path. Added RF-split calibration fields for cable/splitter differential delay and per-adapter tuning offsets.
+- **HW-002 / PR #27:** explicitly separates source/sample time, row-completion time, completed-line callback arrival, and display-present time. Queue duration figures are labelled maximum representable backlog, not normal steady-state residence.
+- **Validation:** documentation-only updates; no source build, replay or hardware test was run.
