@@ -65,7 +65,7 @@ if(FPVDROID_RADIO)
   include(cmake/patches.cmake)  # Play RX's wifi-sdr + devourer patches (patches/), applied once
   add_subdirectory(${FPVDROID_ROOT}/third_party/wifi-sdr wifi-sdr EXCLUDE_FROM_ALL)
   if(ANDROID)
-    target_link_libraries(devourer PUBLIC usb-1.0-static)
+    target_link_libraries(devourer PUBLIC usb-1.0-shared)
   endif()
   # web/CMakeLists.txt lists the same sources
   set(FPVDROID_RADIO_SOURCES radio/radio.cpp radio/radio_hdz.cpp radio/radio_status.cpp radio/blind_spot_repair.cpp
