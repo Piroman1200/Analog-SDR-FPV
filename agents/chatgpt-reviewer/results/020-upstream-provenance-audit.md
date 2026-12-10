@@ -37,6 +37,63 @@
   - `hal/halbb/g6/vendor/halbb_dig.c`
   - `hal/halbb/g6/vendor/halbb_math_lib.c`
   - `hal/halbb/g6/vendor/halbb_8852b/halbb_8852b_api.c`
+
+Per-file C-source notice inventory (all paths below are under `hal/`):
+
+| CMake-selected source path | Observed file notice |
+|---|---|
+| `halbb/g6/vendor/halbb_api.c` | GPLv2 boilerplate |
+| `halbb/g6/vendor/halbb_cfo_trk.c` | GPLv2 boilerplate |
+| `halbb/g6/vendor/halbb_ch_info.c` | GPLv2 boilerplate |
+| `halbb/g6/vendor/halbb_dig.c` | BSD-3-Clause |
+| `halbb/g6/vendor/halbb_edcca.c` | GPLv2 boilerplate |
+| `halbb/g6/vendor/halbb_env_mntr.c` | GPLv2 boilerplate |
+| `halbb/g6/vendor/halbb_hw_cfg.c` | GPLv2 boilerplate |
+| `halbb/g6/vendor/halbb_init.c` | GPLv2 boilerplate |
+| `halbb/g6/vendor/halbb_interface.c` | GPLv2 boilerplate |
+| `halbb/g6/vendor/halbb_math_lib.c` | BSD-3-Clause |
+| `halbb/g6/vendor/halbb_physts.c` | GPLv2 boilerplate |
+| `halbb/g6/vendor/halbb_pmac_setting.c` | GPLv2 boilerplate |
+| `halbb/g6/vendor/halbb_8852b/halbb_8852b.c` | GPLv2 boilerplate |
+| `halbb/g6/vendor/halbb_8852b/halbb_8852b_api.c` | BSD-3-Clause |
+| `halbb/g6/vendor/halbb_8852b/halbb_hwimg_8852b.c` | GPLv2 boilerplate |
+| `halbb/g6/vendor/halbb_8852b/halbb_reg_cfg_8852b.c` | GPLv2 boilerplate |
+| `halbb/g6/vendor/halbb_8852c/halbb_8852c.c` | GPLv2 boilerplate |
+| `halbb/g6/vendor/halbb_8852c/halbb_8852c_api.c` | GPLv2 boilerplate |
+| `halbb/g6/vendor/halbb_8852c/halbb_hwimg_8852c.c` | GPLv2 boilerplate |
+| `halbb/g6/vendor/halbb_8852c/halbb_reg_cfg_8852c.c` | GPLv2 boilerplate |
+| `halrf/g6/vendor/halrf.c` | GPLv2 boilerplate |
+| `halrf/g6/vendor/halrf_api.c` | GPLv2 boilerplate |
+| `halrf/g6/vendor/halrf_hw_cfg.c` | GPLv2 boilerplate |
+| `halrf/g6/vendor/halrf_init.c` | GPLv2 boilerplate |
+| `halrf/g6/vendor/halrf_interface.c` | GPLv2 boilerplate |
+| `halrf/g6/vendor/halrf_iqk.c` | GPLv2 boilerplate |
+| `halrf/g6/vendor/halrf_pmac.c` | GPLv2 boilerplate |
+| `halrf/g6/vendor/halrf_8852b/halrf_8852b.c` | GPLv2 boilerplate |
+| `halrf/g6/vendor/halrf_8852b/halrf_8852b_api.c` | GPLv2 boilerplate |
+| `halrf/g6/vendor/halrf_8852b/halrf_dack_8852b.c` | GPLv2 boilerplate |
+| `halrf/g6/vendor/halrf_8852b/halrf_dpk_8852b.c` | GPLv2 boilerplate |
+| `halrf/g6/vendor/halrf_8852b/halrf_efuse_8852b.c` | GPLv2 boilerplate |
+| `halrf/g6/vendor/halrf_8852b/halrf_hwimg_8852b.c` | GPLv2 boilerplate |
+| `halrf/g6/vendor/halrf_8852b/halrf_iqk_8852b.c` | GPLv2 boilerplate |
+| `halrf/g6/vendor/halrf_8852b/halrf_kfree_8852b.c` | GPLv2 boilerplate |
+| `halrf/g6/vendor/halrf_8852b/halrf_ops_rtl8852b.c` | GPLv2 boilerplate |
+| `halrf/g6/vendor/halrf_8852b/halrf_reg_cfg_8852b.c` | GPLv2 boilerplate |
+| `halrf/g6/vendor/halrf_8852b/halrf_tssi_8852b.c` | GPLv2 boilerplate |
+| `halrf/g6/vendor/halrf_8852b/halrf_txgapk_8852b.c` | GPLv2 boilerplate |
+| `halrf/g6/vendor/halrf_8852c/halrf_8852c.c` | GPLv2 boilerplate |
+| `halrf/g6/vendor/halrf_8852c/halrf_8852c_api.c` | GPLv2 boilerplate |
+| `halrf/g6/vendor/halrf_8852c/halrf_dack_8852c.c` | GPLv2 boilerplate |
+| `halrf/g6/vendor/halrf_8852c/halrf_dpk_8852c.c` | GPLv2 boilerplate |
+| `halrf/g6/vendor/halrf_8852c/halrf_efuse_8852c.c` | GPLv2 boilerplate |
+| `halrf/g6/vendor/halrf_8852c/halrf_hwimg_8852c.c` | GPLv2 boilerplate |
+| `halrf/g6/vendor/halrf_8852c/halrf_iqk_8852c.c` | GPLv2 boilerplate |
+| `halrf/g6/vendor/halrf_8852c/halrf_kfree_8852c.c` | GPLv2 boilerplate |
+| `halrf/g6/vendor/halrf_8852c/halrf_ops_rtl8852c.c` | GPLv2 boilerplate |
+| `halrf/g6/vendor/halrf_8852c/halrf_reg_cfg_8852c.c` | GPLv2 boilerplate |
+| `halrf/g6/vendor/halrf_8852c/halrf_tssi_8852c.c` | GPLv2 boilerplate |
+| `halrf/g6/vendor/halrf_8852c/halrf_txgapk_8852c.c` | GPLv2 boilerplate |
+
 - The exact vendor tree contains 201 `.h` files under the two vendor roots. This is a directory population count, **not** a claim that all 201 are included by the Kestrel build. The four local glue/helper C files are also separate from the vendor source globs and do not carry the same vendor file headers.
 - **Notice correction committed:** `THIRD_PARTY_NOTICES.md` now names all three BSD-marked source paths and reproduces the Realtek BSD-3-Clause notice (copyright 2021) for source/binary redistribution.
 - **Still required before marking UP-001 complete:** establish the actual transitive include closure for both Kestrel object targets (including the glue entry points), classify the included headers by their own notices, and check any included raw-data/header files that carry separate provenance or license notices. Do not infer header licensing from the nearest C file or the root devourer LICENSE.
