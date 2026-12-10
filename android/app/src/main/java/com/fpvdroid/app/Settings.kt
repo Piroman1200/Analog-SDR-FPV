@@ -104,13 +104,13 @@ class Settings(private val prefs: SharedPreferences) {
         hdzero = hdz
     }
 
-    /** Keep a spectrum carrier's measured centre without snapping it to the channel table. Analog only. */
-    fun chooseExactFrequency(mhz: Double) {
+    /** Keep a spectrum carrier's measured centre without losing the normal channel selection used when mode is switched back. */
+    fun chooseExactFrequency(mhz: Double, channel: Channel?) {
         if (!mhz.isFinite() || mhz !in 5300.0..6000.0) return
         exactFrequencyMhz = mhz
-        channelMhz = mhz.roundToInt() // legacy UI/card fallback; channelHz() uses the precise target
+        channelMhz = channel?.mhz ?: mhz.roundToInt()
+        if (channel != null) band = channel.band
         hdzero = false
-        Channels.nearest(mhz, band, Channels.SAME_CHANNEL_MHZ)?.let { band = it.band }
     }
 
     fun clearExactFrequency() { exactFrequencyMhz = 0.0 }
