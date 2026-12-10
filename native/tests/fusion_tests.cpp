@@ -94,6 +94,37 @@ bool test_hysteresis_and_reset() {
   return true;
 }
 
+bool test_aliased_source_and_output() {
+  constexpr std::size_t width = 8;
+  std::array<uint32_t, width> b{};
+  b.fill(0xeeeeeeeeu);
+  std::array<float, 1> qa{0.9f}, qb{0.1f};
+  std::array<uint8_t, 1> eligible{1};
+  RegionSelector selector({8, 0.05f, 1});
+
+  // Exact in-place output must preserve the selected source pixels.
+  std::array<uint32_t, width> exact{};
+  for (std::size_t i = 0; i < width; ++i) exact[i] = static_cast<uint32_t>(100 + i);
+  const auto exact_before = exact;
+  if (!check(selector.fuse({exact, qa, eligible}, {b, qb, eligible}, exact),
+             "exact source/output alias rejected")) return false;
+  if (!check(exact == exact_before, "exact source/output alias corrupted pixels")) return false;
+
+  // Shifted overlap catches writes that would corrupt source pixels for a later region.
+  std::array<uint32_t, width + 1> shifted{};
+  for (std::size_t i = 0; i < width + 1; ++i) shifted[i] = static_cast<uint32_t>(200 + i);
+  std::array<uint32_t, width> expected{};
+  std::copy_n(shifted.begin(), width, expected.begin());
+  std::span<const uint32_t> source(shifted.data(), width);
+  std::span<uint32_t> destination(shifted.data() + 1, width);
+  selector.reset();
+  if (!check(selector.fuse({source, qa, eligible}, {b, qb, eligible}, destination),
+             "partially overlapping source/output rejected")) return false;
+  for (std::size_t i = 0; i < width; ++i)
+    if (!check(destination[i] == expected[i], "partial source/output overlap corrupted pixels")) return false;
+  return true;
+}
+
 bool test_bad_input_does_not_write_output() {
   constexpr int width = 8;
   std::array<uint32_t, width> a{}, b{}, output{};
@@ -115,7 +146,8 @@ bool test_bad_input_does_not_write_output() {
 
 int main() {
   if (!test_region_widths() || !test_eligibility_and_invalid_quality() ||
-      !test_hysteresis_and_reset() || !test_bad_input_does_not_write_output()) return 1;
+      !test_hysteresis_and_reset() || !test_aliased_source_and_output() ||
+      !test_bad_input_does_not_write_output()) return 1;
   std::cout << "Fusion region selector tests passed\n";
   return 0;
 }
