@@ -49,6 +49,10 @@ public:
     int field = -1;
     int64_t k = -1;
     uint64_t epoch = 0;
+    uint64_t decoder_line_index = 0, field_sequence = 0;
+    double line_grid_sample = -1;
+    bool hsync_locked = false, holdover = false;
+    bool colour_valid = false, pal_v_switched = false;
   };
 
   // filter: what the front end's channel filter took of the colour at each brightness while it is in
@@ -76,7 +80,7 @@ public:
   // The line lag() lines before the one that ended last, into a row of `width` RGBX pixels: combed with the line
   // that far before it and with the one that ended last, each if it is in colour as that line is and that many rows
   // from it (Place). False, and nothing drawn: it is not lag() rows above the one that ended last.
-  bool draw(uint32_t *row);
+  bool draw(uint32_t *row, Place *completed = nullptr);
 
   // From where the brightness is rolled off (MHz; 0: not at all) for a signal whose sync reads this clean. An FM
   // signal's noise is mostly in the fine detail, so the noisier the signal the less of that is kept: as much as did
