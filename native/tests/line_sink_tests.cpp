@@ -251,13 +251,20 @@ static void an_unused_line_sink_is_pixel_neutral() {
     picture.comb = comb;
     const std::vector<Picture> baseline = frames_of(signal, picture);
     std::vector<std::vector<uint8_t>> with_sink;
+    std::vector<LineTimes> with_times;
     FrontEnd fe(kFs, 0, [&](const Frame &f) {
-      if (f.finished())
+      if (f.finished()) {
         with_sink.emplace_back(f.data, f.data + static_cast<size_t>(f.width) * f.height * 4);
+        with_times.push_back(f.times);
+      }
     }, DecoderOpts{}, picture, [](const CompletedLine &) {});
     feed(fe, signal);
-    bool same = baseline.size() == with_sink.size();
-    for (size_t i = 0; same && i < baseline.size(); ++i) same &= baseline[i].px == with_sink[i];
+    bool same = baseline.size() == with_sink.size() && baseline.size() == with_times.size();
+    for (size_t i = 0; same && i < baseline.size(); ++i) {
+      same &= baseline[i].px == with_sink[i];
+      same &= baseline[i].times.t_first == with_times[i].t_first;
+      same &= baseline[i].times.t_last == with_times[i].t_last;
+    }
     CHECK(same);
     if (shown(same))
       std::fprintf(stderr, "  %s: %zu frames unchanged with an unused line sink\n",
