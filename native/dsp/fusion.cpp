@@ -18,9 +18,11 @@ void RegionSelector::reset() {
   _regions.clear();
 }
 
-bool RegionSelector::fuse(const SourceLine &a, const SourceLine &b, uint32_t *output, int width) {
-  if (!output || !a.pixels || !b.pixels || width <= 0) return false;
-  const size_t count = static_cast<size_t>((width + _options.region_pixels - 1) / _options.region_pixels);
+bool RegionSelector::fuse(const SourceLine &a, const SourceLine &b, std::span<uint32_t> output) {
+  const std::size_t width = output.size();
+  if (width == 0 || a.pixels.size() < width || b.pixels.size() < width) return false;
+  const std::size_t region_pixels = static_cast<std::size_t>(_options.region_pixels);
+  const std::size_t count = 1 + (width - 1) / region_pixels;
   if (a.quality.size() != count || b.quality.size() != count ||
       a.eligible.size() != count || b.eligible.size() != count)
     return false;
@@ -30,7 +32,7 @@ bool RegionSelector::fuse(const SourceLine &a, const SourceLine &b, uint32_t *ou
     _regions.assign(count, RegionState{});
   }
 
-  for (size_t r = 0; r < count; ++r) {
+  for (std::size_t r = 0; r < count; ++r) {
     // Reject out-of-contract scores as well as NaN/Inf; eligibility is a hard gate, not a score penalty.
     const bool valid_a = a.eligible[r] != 0 && std::isfinite(a.quality[r]) &&
                          a.quality[r] >= 0.0f && a.quality[r] <= 1.0f;
@@ -68,11 +70,15 @@ bool RegionSelector::fuse(const SourceLine &a, const SourceLine &b, uint32_t *ou
       }
     }
 
-    const int x0 = static_cast<int>(r) * _options.region_pixels;
-    const int n = std::min(_options.region_pixels, width - x0);
-    if (state.selected == 0) std::memcpy(output + x0, a.pixels + x0, static_cast<size_t>(n) * sizeof(uint32_t));
-    else if (state.selected == 1) std::memcpy(output + x0, b.pixels + x0, static_cast<size_t>(n) * sizeof(uint32_t));
-    else std::fill(output + x0, output + x0 + n, 0xff000000u);
+    const std::size_t x0 = r * region_pixels;
+    const std::size_t n = std::min(region_pixels, width - x0);
+    if (state.selected == 0)
+      std::memcpy(output.data() + x0, a.pixels.data() + x0, n * sizeof(uint32_t));
+    else if (state.selected == 1)
+      std::memcpy(output.data() + x0, b.pixels.data() + x0, n * sizeof(uint32_t));
+    else
+      std::fill(output.begin() + static_cast<std::ptrdiff_t>(x0),
+                output.begin() + static_cast<std::ptrdiff_t>(x0 + n), 0xff000000u);
   }
   return true;
 }
