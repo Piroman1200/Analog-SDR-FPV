@@ -588,7 +588,7 @@ private:
       }
       done.completion_line_index = l.decoder_line_index; done.samples_valid = samples_valid;
       done.hsync_locked = l.hsync_locked; done.holdover = l.holdover;
-      done.colour_valid = l.colour.on; done.pal_v_switched = l.colour.v_switched;
+      done.colour_valid = l.colour.on; done.pal_v_switched = done.colour_valid && l.colour.v_switched;
       line_sink(done);
     }
     row_drawn(l.k);
@@ -632,7 +632,7 @@ private:
           }
           done.completion_line_index = l.decoder_line_index; done.samples_valid = completed.samples_valid;
           done.hsync_locked = completed.hsync_locked; done.holdover = completed.holdover;
-          done.colour_valid = completed.colour_valid; done.pal_v_switched = completed.pal_v_switched;
+          done.colour_valid = completed.colour_valid; done.pal_v_switched = done.colour_valid && completed.pal_v_switched;
           line_sink(done);
         }
         row_drawn(above);
