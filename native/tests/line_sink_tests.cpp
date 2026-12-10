@@ -1,4 +1,5 @@
 // The optional completed-line callback: the final row and its decoder-local metadata, with and without comb delay.
+#include <algorithm>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -111,7 +112,7 @@ static void separator_preserves_missing_sample_and_pal_metadata() {
       at.line_grid_sample = 10000.0 + k * kFs * tv->std.T_us * 1e-6;
       CHECK(!sep.take(empty_ring, at.line_grid_sample, at, 1.0f, LevelPair{-1.0f, 0.0f}));
       LineColour colour;
-      colour.v_switched = (k % 2) == 0;
+      colour.v_switched = (tv == &kPalTv) && (k % 2) == 0;
       sep.refer(colour);
       emitted = sep.draw(row.data(), &completed);
       if (k < lag) CHECK(!emitted);
