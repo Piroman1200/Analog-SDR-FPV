@@ -38,8 +38,10 @@ independent third-party components. Exact pins and source-path provenance are tr
   `80f0284f5916e0945c3d0e4dbea77c25d699ab0f`.
 - **devourer** — the nested submodule above, from
   [snokvist/devourer](https://github.com/snokvist/devourer), a fork of OpenIPC/devourer. The
-  actual nested gitlink is `80f0284f5916e0945c3d0e4dbea77c25d699ab0f`; its pinned `LICENSE`
-  is GNU GPL version 2. (The previously recorded `f46c28a7...` is an OpenIPC upstream commit,
+  actual nested gitlink is `80f0284f5916e0945c3d0e4bea77c25d699ab0f`. An earlier inspection
+  recorded its `LICENSE` as GNU GPL version 2, but the exact object is currently unavailable
+  from the advertised remote; treat that license observation as provisional pending a
+  reproducible re-fetch. (The previously recorded `f46c28a7...` is an OpenIPC upstream commit,
   not the gitlink used by the current wifi-sdr pin.)
 
 ## Other third-party components
