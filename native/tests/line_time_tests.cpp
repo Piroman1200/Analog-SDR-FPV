@@ -8,7 +8,7 @@
 
 namespace {
 bool check(bool ok, const char *message) {
-  if (!ok) std::cerr << "FAIL: " << message << '\\n';
+  if (!ok) std::cerr << "FAIL: " << message << '\n';
   return ok;
 }
 bool near(double actual, double expected, double tolerance = 1e-12) {
@@ -71,6 +71,6 @@ int main() {
   if (!test_sample_indexing() || !test_fractional_and_earlier_lines() ||
       !test_sample_rate_scaling() || !test_large_sample_counter() || !test_invalid_arguments())
     return 1;
-  std::cout << "Tracked line-origin time tests passed\\n";
+  std::cout << "Tracked line-origin time tests passed\n";
   return 0;
 }
