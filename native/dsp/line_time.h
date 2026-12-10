@@ -9,8 +9,11 @@
 namespace kp {
 
 // blk_end is exclusive; blk_t MUST be the time of discriminator sample blk_end - 1,
-// not an uncorrected raw-IQ bank timestamp. line_grid_sample is the decoder's tracked
-// (possibly fractional) discriminator-sample coordinate.
+// not an uncorrected raw-IQ bank timestamp.
+//
+// The distance from the last sample is represented as an integer sample count plus
+// a fractional remainder. Do not pass an absolute sample coordinate as double: once
+// the stream counter exceeds 2^53, double cannot preserve fractional-sample precision.
 //
 // Runtime integration note: Radio::on_bank() currently timestamps the last raw-IQ sample,
 // while FrontEnd::demod() adds FIR group delay. With the active 23-tap ChannelFilter path,
@@ -22,17 +25,23 @@ namespace kp {
 // configured filter/decimation path changes.
 //
 // Returns nullopt for unknown time or invalid/out-of-block coordinates.
-inline std::optional<double> tracked_line_origin_time(uint64_t blk_end, double line_grid_sample,
-                                                       double sample_rate, double blk_t) noexcept {
+// fractional_samples_before_last must be in [0, 1).
+inline std::optional<double> tracked_line_origin_time(
+    uint64_t blk_end, uint64_t whole_samples_before_last,
+    double fractional_samples_before_last, double sample_rate, double blk_t) noexcept {
   if (blk_end == 0 || blk_t == 0.0 || !std::isfinite(blk_t) ||
-      !std::isfinite(line_grid_sample) || !std::isfinite(sample_rate) || sample_rate <= 0.0)
+      !std::isfinite(fractional_samples_before_last) ||
+      !std::isfinite(sample_rate) || sample_rate <= 0.0)
     return std::nullopt;
 
-  const double last_sample = static_cast<double>(blk_end - 1);
-  if (line_grid_sample < 0.0 || line_grid_sample > last_sample) return std::nullopt;
+  if (whole_samples_before_last >= blk_end ||
+      fractional_samples_before_last < 0.0 || fractional_samples_before_last >= 1.0 ||
+      (whole_samples_before_last == blk_end - 1 && fractional_samples_before_last > 0.0))
+    return std::nullopt;
 
-  const double samples_before_last = last_sample - line_grid_sample;
-  return blk_t - samples_before_last / sample_rate;
+  const double whole_seconds = static_cast<double>(whole_samples_before_last) / sample_rate;
+  const double fractional_seconds = fractional_samples_before_last / sample_rate;
+  return blk_t - whole_seconds - fractional_seconds;
 }
 
 }  // namespace kp
