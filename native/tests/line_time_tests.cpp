@@ -8,7 +8,7 @@
 
 namespace {
 bool check(bool ok, const char *message) {
-  if (!ok) std::cerr << "FAIL: " << message << '\n';
+  if (!ok) std::cerr << "FAIL: " << message << '\\n';
   return ok;
 }
 bool near(double actual, double expected, double tolerance = 1e-12) {
@@ -36,7 +36,7 @@ bool test_fractional_and_earlier_lines() {
 bool test_sample_rate_scaling() {
   auto fast = kp::tracked_line_origin_time(21, 10, 0.0, 2'000'000.0, 50.0);
   auto slow = kp::tracked_line_origin_time(21, 10, 0.0, 1'000'000.0, 50.0);
-  return check(fast && slow && near(50.0 - *fast, 2.0 * (50.0 - *slow)),
+  return check(fast && slow && near(50.0 - *slow, 2.0 * (50.0 - *fast)),
                "time offset must scale inversely with sample rate");
 }
 
@@ -78,6 +78,6 @@ int main() {
       !test_sample_rate_scaling() || !test_large_sample_counter_and_fraction() ||
       !test_invalid_arguments())
     return 1;
-  std::cout << "Tracked line-origin time tests passed\n";
+  std::cout << "Tracked line-origin time tests passed\\n";
   return 0;
 }
