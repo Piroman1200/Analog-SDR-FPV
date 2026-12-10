@@ -40,6 +40,11 @@ std::optional<FoldPulse> Fold::pulse(int k0, int k1) {
   float best = 0, lowest = 1e30f, tp = 0, bk = 0;
   int e = -1;
   for (int k = k0; k <= k1; k++) {
+    // A candidate can have a valid pulse shape while its leading-edge refinement still
+    // reaches before a non-wrapping fold's prefix-sum buffer. Reject incomplete windows.
+    if (!has_mean(k + _front[0], k + _front[1]) || !has_mean(k + _tip[0], k + _tip[1]) ||
+        !has_mean(k + _back[0], k + _back[1]))
+      continue;
     float t, b;
     const float r = pulse_at(k, t, b);
     lowest = std::min(lowest, t);
@@ -72,12 +77,20 @@ bool Fold::edge_of(int e, float tip, float blank, double &edge) const {
   const int w = _e_half;
   int c = e + _e_from;
   const int end = e + _e_to;
-  while (c < end && !(mean(c, c + w) < mid && mean(c + w, c + 2 * w) < mid)) c++;
+  while (c < end) {
+    if (!has_mean(c, c + w) || !has_mean(c + w, c + 2 * w)) {
+      ++c;
+      continue;
+    }
+    if (mean(c, c + w) < mid && mean(c + w, c + 2 * w) < mid) break;
+    ++c;
+  }
   if (c >= end) return false;
   // (twice: in noise the fold first goes under half way a little early, and the stretch is then put again around
   // where the area has the edge)
   for (int pass = 0; pass < 2; pass++) {
     const int l0 = c + _e_before, l1 = c + _e_to;
+    if (!has_mean(l0, l1) || !has_mean(l1, c + _e_low)) return false;
     const float low = mean(l1, c + _e_low);
     if (blank - low < 0.5f * (blank - tip)) return false;
     edge = l0 + static_cast<double>(mean(l0, l1) - low) / (blank - low) * (l1 - l0);
