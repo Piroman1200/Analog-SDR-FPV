@@ -956,6 +956,9 @@ void FrontEnd::decode(const std::vector<float> &d, double t_end) {
   if (_chan) _dec->filtered_by(_chan->in_use());
   double source_t_end = t_end;
   if (source_t_end != 0.0) {
+    // The FM discriminator's phase difference belongs to the interval midpoint, half a
+    // discriminator sample before the newer IQ sample. Keep this separate from FIR delay.
+    source_t_end -= 0.5 / _fs_out;
     if (_decimate) source_t_end -= 11.0 / _fs_in;  // 23-tap halfband: 11 raw-IQ samples
     if (_chan) source_t_end -= 11.0 / _fs_out;     // 23-tap channel filter: 11 discriminator samples
   }
