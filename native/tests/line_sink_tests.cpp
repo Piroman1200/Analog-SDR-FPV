@@ -36,6 +36,10 @@ static void completed_lines_keep_the_delayed_rows_metadata() {
         CHECK(line.field_parity == 0 || line.field_parity == 1);
         CHECK(line.picture_row >= 0 && line.picture_row < tv->std.window.lines);
         CHECK(line.line_grid_sample >= 0);
+        // This fixture has no colour burst or sync dropout: the metadata must say so.
+        CHECK(!line.colour_valid);
+        CHECK(!line.pal_v_switched);
+        CHECK(!line.holdover);
         lines.push_back({line.field_parity, line.field_sequence, line.picture_row, line.decoder_line_index,
                          line.stream_epoch, line.line_grid_sample, line.hsync_locked, line.holdover,
                          line.colour_valid});
@@ -52,6 +56,7 @@ static void completed_lines_keep_the_delayed_rows_metadata() {
         if (a.field_sequence == b.field_sequence) {
           ordered &= a.field_parity == b.field_parity;
           ordered &= b.picture_row == a.picture_row + 1;
+          ordered &= b.decoder_line_index == a.decoder_line_index + 1;
         } else {
           ordered &= b.field_sequence > a.field_sequence;
           ordered &= b.picture_row == 0;
