@@ -11,7 +11,7 @@
 - `.gitmodules` points `third_party/wifi-sdr` to `gilankpam/wifi-sdr`, branch `kepyur-base`; the main tree pins it at `6b70d2275b29afbd179b0bceaecba2c1c16db2b4`.
 - The recursive git tree at that exact wifi-sdr commit records `external/devourer` as `80f0284f5916e0945c3d0e4dbea77c25d699ab0f`.
 - The old notice recorded `f46c28a7d254edbb08a32cf63073c0cde2224964`, which is an OpenIPC/devourer commit, not the nested gitlink in the current pin.
-- The actual nested remote is `snokvist/devourer`, a fork of `OpenIPC/devourer`; the pinned LICENSE is GPL version 2.
+- The actual nested remote is `snokvist/devourer`, a fork of `OpenIPC/devourer`. An earlier inspection recorded the pinned LICENSE as GPL version 2, but the exact object is now unavailable from the advertised remote; treat that license observation as provisional pending reproducible re-fetch (see the reproducibility blocker below).
 - **Correction:** updated `THIRD_PARTY_NOTICES.md` and `docs/upstream-provenance.md` to use the exact nested gitlink and describe the fork relationship.
 
 ### 2. Stale provenance register contradicted the current license state — MEDIUM
