@@ -1,48 +1,49 @@
 # Agent dispatch board
 
 Repository: https://github.com/Piroman1200/Analog-SDR-FPV
-Baseline: `main` (fpvDROID fork). Read `AGENTS.md` before work.
+Baseline: `main` (fpvDROID fork). Every agent must read `AGENTS.md` before work.
 
-This board defines handoffs for external model sessions. It does **not** launch those models. The user/orchestrator must paste or otherwise assign each order in the corresponding model session and bring back its report or PR.
+This board defines assignments and handoffs; it does not launch model sessions. The user/orchestrator assigns work in each model session and brings back the resulting report or PR.
 
-## Parallel work packages
+## Active agent roles
 
-| Priority | Suggested model/session | Task | Order | Output |
+| Agent | Role | Owns | Must not |
+|---|---|---|---|
+| ChatGPT — Orchestrator | Technical lead and implementation owner | Break down work, implement assigned tasks, integrate findings, maintain roadmap/issues/PRs | Self-approve its PRs or bypass branch protection |
+| ChatGPT — Reviewer | CI and integration reviewer | Verify builds, tests, regressions, licensing and merge readiness | Approve without inspecting the exact diff and evidence |
+| Kimi — Independent Reviewer | Independent DSP/fusion code reviewer | Independently audit algorithm correctness, timing, metadata, image quality and concurrency | Push to another agent's branch, implement the reviewed task, or approve its own work |
+
+## Current assignments
+
+| Priority | Agent | Task | Order | Output |
 |---|---|---|---|---|
-| P0 | Claude session A | RTL8812BU adapter and USB acquisition feasibility | [HW-001](claude-1/orders/001-hardware-feasibility.md) | [001-hardware-feasibility.md](claude-1/results/001-hardware-feasibility.md) |
-| P0 | Claude session B | Trace DSP/video pipeline and establish latency measurement protocol | [HW-002](claude-1/orders/002-video-path-latency.md) | [002-video-path-latency.md](claude-1/results/002-video-path-latency.md) |
-| P0 | Another capable model | Audit upstream code, dependencies and licenses | [UP-001](claude-2/orders/001-upstream-audit.md) | [001-upstream-audit.md](claude-2/results/001-upstream-audit.md) |
-| P1 | Another capable model | Evaluate independent multi-receiver diversity/fusion | [UP-002](claude-2/orders/002-multi-receiver-study.md) | [002-multi-receiver-study.md](claude-2/results/002-multi-receiver-study.md) |
-| P1 | Another capable model | Build/replay/regression strategy | [TEST-001](claude-2/orders/003-replay-regression-strategy.md) | [003-replay-regression-strategy.md](claude-2/results/003-replay-regression-strategy.md) |
-| P0 | Independent reviewer model | Review baseline transfer and task quality | [REV-001](chatgpt-reviewer/orders/001-baseline-review.md) | [001-baseline-review.md](chatgpt-reviewer/results/001-baseline-review.md) |
-| P1 | Orchestrator model | Integrate findings into staged technical roadmap | [ORCH-001](chatgpt-orchestrator/orders/001-integration-plan.md) | [001-integration-plan.md](chatgpt-orchestrator/results/001-integration-plan.md) |
+| P0 | Kimi | Independent review of completed-line sink and readiness for cross-channel alignment | [KIMI-001](kimi-reviewer/orders/001-fus-005-review.md) | `agents/kimi-reviewer/results/001-fus-005-review.md` |
+| P0 | ChatGPT — Orchestrator | Finish FUS-005 integration and resolve timestamp/line-sink dependencies | [Issue #45](https://github.com/Piroman1200/Analog-SDR-FPV/issues/45), [PR #46](https://github.com/Piroman1200/Analog-SDR-FPV/pull/46) | Focused implementation PR and verified tests |
+| P0 | ChatGPT — Reviewer | Independently verify native CI, sanitizer coverage and PR readiness | [PR #36](https://github.com/Piroman1200/Analog-SDR-FPV/pull/36), then review relevant implementation PRs | Evidence-backed review; no assumed approval |
 
-## Execution order and dependencies
+## Project execution order
 
-1. Start HW-001, HW-002, UP-001 and REV-001 in parallel. They are read-only audits; no application code changes.
-2. Start UP-002 and TEST-001 in parallel. They may inspect source immediately but should use HW-001/HW-002 findings when available.
-3. ORCH-001 consolidates all reports. It must label unresolved conflicts and must not invent consensus.
-4. Only after the audits are reviewed should the orchestrator propose a separate, narrowly scoped implementation task.
+1. Establish a tested, stable completed-line callback contract (FUS-001 / PR #46) and deterministic source-line timestamps (FUS-004 / PR #44).
+2. Use the independent Kimi review to resolve correctness risks before integrating cross-channel registration.
+3. Implement FUS-002: line correspondence, drift tracking, bounded buffering, confidence and reacquisition for two independent receiver streams. Never assume shared clocks or matching local line counters.
+4. Integrate FUS-003 pixel-region selection only after alignment metadata and replay tests are stable.
+5. Validate the first milestone on Android with **one host-facing USB dongle/device carrying two independent receiver video streams**. No Raspberry Pi is in the current prototype scope. Do not substitute a two-dongle architecture.
+6. Keep future two-dongle, multi-host and broader fusion work open; they are later extensions, not blockers for the first single-dongle prototype.
 
-## Required model handoff
+## Git and handoff rules
 
-For each task:
-1. Read `AGENTS.md`, the task order and relevant source files.
-2. Work from a fresh clone of this repository's `main`.
-3. Create a dedicated branch named `agent/<task-id>-<short-description>`.
-4. Keep audit/research tasks read-only with respect to application source. Write the requested report under the specified `results/` path.
-5. Cite primary sources and exact commit SHAs. Separate VERIFIED FACTS, MEASURED RESULTS, ASSUMPTIONS and UNKNOWNs.
-6. Open a focused PR. Include commands, test outcomes and limitations. Do not merge.
-7. Do not modify another task's order or results. Do not overwrite another agent's branch.
+- Every implementation or review task uses its own branch and focused PR.
+- Never commit directly to `main`, force-push, overwrite another agent's branch or merge around protections.
+- Reviewers must inspect the exact head SHA and actual diff. An issue comment is not an approval review.
+- A PR author must not approve their own PR. Obtain a genuinely independent GitHub review where branch rules require it.
+- Do not mark an agent task complete until its report/PR exists and has been reviewed.
+- Reports use the common handoff format in `AGENTS.md`, including exact paths, commit SHAs, commands, test outcomes and limitations.
+- Preserve GPL-2.0-only obligations and upstream notices; update `THIRD_PARTY_NOTICES.md` when adding or materially adapting third-party material.
 
-## Integration gates
+## Legacy assignments
 
-- No application implementation before the baseline, hardware path, DSP path and licensing risks are understood.
-- No blanket license claim based only on repository lineage. If a dependency's license is unclear, mark reuse BLOCKED.
-- No phase-coherent IQ combining claims for independent dongles without evidence of RF/sample-clock synchronization.
-- Preserve single-receiver behaviour as the baseline.
-- The orchestrator must review every report for evidence quality and contradictions before recommending implementation.
+The former Claude task orders and result directories are retained as historical records. Claude sessions are not currently active or required. Kimi replaces the need for a second research-only model slot; do not assign duplicate work unless the orchestrator explicitly requests it.
 
-## Current status
+## Status discipline
 
-All listed tasks are prepared, not started. A task is considered started only after a model session accepts it; complete only after its report/PR is available and reviewed.
+A task is READY until a model session accepts it. It is IN PROGRESS only after observable work begins. It is COMPLETE only when the deliverable exists and its evidence has been reviewed. This board is an assignment record, not proof that an external model is running.
