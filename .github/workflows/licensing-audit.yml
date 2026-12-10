@@ -61,7 +61,7 @@ jobs:
           )
           found = set()
           for line in trace.splitlines():
-              match = re.match(r"^\\.+\\s+(.+)$", line)
+              match = re.match(r"^\.+\s+(.+)$", line)
               if not match:
                   continue
               candidate = pathlib.Path(match.group(1).strip())
@@ -73,7 +73,7 @@ jobs:
               found.add(relative.as_posix())
 
           output = pathlib.Path("build-kestrel-audit/kestrel-compiler-include-closure.txt")
-          output.write_text("".join(path + "\\n" for path in sorted(found)))
+          output.write_text("".join(path + "\n" for path in sorted(found)))
           print(f"Captured {len(found)} repository-local included files.")
           if not found:
               raise SystemExit("No repository-local headers found in compiler -H trace")
