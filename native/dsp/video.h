@@ -162,7 +162,8 @@ class ChannelFilter;
 // noisy] -> FM discriminator -> Decoder.
 class FrontEnd {
 public:
-  FrontEnd(double fs_in, double shift_hz, FrameSink sink, const DecoderOpts &o = {}, const PictureOpts &p = {},\n           LineSink line_sink = {});
+  FrontEnd(double fs_in, double shift_hz, FrameSink sink, const DecoderOpts &o = {}, const PictureOpts &p = {},
+           LineSink line_sink = {});
   ~FrontEnd();
   void set_shift(double shift_hz);  // carrier offset from the stream centre (Hz) to bring to 0
   double shift() const { return _shift; }
