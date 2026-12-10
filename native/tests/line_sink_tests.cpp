@@ -1,0 +1,96 @@
+// The optional completed-line callback: the final row and its decoder-local metadata, with and without comb delay.
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <vector>
+
+#include "decoder_tests.h"
+
+struct SeenLine {
+  int field_parity;
+  uint64_t field_sequence;
+  int64_t picture_row;
+  uint64_t decoder_line_index;
+  uint64_t stream_epoch;
+  double line_grid_sample;
+  bool hsync_locked;
+  bool holdover;
+  bool colour_valid;
+};
+
+static void completed_lines_keep_the_delayed_rows_metadata() {
+  for (const Tv *tv : kBothTv) {
+    const Signal signal = moving_stripes(0.24, *tv);
+    for (const bool comb : {false, true}) {
+      PictureOpts picture;
+      picture.comb = comb;
+      std::vector<SeenLine> lines;
+      std::vector<std::vector<uint8_t>> frames;
+      FrontEnd fe(kFs, 0, [&](const Frame &f) {
+        if (f.finished())
+          frames.emplace_back(f.data, f.data + static_cast<size_t>(f.width) * f.height * 4);
+      }, DecoderOpts{}, picture, [&](const CompletedLine &line) {
+        CHECK(line.pixels != nullptr);
+        CHECK(line.width == 720);
+        CHECK(line.pal == (tv == &kPalTv));
+        CHECK(line.field_parity == 0 || line.field_parity == 1);
+        CHECK(line.picture_row >= 0 && line.picture_row < tv->std.window.lines);
+        CHECK(line.line_grid_sample >= 0);
+        lines.push_back({line.field_parity, line.field_sequence, line.picture_row, line.decoder_line_index,
+                         line.stream_epoch, line.line_grid_sample, line.hsync_locked, line.holdover,
+                         line.colour_valid});
+      });
+      feed(fe, signal);
+      const DecoderStats st = fe.stats();
+      CHECK(st.acquisitions == 1 && st.losses == 0);
+      CHECK(lines.size() > 200);
+      bool ordered = !lines.empty();
+      for (size_t i = 1; i < lines.size(); ++i) {
+        const SeenLine &a = lines[i - 1], &b = lines[i];
+        ordered &= b.decoder_line_index > a.decoder_line_index;
+        ordered &= b.line_grid_sample > a.line_grid_sample;
+        if (a.field_sequence == b.field_sequence) {
+          ordered &= a.field_parity == b.field_parity;
+          ordered &= b.picture_row == a.picture_row + 1;
+        } else {
+          ordered &= b.field_sequence > a.field_sequence;
+          ordered &= b.picture_row == 0;
+        }
+      }
+      CHECK(ordered);
+      CHECK(!frames.empty());
+      if (shown(ordered))
+        std::fprintf(stderr, "  %s, %s: %zu completed lines, %zu frames; row metadata ordered\\n",
+                     tv->std.name, comb ? "comb" : "notch", lines.size(), frames.size());
+    }
+  }
+}
+
+// Installing a no-op LineSink must not change the existing frame callback's pixels or frame count.
+static void an_unused_line_sink_is_pixel_neutral() {
+  const Signal signal = moving_stripes(0.24);
+  for (const bool comb : {false, true}) {
+    PictureOpts picture;
+    picture.comb = comb;
+    const std::vector<Picture> baseline = frames_of(signal, picture);
+    std::vector<std::vector<uint8_t>> with_sink;
+    FrontEnd fe(kFs, 0, [&](const Frame &f) {
+      if (f.finished())
+        with_sink.emplace_back(f.data, f.data + static_cast<size_t>(f.width) * f.height * 4);
+    }, DecoderOpts{}, picture, [](const CompletedLine &) {});
+    feed(fe, signal);
+    bool same = baseline.size() == with_sink.size();
+    for (size_t i = 0; same && i < baseline.size(); ++i) same &= baseline[i].px == with_sink[i];
+    CHECK(same);
+    if (shown(same))
+      std::fprintf(stderr, "  %s: %zu frames unchanged with an unused line sink\\n",
+                   comb ? "comb" : "notch", with_sink.size());
+  }
+}
+
+int main() {
+  completed_lines_keep_the_delayed_rows_metadata();
+  an_unused_line_sink_is_pixel_neutral();
+  std::printf("%d checks, %d failed\\n", g_checks, g_failed);
+  return g_failed ? 1 : 0;
+}
