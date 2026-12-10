@@ -181,7 +181,7 @@ private:
   bool prev_line_vsync = false;
   std::optional<FieldStart> pending_start;  // a field start found, which waits for the lines after it (close_line)
   FieldRhythm rhythm;  // fpvDROID: the vertical flywheel (DecoderOpts::flywheel): where a field is due to begin
-  uint64_t fields_coasted = 0, starts_put_right = 0;
+  uint64_t fields_coasted = 0, starts_put_right = 0;\n  uint64_t field_sequence = 0;
   std::vector<float> acq;  // acquisition's stretch of the sync path (kAcqS)
   size_t acq_n = 0;
   bool acquiring = true;
@@ -550,11 +550,21 @@ private:
   // that this one is in. (picture: the line is one of the picture's. The separator is told of the others too: the
   // lines after the picture's last bring its last rows.)
   void comb_line(const LineInfo &l, bool picture, bool locked) {
-    const LineSeparator::Place at{l.field, l.k, stream_epoch};
+    LineSeparator::Place at{l.field, l.k, l.stream_epoch, l.decoder_line_index, l.field_sequence, l.ls,\n                            l.hsync_locked, l.holdover};
     if (picture) sep.refer(colour(sep.take(R, l.ls, at, levels.sign, drawn_against(l)), locked));
     else sep.pass(at);
     const int64_t above = l.k - sep.lag();
-    if (in_picture(above) && sep.draw(field_row(above))) row_drawn(above);
+    if (in_picture(above)) {
+      LineSeparator::Place completed;
+      uint32_t *row = field_row(above);
+      if (sep.draw(row, &completed)) {
+        if (line_sink) line_sink(CompletedLine{row, o.width, std_ == &kPal, completed.field, completed.field_sequence,
+                                               completed.k, completed.decoder_line_index, completed.epoch,
+                                               completed.line_grid_sample, completed.hsync_locked, completed.holdover,
+                                               completed.colour_valid, completed.pal_v_switched});
+        row_drawn(above);
+      }
+    }
   }
 
   // What the burst lock makes of a line's burst (b; none: it was not there to measure): whether the line is in
@@ -833,7 +843,7 @@ private:
 };
 
 // ---- front end: its two halves made, and decode()'s (demod()'s is in demod.cpp) --------------------------
-FrontEnd::FrontEnd(double fs_in, double shift_hz, FrameSink sink, const DecoderOpts &o, const PictureOpts &p)
+FrontEnd::FrontEnd(double fs_in, double shift_hz, FrameSink sink, const DecoderOpts &o, const PictureOpts &p,\n                   LineSink line_sink)
     : _fs_in(fs_in), _fs_out(fs_in >= 40e6 ? fs_in / 2 : fs_in), _decimate(fs_in >= 40e6), _picture(p) {
   for (int i = 0; i < kHb; i++) {
     const int k = i - kHb / 2;
@@ -844,7 +854,7 @@ FrontEnd::FrontEnd(double fs_in, double shift_hz, FrameSink sink, const DecoderO
   _wi.assign(kHb + kTab, 0.f);
   if (_decimate)  // (a chunk's outputs, the halfband's reach or the channel filter's room, the four-wide overrun)
     for (auto *v : {&_er, &_ei, &_cr, &_ci, &_yr, &_yi}) v->assign(kTab / 2 + 2 * kHb + 8, 0.f);
-  _dec = new Decoder(_fs_out, std::move(sink), o, _picture);
+  _dec = new Decoder(_fs_out, std::move(sink), std::move(line_sink), o, _picture);
   // (the filter goes by the hold's measure of the sync's noise: without the hold there is none)
   if (o.channel_filter && o.hold) _chan = new ChannelFilter(_fs_out, o.channel_filter_in);
   set_shift(shift_hz);
