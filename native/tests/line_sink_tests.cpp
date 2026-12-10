@@ -60,7 +60,7 @@ static void completed_lines_keep_the_delayed_rows_metadata() {
       CHECK(ordered);
       CHECK(!frames.empty());
       if (shown(ordered))
-        std::fprintf(stderr, "  %s, %s: %zu completed lines, %zu frames; row metadata ordered\\n",
+        std::fprintf(stderr, "  %s, %s: %zu completed lines, %zu frames; row metadata ordered\n",
                      tv->std.name, comb ? "comb" : "notch", lines.size(), frames.size());
     }
   }
@@ -83,7 +83,7 @@ static void an_unused_line_sink_is_pixel_neutral() {
     for (size_t i = 0; same && i < baseline.size(); ++i) same &= baseline[i].px == with_sink[i];
     CHECK(same);
     if (shown(same))
-      std::fprintf(stderr, "  %s: %zu frames unchanged with an unused line sink\\n",
+      std::fprintf(stderr, "  %s: %zu frames unchanged with an unused line sink\n",
                    comb ? "comb" : "notch", with_sink.size());
   }
 }
@@ -91,6 +91,6 @@ static void an_unused_line_sink_is_pixel_neutral() {
 int main() {
   completed_lines_keep_the_delayed_rows_metadata();
   an_unused_line_sink_is_pixel_neutral();
-  std::printf("%d checks, %d failed\\n", g_checks, g_failed);
+  std::printf("%d checks, %d failed\n", g_checks, g_failed);
   return g_failed ? 1 : 0;
 }
