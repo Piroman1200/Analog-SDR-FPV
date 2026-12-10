@@ -37,6 +37,11 @@ public:
 
 private:
   static constexpr float kMinDepth = 0.02f;  // MHz
+  bool has_mean(int a, int b) const {
+    const int64_t first = static_cast<int64_t>(_o) + a;
+    const int64_t last = static_cast<int64_t>(_o) + b;
+    return a < b && first >= 0 && last >= 0 && static_cast<uint64_t>(last) < _ps.size();
+  }
   float mean(int a, int b) const { return (_ps[_o + b] - _ps[_o + a]) / static_cast<float>(b - a); }
   float pulse_at(int k, float &tip, float &blank) const;
   bool edge_of(int e, float tip, float blank, double &edge) const;
