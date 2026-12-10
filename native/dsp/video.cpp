@@ -561,7 +561,8 @@ private:
   // that this one is in. (picture: the line is one of the picture's. The separator is told of the others too: the
   // lines after the picture's last bring its last rows.)
   void comb_line(const LineInfo &l, bool picture, bool locked) {
-    LineSeparator::Place at{l.field, l.k, l.stream_epoch, l.decoder_line_index, l.field_sequence, l.ls,\n                            l.hsync_locked, l.holdover};
+    LineSeparator::Place at{l.field, l.k, l.stream_epoch, l.decoder_line_index, l.field_sequence, l.ls,
+                            l.hsync_locked, l.holdover};
     if (picture) sep.refer(colour(sep.take(R, l.ls, at, levels.sign, drawn_against(l)), locked));
     else sep.pass(at);
     const int64_t above = l.k - sep.lag();
