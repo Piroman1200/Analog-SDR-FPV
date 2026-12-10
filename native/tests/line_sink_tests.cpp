@@ -16,6 +16,7 @@ struct SeenLine {
   bool hsync_locked;
   bool holdover;
   bool colour_valid;
+  bool pal_v_switched;
 };
 
 static void completed_lines_keep_the_delayed_rows_metadata() {
@@ -42,7 +43,7 @@ static void completed_lines_keep_the_delayed_rows_metadata() {
         CHECK(!line.holdover);
         lines.push_back({line.field_parity, line.field_sequence, line.picture_row, line.decoder_line_index,
                          line.stream_epoch, line.line_grid_sample, line.hsync_locked, line.holdover,
-                         line.colour_valid});
+                         line.colour_valid, line.pal_v_switched});
       });
       feed(fe, signal);
       const DecoderStats st = fe.stats();
@@ -59,6 +60,7 @@ static void completed_lines_keep_the_delayed_rows_metadata() {
           ordered &= b.decoder_line_index == a.decoder_line_index + 1;
         } else {
           ordered &= b.field_sequence > a.field_sequence;
+          ordered &= b.field_parity != a.field_parity;
           ordered &= b.picture_row == 0;
         }
       }
