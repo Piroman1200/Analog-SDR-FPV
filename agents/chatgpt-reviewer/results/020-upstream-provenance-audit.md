@@ -31,12 +31,16 @@
 - `native/cmake/libusb_android.cmake` builds `usb-1.0-static`; `native/CMakeLists.txt` links it into devourer for Android.
 - This audit did not inspect released APK contents or the binary/source delivery process. Verify that the published distribution meets the applicable LGPL-2.1 static-link/relinking requirements. This is a compliance check, not a finding of non-compliance.
 
-### 5. Vendored Realtek Kestrel HAL file-level inventory — BLOCKING FOLLOW-UP
-- The pinned devourer CMake enables both `DEVOURER_KESTREL_8852B` and `DEVOURER_KESTREL_8852C` by default, then compiles the common `hal/halbb/g6/vendor/*.c` and `hal/halrf/g6/vendor/*.c` sets plus the 8852B and 8852C backend directories when those options are enabled.
-- The recursive tree at the exact nested gitlink contains 51 vendor C source files and 201 vendor headers in those directories. The two Kestrel object libraries also compile four local glue/helper C files. The 8852B/8852C source files and their included headers therefore need a file-level notice inventory; sampling a few headers is not sufficient.
-- Sampled files already demonstrate mixed notices: GPLv2 headers occur alongside at least one explicit `SPDX-License-Identifier: BSD-3-Clause` file. Do not infer a single license for the whole vendor subtree from the root devourer LICENSE.
-- **Required before marking UP-001 complete:** enumerate the actual CMake-selected common + 8852B + 8852C C sources, trace the included headers/source snapshots where possible, record each file's SPDX/header/copyright notice family, and preserve distinct BSD-3-Clause notice text in `THIRD_PARTY_NOTICES.md`. This is a provenance/documentation blocker, not a finding of incompatibility or non-compliance.
-
+### 5. Vendored Realtek Kestrel HAL file-level inventory — PARTIAL; header closure remains open
+- At the exact nested gitlink `snokvist/devourer@80f0284f5916e0945c3d0e4dbea77c25d699ab0f`, the pinned `CMakeLists.txt` has both `DEVOURER_KESTREL_8852B` and `DEVOURER_KESTREL_8852C` default ON (lines 33–34). The Kestrel object targets use the common HALBB/HALRF source globs and append the 8852B and 8852C backend globs (lines 549–565); the two targets additionally compile four local glue/helper C files (lines 568–618).
+- Enumerated all **51 CMake-selected vendor C files** in the common + 8852B + 8852C sets and inspected their file headers. **48 carry Realtek GPLv2 boilerplate; three explicitly declare BSD-3-Clause**:
+  - `hal/halbb/g6/vendor/halbb_dig.c`
+  - `hal/halbb/g6/vendor/halbb_math_lib.c`
+  - `hal/halbb/g6/vendor/halbb_8852b/halbb_8852b_api.c`
+- The exact vendor tree contains 201 `.h` files under the two vendor roots. This is a directory population count, **not** a claim that all 201 are included by the Kestrel build. The four local glue/helper C files are also separate from the vendor source globs and do not carry the same vendor file headers.
+- **Notice correction committed:** `THIRD_PARTY_NOTICES.md` now names all three BSD-marked source paths and reproduces the Realtek BSD-3-Clause notice (copyright 2021) for source/binary redistribution.
+- **Still required before marking UP-001 complete:** establish the actual transitive include closure for both Kestrel object targets (including the glue entry points), classify the included headers by their own notices, and check any included raw-data/header files that carry separate provenance or license notices. Do not infer header licensing from the nearest C file or the root devourer LICENSE.
+- This is a provenance/documentation blocker, not a finding of incompatibility or non-compliance.
 ### 5. Gradle dependencies are test/build scoped in the inspected app configuration — LOW
 - `android/app/build.gradle.kts` declares JUnit 4.13.2, Robolectric 4.17 and an Android framework artifact under test configurations; Android Gradle Plugin and Kotlin are build plugins.
 - No runtime Maven dependency is declared in that file. A resolved release dependency graph was not generated as part of this source-only audit.
@@ -61,7 +65,8 @@
 
 - This is not legal advice and does not establish compliance of every historical source blob or released binary.
 - The Play RX import commits do not embed an immutable upstream SHA for every adapted hunk; the documented snapshots are provenance anchors, not a claim that every patch line is byte-identical.
-- The vendored Realtek Kestrel HAL file-level source/header inventory remains blocking for audit completion.\n- The LGPL-2.1 static-link distribution check remains a separate release-process follow-up.
+- The 51-file vendor C-source inventory and three-file BSD notice correction are complete; the actual transitive Kestrel header include closure and per-header notice check remain blocking.
+- The LGPL-2.1 static-link distribution check remains a separate release-process follow-up.
 
 ## HANDOFF
 
