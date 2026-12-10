@@ -59,7 +59,7 @@ inline std::optional<double> tracked_line_origin_time_from_grid(
      uint64_t blk_end, double line_grid_sample, double sample_rate, double blk_t) noexcept {
    constexpr uint64_t kMaxExactInteger = uint64_t{1} << 52;
    if (blk_end == 0 || blk_end > kMaxExactInteger || !finite_binary64(line_grid_sample) ||
-       line_grid_sample < 0.0 || !std::isfinite(sample_rate) || sample_rate <= 0.0)
+       line_grid_sample < 0.0 || !finite_binary64(sample_rate) || sample_rate <= 0.0)
      return std::nullopt;
 
    double whole_part = 0.0;
