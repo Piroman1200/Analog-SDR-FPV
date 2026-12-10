@@ -31,8 +31,11 @@ bool RegionSelector::fuse(const SourceLine &a, const SourceLine &b, uint32_t *ou
   }
 
   for (size_t r = 0; r < count; ++r) {
-    const bool valid_a = a.eligible[r] != 0 && std::isfinite(a.quality[r]);
-    const bool valid_b = b.eligible[r] != 0 && std::isfinite(b.quality[r]);
+    // Reject out-of-contract scores as well as NaN/Inf; eligibility is a hard gate, not a score penalty.
+    const bool valid_a = a.eligible[r] != 0 && std::isfinite(a.quality[r]) &&
+                         a.quality[r] >= 0.0f && a.quality[r] <= 1.0f;
+    const bool valid_b = b.eligible[r] != 0 && std::isfinite(b.quality[r]) &&
+                         b.quality[r] >= 0.0f && b.quality[r] <= 1.0f;
     RegionState &state = _regions[r];
 
     int best = -1;
