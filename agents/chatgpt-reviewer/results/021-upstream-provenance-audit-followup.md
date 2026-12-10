@@ -1,6 +1,6 @@
 # UP-001 follow-up — compiler closure and published APK distribution
 
-- **Status:** PARTIAL. The pinned Kestrel include-closure and vendor-file notice audit is complete for the active CMake configuration. The LGPL-2.1 static-link release gate remains unresolved because the published APK bytes and the sufficiency of the delivered source/relink materials have not been verified.
+- **Status:** PARTIAL — Kestrel include closure complete; Android LGPL shared-library implementation added, pending CI verification on the updated PR head and a fork-built release APK.
 - **Repository:** `Piroman1200/Analog-SDR-FPV`
 - **Main base:** `185a6c5e118e1e73f0c373c7efa8750eeb27a976`
 - **Nested devourer pin:** `snokvist/devourer@80f0284f5916e0945c3d0e4dbea77c25d699ab0f`
@@ -61,7 +61,7 @@ The fork README directs users to `Auburn/fpvDROID` for the latest release and `m
 
 Upstream published `v0.1.1` at commit `b31d68b2406f2c9a052073e949aae4739627be82`. Release metadata lists one APK asset, `fpvdroid.apk` (6,992,819 bytes; SHA-256 `2191b85c5ebb4970db8faa43bb4e562ace732a029637afb0d804c655842fe725`). The upstream `main-latest` release also lists only an APK. The upstream Android workflow compiles libusb as a static library and publishes APKs; no relinkable object files or relink kit are attached to either release. `docs/development.md` documents building/signing but not recipient relinking.
 
-The exact source tag and submodule pins are publicly available. However, the APK bytes were not downloaded or inspected, and it has not been established whether the source and build materials available with the release satisfy LGPL-2.1 §6 for a recipient wishing to modify libusb and relink the application. This is an unresolved evidence/release gate, **not** a finding of non-compliance or legal advice.
+The exact upstream APK bytes were not inspected. Those upstream binaries predate the fork's new shared-library build and are not evidence of the fork's distribution mechanism. The fork README has been redirected to this repository's own release page. The Android build now produces a separately packaged `libusb-1.0.so`; CI verifies that `libfpvdroid.so` has a dynamic dependency on it. The development guide documents modifying the interface-compatible libusb source and rebuilding/re-signing the app. This is the intended LGPL-2.1 §6(b) mechanism, subject to successful CI and verification of an actual fork-built release APK; it is not a legal opinion.
 
 ## CI evidence
 
@@ -72,8 +72,8 @@ The exact source tag and submodule pins are publicly available. However, the APK
 
 ## Remaining work
 
-1. Obtain and inspect the exact published `v0.1.1` APK; confirm its native library contents and build provenance.
-2. Determine whether the public source tree, submodule sources, and build instructions delivered alongside the APK satisfy LGPL-2.1 §6, including permissions and practical relinking. If not, provide the missing relinkable materials or use another compliant mechanism.
-3. Keep UP-001 PARTIAL until the LGPL distribution question is evidenced. Do not infer non-compliance solely from the absence of a separate relink-kit asset.
+1. Confirm the updated Android CI passes and the debug APK contains `libusb-1.0.so` separately, with `libfpvdroid.so` depending on it.
+2. Build and inspect a fork-owned release APK after the change; verify the shared object is present for every supported ABI and that the app loads it on a device.
+3. Keep UP-001 PARTIAL until those checks pass. Historical Auburn/fpvDROID APKs are separate upstream distributions and are not certified by this fork's change.
 
 No application behavior or dependency pin was changed by this follow-up.
