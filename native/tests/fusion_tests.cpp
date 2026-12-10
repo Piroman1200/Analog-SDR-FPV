@@ -56,6 +56,12 @@ bool test_eligibility_and_invalid_quality() {
   for (int x = 4; x < 8; ++x) if (!check(output[x] == 2u, "hard eligibility did not force B")) return false;
   for (int x = 8; x < 12; ++x) if (!check(output[x] == 2u, "non-finite quality was treated as eligible")) return false;
 
+  qa[2] = 1.1f; // scores are contractually normalized to [0, 1]
+  if (!check(selector.fuse({a.data(), qa, ea}, {b.data(), qb, eb}, output.data(), width),
+             "out-of-range quality input rejected instead of gated")) return false;
+  for (int x = 8; x < 12; ++x)
+    if (!check(output[x] == 2u, "out-of-range quality score was treated as eligible")) return false;
+
   ea[1] = 0; eb[1] = 0;
   if (!check(selector.fuse({a.data(), qa, ea}, {b.data(), qb, eb}, output.data(), width),
              "no-source fallback input rejected")) return false;
