@@ -15,7 +15,7 @@ Use a **hard source selector over registered decoded RGBX pixels**, not an RF/co
 
 Whole-pixel copying prevents mixing luma from one receiver with chroma from another, but does not guarantee invisible seams: receiver-specific colour phase, saturation, black/white level, gain and residual horizontal registration can still differ. PAL V-switch parity must match; NTSC burst phase/lock must be stable.
 
-This design is provisional. PR #24 and PR #25 are still open and their proposed line metadata/timestamp contracts have unresolved review notes. In particular, the current decoder-local `stream_epoch` is not a reliable immediate input-gap token. Do not implement the selector against the provisional contracts until those are corrected and accepted.
+This design is provisional. PR #24 and PR #25 are still open and are not accepted implementation contracts. PR #25 now contains the exclusive-end sample-time indexing correction, but that formula still needs deterministic replay validation; PR #24's completed-line metadata and immediate input-gap generation semantics also remain unresolved. In particular, the current decoder-local `stream_epoch` is not a reliable immediate input-gap token. Do not implement the selector against the provisional contracts until the contracts are reviewed and accepted.
 
 ## 2. Verified decoder output and colour path
 
@@ -222,11 +222,11 @@ The selector is downstream of each decoder. It must not feed timing, sync or col
 
 ## 9. Dependency review: FUS-001 and FUS-002
 
-PR #24 and PR #25 are useful design proposals, not accepted implementation contracts yet. The following points need to be resolved before FUS-003 implementation:
+PR #24 and PR #25 are useful design proposals, not accepted implementation contracts yet. PR #25 has since incorporated the exclusive-end indexing correction below; replay validation and the remaining metadata semantics are still outstanding. The following points need to be resolved before FUS-003 implementation:
 
 1. **Line coordinate:** `LineInfo::ls` is the decoder's tracked line-grid origin, not necessarily the raw observed hsync edge. Name and document it as `line_origin_sample`; distinguish direct hsync detection from holdover.
 2. **Comb metadata:** capture per-line lock/holdover and `LineColour` metadata at the original line event and carry it through `LineSeparator::Place` with the delayed RGBX row.
-3. **Timestamp convention:** `blk_end` is exclusive while `t_end` is described as the time of the last sample. The corresponding candidate is `t_line = t_end - ((blk_end - 1) - line_origin_sample) / fs`, not an unqualified `(blk_end - line_origin_sample)` subtraction. Verify the exact convention in replay.
+3. **Timestamp convention:** `blk_end` is exclusive while `t_end` is described as the time of the last sample. PR #25 now uses the corrected candidate `t_line = t_end - ((blk_end - 1) - line_origin_sample) / fs`, rather than the old off-by-one form. The indexing correction is in the PR branch; verify the sample-time convention and PLL line-origin interpretation with deterministic replay before treating it as calibrated.
 4. **Input discontinuity:** `Radio::handle_watch()` detects bank generation/sequence gaps and sets `DemodBlock::gap`; `decode_loop()` currently applies that flag to `FrameGate`, not directly to the decoder. Decoder `stream_epoch` increments on acquisition/re-phase/standard/comb changes, but is not guaranteed to increment immediately at the first post-gap line. Add a separate input-stream generation/discontinuity token.
 5. **Decoder recreation:** `Radio::new_front_end()` constructs a new `FrontEnd`; decoder-local `stream_epoch` and a new `field_sequence` can restart. Include a decoder-instance/session generation in addition to physical `source_id`.
 6. **Horizontal transform:** if source pixel periods differ, the transform needs the ratio term:
@@ -293,3 +293,11 @@ The current `kp_replay` tool is diagnostic rather than a pass/fail harness; the 
 - No numerical weights, hysteresis thresholds, registration tolerance or region size are claimed as calibrated.
 - PR #24/#25 remain provisional until their metadata, generation and timing semantics are corrected and accepted.
 - No replay build or physical multi-receiver test was run.
+
+## REVIEW CORRECTIONS — FUS-002 TIMESTAMP STATUS (2026-12-10)
+
+PR #25's current head now includes the exclusive-end indexing correction to the candidate line-time equation. This fixes the `blk_end` exclusive-index arithmetic in the design note; it does not by itself prove that the line-origin coordinate is a measured hsync event or validate the timestamp against replayed recordings. Keep FUS-003 gated on the remaining FUS-001 line metadata/generation contract and replay validation of FUS-002.
+
+Source audit confirmed the actual RGBX store path processes four pixels per vector (`native/dsp/line_draw.cpp`) and writes byte order R,G,B,0xff (`native/dsp/pixels.h`). PAL's `v_switched` is derived in `BurstLock::line()` and consumed by both the line drawer and comb separator. PAL does not use the NTSC noisy-burst mean mode; when PAL sync is too noisy, the burst path is cut rather than averaging across lines.
+
+No application code or tests changed; this remains a design-only review correction.
