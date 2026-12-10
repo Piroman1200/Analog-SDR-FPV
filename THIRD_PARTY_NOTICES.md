@@ -38,21 +38,15 @@ independent third-party components. Exact pins and source-path provenance are tr
   `80f0284f5916e0945c3d0e4dbea77c25d699ab0f`.
 - **devourer** — the nested submodule above, from
   [snokvist/devourer](https://github.com/snokvist/devourer), a fork of OpenIPC/devourer. The
-  actual nested gitlink is `80f0284f5916e0945c3d0e4bea77c25d699ab0f`. An earlier inspection
-  recorded its `LICENSE` as GNU GPL version 2, but the exact object is currently unavailable
-  from the advertised remote; treat that license observation as provisional pending a
-  reproducible re-fetch. (The previously recorded `f46c28a7...` is an OpenIPC upstream commit,
-  not the gitlink used by the current wifi-sdr pin.)
+  actual nested gitlink is `80f0284f5916e0945c3d0e4dbea77c25d699ab0f`. The exact commit resolves
+  in both `snokvist/devourer` and `OpenIPC/devourer`; its tree is
+  `86c935f1f4c2a6d6e922bfddb621059e89342722` and its root `LICENSE` is GNU GPL version 2.
+  (The previously recorded `f46c28a7...` is an OpenIPC upstream commit, not the gitlink used
+  by the current wifi-sdr pin.)
 
 ## Other third-party components
 
-**Reproducibility caveat (2026-12-10):** the parent wifi-sdr pin records the nested
-`snokvist/devourer` gitlink `80f0284f5916e0945c3d0e4bea77c25d699ab0f`, but the canonical
-repository currently does not resolve that object. The Realtek Kestrel file inventory below
-reflects an earlier inspection and is **provisional**, not independently reproducible from the
-advertised upstream URL at this time. Do not substitute a moving branch or treat this inventory
-as a completed file-level audit. Restore/publish the exact object or provide a verifiable
-immutable archive before relying on or extending these file-specific findings.
+**Reproducibility correction (2026-12-10):** the earlier failed lookup used a malformed SHA (one missing `d` in `...d0e4dbea...`). The exact gitlink resolves from the advertised upstream repository and the OpenIPC fork. The Kestrel source inventory below was re-fetched at that immutable commit; the recursive header closure remains open.
 
 - **Realtek Kestrel HAL files in nested devourer** — the pinned nested submodule
   `snokvist/devourer` at `80f0284f5916e0945c3d0e4dbea77c25d699ab0f` builds the common
