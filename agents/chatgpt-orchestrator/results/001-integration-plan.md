@@ -222,7 +222,7 @@ This refresh records the current open pull-request state after the latest work s
 | RT-001 runtime | #26 | Open; design-only; one-Radio-per-device architecture proposed | Review stable USB identity, Android fd recovery, queue age, URB memory and isolation |
 | HW-002 latency | #27 | Open; audit/protocol only | Review source timestamp vs row-completion and callback-arrival semantics |
 | UP-002 feasibility | #28 | Open; arithmetic estimates and staged two-receiver experiment only | Review packed-bank payload and transfer-memory assumptions; no hardware capability claim |
-| UP-001 provenance | #29 | Open; PARTIAL / BLOCKED; 51 vendor C sources + 201 vendor headers in the pinned Kestrel HAL tree need file-level notice inventory | Do not call audit complete until mixed GPLv2/BSD-3-Clause notices are inventoried and preserved |
+| UP-001 provenance | #29 | Open; PARTIAL / BLOCKED; 51 vendor C sources selected by CMake; inspect the 201 headers in the vendor tree to establish the actual include closure and notices | Do not call audit complete until mixed GPLv2/BSD-3-Clause notices are inventoried and preserved |
 | HW-001 adapter feasibility | #30 | Open; CF-924AC V2 remains conditional pending exact USB enumeration | Do not recommend purchase until exact VID:PID/board revision is confirmed |
 | TEST-001 strategy | #31 | Open; design-only; existing replay tools identified | Convert deterministic cases into executable regression work after callback contract is accepted |
 | HOST-001 Pi 5 | #32 | Open; estimates only, no Pi 5 build or benchmark | Reconcile with RT-001; hardware and thermal validation still required |
