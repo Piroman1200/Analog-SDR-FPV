@@ -66,18 +66,18 @@ A 5 Gbps USB 3 link has a 4 Gbps / 500 MB/s upper payload bound after 8b/10b lin
 The libusb reader allocates **16 KiB per posted bulk-IN transfer**. The current radio sets a 40 MS/s watch depth of 768 transfers; the 20 MS/s path uses 256:
 - 40 MS/s: `768 × 16 KiB = 12 MiB` posted transfer buffers per receiver.
 - 20 MS/s: `256 × 16 KiB = 4 MiB` posted transfer buffers per receiver.
-- Add a 64 KiB bank staging buffer, I/Q working vectors, queues and decoded frame buffers. These add memory but are smaller than the transfer ring in this estimate.
+- The receiver callback copies each completed 64 KiB bank into Radio::_q; _qcap is 512. At full occupancy that queue alone holds **32 MiB per Radio**, before the USB transfer ring, the active DSP bank, decode queue/pool, I/Q work vectors and output frames. The _pool recycles these bank vectors; do not count it as a second independent 32 MiB allocation, but include retained pool capacity in process RSS.
 
 ### 1 / 2 / 4 receiver scenarios
 
 The following assumes one 8812BU-class stream per receiver. USB figures are decimal MB/s; CPU estimates are explicitly unbenchmarked planning ranges.
 
-| Future configuration | Raw USB payload | Pi 5 port placement | Transfer-ring memory | CPU planning estimate | Assessment |
+| Future configuration | Raw USB payload | Pi 5 port placement | Transfer-ring memory | Bank queue at full occupancy | CPU evidence | Assessment |
 |---|---:|---|---:|---:|---|
-| 1 × 40 MS/s | 320 MB/s | One dedicated USB 3 port | ~12 MiB | ~1.5–2 core-equivalents | **Likely feasible** with active cooling. |
-| 2 × 40 MS/s | 640 MB/s total | One adapter on each built-in USB 3 port; 320 MB/s per port | ~24 MiB | ~3–4 core-equivalents | **Bandwidth-feasible; CPU-tight.** Little headroom remains for UI, display and OS. |
-| 4 × 20 MS/s | 640 MB/s total | Two powered USB 3 hubs, two adapters per port; ~320 MB/s per upstream port | ~16 MiB | ~3–4 core-equivalents | **Bandwidth-plausible; CPU-borderline.** Hub scheduling, power and real-time processing must be measured. |
-| 4 × 40 MS/s | 1,280 MB/s total | Two built-in USB 3 ports would each need ~640 MB/s | ~48 MiB | >4 core-equivalents | **Not feasible on the built-in ports.** Each port would exceed the 500 MB/s theoretical payload ceiling, before overhead; CPU is also insufficiently provisioned. |
+| 1 × 40 MS/s | 320 MB/s | One dedicated USB 3 port | ~12 MiB | ~32 MiB | Not measured | **First target; feasibility unproven until Pi 5 soak.** |
+| 2 × 40 MS/s | 640 MB/s total | One adapter on each built-in USB 3 port; 320 MB/s per port | ~24 MiB | ~64 MiB | Not measured | **USB-bandwidth-plausible; CPU feasibility unproven.** |
+| 4 × 20 MS/s | 640 MB/s total | Two powered USB 3 hubs, two adapters per port; ~320 MB/s per upstream port | ~16 MiB | ~128 MiB | Not measured | **USB-bandwidth-plausible; CPU feasibility unproven.** |
+| 4 × 40 MS/s | 1,280 MB/s total | Two built-in USB 3 ports would each need ~640 MB/s | ~48 MiB | ~128 MiB | Not measured | **Not feasible on the built-in ports:** per-port payload exceeds the theoretical 500 MB/s ceiling before overhead. |
 
 Notes:
 - A USB 3 hub shares its upstream port's bandwidth. Four 20 MS/s streams on two hubs use about 320 MB/s per upstream port, which is plausible but not guaranteed.
@@ -89,19 +89,24 @@ Notes:
 
 Each `Radio` instance has separate DSP and decoder threads; USB/libusb event handling, status and display add overhead. Four receivers therefore mean at least eight processing threads plus I/O and UI threads on four CPU cores. The front-end sample processing scales approximately with sample rate, while each additional receiver adds per-instance decoder, queue and thread overhead.
 
-The estimate above is deliberately conservative:
-- 1 × 40 MS/s should be the first target.
-- 2 × 40 MS/s will engage most of the four cores.
-- 4 × 20 MS/s has the same aggregate sample rate as 2 × 40 MS/s, but four decoders and four independent queues increase fixed overhead.
-- 4 × 40 MS/s is beyond both the built-in USB bandwidth and likely CPU capacity.
+**No numeric Pi 5 CPU budget is supportable from the source audit alone.** The previous 1.5–2 / 3–4 core-equivalent ranges were hypotheses, not derived measurements, and are withdrawn here. One Radio starts separate DSP and decoder threads plus the receiver's worker; additional instances also add queue management, USB event work and frame consumers. Four streams on a four-core CPU are an obvious scaling risk, but the actual limit depends on per-frame work, compiler vectorization, scheduling and the selected mode.
 
-Use `kp_replay`'s CPU-time-per-second-of-IQ report for the DSP-only baseline, then `kp_sim` or the eventual multi-adapter runtime for real-time load. Record per-stream DSP load, decoder load, `queue_dropped`, `decode_dropped`, `late_busy`, stream restarts and missed banks. Do not infer a 4-receiver CPU budget from a single-thread replay number alone.
+Measure the DSP-only baseline with `kp_replay` on the Pi 5, then real-time one-/two-receiver load with `kp_live` / the future multi-adapter runtime. Record per-stream DSP and decoder CPU time, total process CPU, `queue_dropped`, `decode_dropped`, `late_busy`, stream restarts, queue occupancy and oldest-item age. Set an admission threshold only after sustained tests with the actual display path.
 
 ### RAM assessment
 
-The transfer rings are approximately 12 MiB per 40 MS/s receiver or 4 MiB per 20 MS/s receiver. Even four 40 MS/s rings are about 48 MiB, before frame queues. The Pi 5's 17 GB/s memory bandwidth is far above the raw 1.28 GB/s total of four 40 MS/s streams, so memory bandwidth itself is not the first bottleneck.
+At the current Radio::_qcap = 512 and the pinned receiver's fixed 64 KiB bank size, the bank queue's full payload capacity is **32 MiB per receiver** (512 × 64 KiB). This is larger than the 12 MiB USB transfer ring at 40 MS/s. At full queue occupancy, the known queue + transfer-ring payload budget is therefore approximately:
 
-**2 GB is adequate for a headless single- or dual-receiver prototype.** It is likely still workable for four streams from a raw-buffer perspective, but a desktop compositor, UI, logs, GPU allocations and extra processes reduce headroom. A 4 GB board is the safer multi-receiver development target; it does not solve USB or CPU limits.
+| Configuration | Bank queues | USB transfer rings | Known subtotal |
+|---|---:|---:|---:|
+| 1 × 40 MS/s | 32 MiB | 12 MiB | 44 MiB |
+| 2 × 40 MS/s | 64 MiB | 24 MiB | 88 MiB |
+| 4 × 20 MS/s | 128 MiB | 16 MiB | 144 MiB |
+| 4 × 40 MS/s | 128 MiB | 48 MiB | 176 MiB |
+
+These are bounded payload capacities, not expected steady-state RSS or latency. The queue may be mostly empty in normal operation. _pool recycles the bank vectors; it is not another full queue to add blindly. The active DSP bank, decode queue and its buffer pool, I/Q vectors, decoder state, output frames, USB/libusb bookkeeping, thread stacks, UI and GPU allocations are additional and are not included in the subtotal. DecodeQueue is bounded at 128 blocks and retains a pool of up to 256 float buffers.
+
+**2 GB remains a plausible memory target for one or two headless receivers**, but this is not a measured RSS claim. Four receivers' known bank queues plus transfer rings total about 144–176 MiB, before all other allocations and the Linux desktop. The 2 GB target should be checked with /usr/bin/time -v or /proc/<pid>/status during soak tests; do not infer total memory from these queue capacities. The Pi 5's 17 GB/s memory bandwidth is far above the raw stream payload, so CPU and USB remain the more likely first constraints.
 
 ## 4. Power and thermal budget
 
@@ -178,7 +183,9 @@ The current `Radio` class explicitly owns one `std::unique_ptr<wsdr::Receiver>`.
 | Raw USB payload | 320 MB/s | 640 MB/s | 640 MB/s | 1,280 MB/s |
 | Built-in USB topology | 1 USB3 port | 2 USB3 ports | 2 USB3 ports + 2 powered hubs | 2 USB3 ports insufficient |
 | Posted transfer buffers | ~12 MiB | ~24 MiB | ~16 MiB | ~48 MiB |
-| CPU planning range | 1.5–2 cores | 3–4 cores | 3–4 cores | >4 cores |
+| Radio bank queue capacity | ~32 MiB | ~64 MiB | ~128 MiB | ~128 MiB |
+| Known queue + URB subtotal | ~44 MiB | ~88 MiB | ~144 MiB | ~176 MiB |
+| CPU | Unmeasured | Unmeasured | Unmeasured | Unmeasured |
 | 2 GB RAM | Comfortable | Likely adequate | Likely adequate but less OS/UI headroom | Memory alone is not the blocker |
 | Cooling/power | Active cooling recommended | Active cooling + powered USB plan | Active cooling + powered hubs | Not recommended/unsupported by built-in I/O |
 
@@ -210,3 +217,16 @@ All CPU numbers are estimates, not measured performance. They assume independent
 - No Raspberry Pi 5 was available; no compile, CPU benchmark, USB throughput, power draw or thermal soak was run.
 - Multi-adapter runtime is not implemented in the current `Radio` class and remains with RT-001.
 - The 4×20 MS/s case is a bandwidth estimate, not a demonstrated configuration; powered hub topology, scheduling and CPU must be measured.
+
+## REVIEW CORRECTIONS — BANK QUEUE MEMORY AND CPU ESTIMATES (2026-12-10)
+
+Independent review found that the original RAM paragraph understated the receiver's bounded queue memory and the CPU table gave unbenchmarked numbers too much precision. This correction supersedes the corresponding estimates above.
+
+- The pinned wifi-sdr source defines each bank as 65,536 bytes (Stream8822b::kBankBytes = 0x10000). Radio::on_bank() copies the complete bank into a std::vector<uint8_t>; Radio::_qcap is 512. A full bank queue therefore holds 512 × 65,536 = 33,554,432 bytes = **32 MiB per Radio**.
+- The 32 MiB figure is queue payload capacity, not steady-state latency or expected RSS. Radio::_pool recycles the bank vectors. Do not add a second 32 MiB pool without evidence of separately allocated buffers. Include the active bank and retained vector capacity in measured RSS.
+- The USB transfer ring is separate: 768 × 16 KiB = 12 MiB for a 40 MS/s watch; 256 × 16 KiB = 4 MiB at the default 20 MS/s path. Thus known queue-plus-ring payload capacity is about 44 MiB per 40 MS/s receiver and 36 MiB per 20 MS/s receiver.
+- Across the scenarios: 1×40 ≈44 MiB; 2×40 ≈88 MiB; 4×20 ≈144 MiB; 4×40 ≈176 MiB. Decode buffers, I/Q vectors, frame storage, allocator overhead, libusb descriptors, thread stacks and GPU allocations remain additional.
+- The prior numeric CPU core-equivalent estimates are withdrawn. No Pi 5 measurements or defensible source-derived operation counts support them. CPU is an unmeasured risk; profile the real-time executable on the actual Pi 5 before setting receiver admission limits.
+- Queue capacity is not expected queue occupancy or latency. Instrument instantaneous/high-water occupancy, oldest-item age, drops and process RSS during sustained tests.
+
+Source references: native/radio/radio.cpp:175-203; native/radio/radio.h:173-180, 265-283; native/radio/decode_queue.h:14-26; pinned submodule third_party/wifi-sdr/src/stream88xx.h (kBankBytes) and third_party/wifi-sdr/src/receiver.h (16 KiB transfer buffers).
