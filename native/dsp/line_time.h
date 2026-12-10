@@ -41,7 +41,11 @@ inline std::optional<double> tracked_line_origin_time(
 
   const double whole_seconds = static_cast<double>(whole_samples_before_last) / sample_rate;
   const double fractional_seconds = fractional_samples_before_last / sample_rate;
-  return blk_t - whole_seconds - fractional_seconds;
+  const double result = blk_t - whole_seconds - fractional_seconds;
+  if (!std::isfinite(whole_seconds) || !std::isfinite(fractional_seconds) ||
+      !std::isfinite(result))
+    return std::nullopt;
+  return result;
 }
 
 }  // namespace kp
