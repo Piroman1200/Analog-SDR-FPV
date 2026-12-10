@@ -277,7 +277,7 @@ This is a hardware-free regression gate, not a substitute for radio-dependent, A
 No application source was modified in this CI change. The workflow itself has not yet been executed successfully.
 
 
-## Status refresh — 2026-12-10 08:xx CET
+## Status refresh — 2026-12-10 08:06 CET
 
 - **PR #36 native CI:** first GitHub Actions run #48500660868 completed successfully. CMake configure, native build and all registered hardware-free CTest tests passed. This validates the current `FPVDROID_RADIO=OFF` native test path on Ubuntu 24.04; it does not validate radio-dependent targets, Android, USB hardware, RF reception, or multi-receiver timing.
 - **PR #34 test-plan review follow-up:** added deterministic tests for runtime-owned decoder-instance and input-stream generations. They explicitly cover a discontinuity with unchanged `stream_epoch`, decoder replacement with restarted local counters, equal local counters across distinct decoder instances, and invalidation ordering.
