@@ -11,7 +11,8 @@
 namespace kp::fusion {
 
 struct SourceLine {
-  // Borrowed RGBX pixels in the shared, registered output coordinate system; valid for this call.\n  std::span<const uint32_t> pixels;
+  // Borrowed RGBX pixels in the shared, registered output coordinate system; valid for this call.
+  std::span<const uint32_t> pixels;
   // One normalized quality score [0, 1] and hard eligibility flag per output region.
   std::span<const float> quality;
   std::span<const uint8_t> eligible;
