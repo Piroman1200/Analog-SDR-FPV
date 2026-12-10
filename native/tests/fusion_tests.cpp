@@ -38,8 +38,11 @@ int main() {
 
   // Hysteresis: a better challenger must remain better for the configured dwell.
   ea = {1,1,1}; eb = {1,1,1};
-  qa = {0.6f,0.6f,0.6f}; qb = {0.9f,0.9f,0.9f};
+  qa = {0.9f,0.9f,0.9f}; qb = {0.6f,0.6f,0.6f};
   RegionSelector delayed({4, 0.05f, 2});
+  assert(delayed.fuse(sa, sb, out.data(), width));
+  for (int x = 0; x < 4; ++x) assert(out[x] == 1); // establish source A
+  qa = {0.6f,0.6f,0.6f}; qb = {0.9f,0.9f,0.9f};
   assert(delayed.fuse(sa, sb, out.data(), width));
   for (int x = 0; x < 4; ++x) assert(out[x] == 1); // first line: challenger pending
   assert(delayed.fuse(sa, sb, out.data(), width));
