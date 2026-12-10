@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "decoder_tests.h"
+#include "line_draw.h"
 #include "line_separator.h"
 
 struct SeenLine {
@@ -105,6 +106,21 @@ static void completed_lines_keep_the_delayed_rows_metadata() {
 }
 
 // Installing a no-op LineSink must not change the existing frame callback's pixels or frame count.
+static void notch_reports_missing_ring_samples() {
+  FilterColour filter(kFs);
+  LineDrawer drawer(720, kFs, filter);
+  drawer.set_std(kNtsc);
+  SampleRings empty_ring;
+  LineInfo line;
+  line.ls = 10000.0;
+  line.k = 0;
+  line.field = 0;
+  std::vector<uint32_t> row(720, 0xdeadbeefu);
+  CHECK(!drawer.draw(row.data(), empty_ring, line, DrawParams{1.0f, -1.0f, 0.0f, 0.0}));
+  CHECK(row.front() == 0xff000000u);
+  CHECK(row.back() == 0xff000000u);
+}
+
 static void separator_preserves_missing_sample_and_pal_metadata() {
   for (const Tv *tv : kBothTv) {
     FilterColour filter(kFs);
@@ -204,11 +220,12 @@ static void runtime_generation_change_discards_pending_comb_rows() {
   const Signal signal = moving_stripes(0.24, kPalTv);
   PictureOpts picture; picture.comb = true;
   std::vector<std::pair<uint64_t, uint64_t>> generations;
+  bool changed = false;
   FrontEnd fe(kFs, 0, [](const Frame &) {}, DecoderOpts{}, picture,
               [&](const CompletedLine &line) {
                 generations.emplace_back(line.input_stream_generation, line.decoder_instance_generation);
+                if (changed) CHECK(line.input_stream_generation == 32);
               }, LineSinkIdentity{31, 41, true});
-  bool changed = false;
   feed(fe, signal, [&](size_t at) {
     if (!changed && at >= signal.d.size() / 2) {
       fe.set_line_sink_identity({32, 41, true});
@@ -250,6 +267,7 @@ static void an_unused_line_sink_is_pixel_neutral() {
 
 int main() {
   completed_lines_keep_the_delayed_rows_metadata();
+  notch_reports_missing_ring_samples();
   separator_preserves_missing_sample_and_pal_metadata();
   source_time_is_invariant_to_rate_and_block_size();
   runtime_generation_change_discards_pending_comb_rows();
