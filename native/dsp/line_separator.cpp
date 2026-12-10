@@ -276,7 +276,7 @@ bool LineSeparator::draw(uint32_t *row, Place *completed) {
   // Field parity repeats every other field; the sequence prevents a stale same-parity row
   // retained in the ring from being completed against a later field.
   if (mid.at.field != cur.at.field || mid.at.field_sequence != cur.at.field_sequence ||
-      mid.at.epoch != cur.at.epoch ||
+      mid.at.identity_valid != cur.at.identity_valid || mid.at.epoch != cur.at.epoch ||
       mid.at.input_stream_generation != cur.at.input_stream_generation ||
       mid.at.decoder_instance_generation != cur.at.decoder_instance_generation ||
       mid.at.k != cur.at.k - _lag) return false;
@@ -298,7 +298,8 @@ bool LineSeparator::draw(uint32_t *row, Place *completed) {
       return x.col && x.at.field == mid.at.field && x.at.field_sequence == mid.at.field_sequence &&
                      x.at.k == k && x.at.epoch == mid.at.epoch &&
                      x.at.input_stream_generation == mid.at.input_stream_generation &&
-                     x.at.decoder_instance_generation == mid.at.decoder_instance_generation ? &x : nullptr;
+                     x.at.decoder_instance_generation == mid.at.decoder_instance_generation &&
+                     x.at.identity_valid == mid.at.identity_valid ? &x : nullptr;
     };
     separate(beside(up, mid.at.k - _lag), mid, beside(cur, mid.at.k + _lag));
     if (_pal) mean_with_above(above_col);
