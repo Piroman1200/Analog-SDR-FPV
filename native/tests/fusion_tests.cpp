@@ -14,7 +14,7 @@ using kp::fusion::SourceLine;
 
 namespace {
 bool check(bool condition, const char *message) {
-  if (!condition) std::cerr << "FAIL: " << message << '\\n';
+  if (!condition) std::cerr << "FAIL: " << message << '\n';
   return condition;
 }
 
@@ -111,6 +111,6 @@ bool test_bad_input_does_not_write_output() {
 int main() {
   if (!test_region_widths() || !test_eligibility_and_invalid_quality() ||
       !test_hysteresis_and_reset() || !test_bad_input_does_not_write_output()) return 1;
-  std::cout << "Fusion region selector tests passed\\n";
+  std::cout << "Fusion region selector tests passed\n";
   return 0;
 }
