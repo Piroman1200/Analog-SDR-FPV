@@ -115,7 +115,10 @@ internal class SpectrumPage(
 
     /** Whose channels are marked changes ([change] keeps it in [Settings]); the listener hears if the span moved. */
     private fun adjustCorrection(delta: Float) {
-        s.frequencyCorrectionMhz = (s.frequencyCorrectionMhz + delta).coerceIn(-5f, 5f)
+        val target = s.exactFrequencyMhz
+        val low = if (target > 0) maxOf(-5f, (5300.0 - target).toFloat()) else -5f
+        val high = if (target > 0) minOf(5f, (6000.0 - target).toFloat()) else 5f
+        s.frequencyCorrectionMhz = (s.frequencyCorrectionMhz + delta).coerceIn(low, high)
         correctionText.text = "Correction %+.1f MHz".format(s.frequencyCorrectionMhz)
         if (s.exactFrequencyMode && s.exactFrequencyMhz > 0) on.onTune()
     }
