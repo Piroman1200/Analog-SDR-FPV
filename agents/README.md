@@ -1,10 +1,15 @@
 # Agent workspaces
 
-Each agent has an `orders/` and `results/` directory.
+Each active agent has an `orders/` and `results/` directory.
 
 - `orders/`: scoped assignments, constraints and acceptance criteria.
 - `results/`: findings, test evidence and handoff reports.
 
-Tasks are handoffs, not proof that another AI agent has started or completed work. The orchestrator/user must explicitly assign the task in the relevant agent session. Do not claim agent execution without a returned report or observable commit/PR.
+Current roles and assignments are maintained in [DISPATCH.md](DISPATCH.md):
+- ChatGPT Orchestrator: technical lead, implementation and integration.
+- ChatGPT Reviewer: independent CI, regression and merge-readiness verification.
+- Kimi Reviewer: independent DSP/fusion algorithm and code review.
 
-Use the common handoff format in `AGENTS.md`. The repository is the shared source of truth.
+Former Claude orders/results are retained as historical records, not active assignments. Agent orders are handoffs, not proof that another AI has started or completed work. The orchestrator/user must explicitly assign each task in the relevant model session and verify its returned report or PR.
+
+The repository is the shared source of truth. Follow the common handoff format in `AGENTS.md`.
