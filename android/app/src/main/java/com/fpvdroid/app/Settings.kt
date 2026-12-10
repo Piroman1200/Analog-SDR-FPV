@@ -61,6 +61,10 @@ class Settings(private val prefs: SharedPreferences) {
     var channelMhz by pref("channel_mhz", 0)                 // 0: none picked yet
     var band by pref("band", 'R')
     var hdzero by pref("channel_hdz", false)                 // the channel is watched as HDZero (else analog)
+    // exact spectrum tuning: measured analog carrier plus a user correction, both in MHz
+    var exactFrequencyMode by pref("exact_frequency_mode", false)
+    var exactFrequencyMhz by pref("exact_frequency_mhz", 0.0)
+    var frequencyCorrectionMhz by pref("frequency_correction_mhz", 0f)
     // view
     var wide by pref("wide", false)                          // an analog camera's shape: false 4:3, true 16:9
     var hdzWide by pref("hdz_wide", false)                   // an HDZero picture's, as its VTX last said it
@@ -94,10 +98,29 @@ class Settings(private val prefs: SharedPreferences) {
 
     /** The channel picked is [ch]; on none, the frequency [mhz] itself (a transmitter off every channel); as HDZero or not. */
     fun choose(ch: Channel?, mhz: Double, hdz: Boolean) {
+        exactFrequencyMhz = 0.0
         channelMhz = ch?.mhz ?: mhz.roundToInt()
         if (ch != null) band = ch.band
         hdzero = hdz
     }
+
+    /** Keep a spectrum carrier's measured centre without losing the normal channel selection used when mode is switched back. */
+    fun chooseExactFrequency(mhz: Double, channel: Channel?) {
+        if (!mhz.isFinite() || mhz !in 5300.0..6000.0) return
+        exactFrequencyMhz = mhz
+        // A correction belongs to the measured carrier, not to the next peak the user selects.
+        // Keep the corrected target inside the radio's supported 5.3–6.0 GHz tuning range.
+        frequencyCorrectionMhz = frequencyCorrectionMhz.coerceIn(
+            maxOf(-MAX_FREQUENCY_CORRECTION_MHZ, (MIN_TUNE_MHZ - mhz).toFloat()),
+            minOf(MAX_FREQUENCY_CORRECTION_MHZ, (MAX_TUNE_MHZ - mhz).toFloat()),
+        )
+        val channelFallback = channel ?: Channels.nearest(mhz, band, Channels.SAME_CHANNEL_MHZ)
+        channelMhz = channelFallback?.mhz ?: mhz.roundToInt()
+        if (channelFallback != null) band = channelFallback.band
+        hdzero = false
+    }
+
+    fun clearExactFrequency() { exactFrequencyMhz = 0.0 }
 
     /**
      * The picture is shown at 16:9: on an HDZero channel as its VTX last said ([hdzWide]: a 16:9 camera squeezes its
@@ -132,6 +155,8 @@ class Settings(private val prefs: SharedPreferences) {
     private fun pref(key: String, default: Boolean) = Pref(prefs.getBoolean(key, default)) { putBoolean(key, it) }
     private fun pref(key: String, default: Int) = Pref(prefs.getInt(key, default)) { putInt(key, it) }
     private fun pref(key: String, default: Float) = Pref(prefs.getFloat(key, default)) { putFloat(key, it) }
+    private fun pref(key: String, default: Double) =
+        Pref(prefs.getString(key, null)?.toDoubleOrNull() ?: default) { putString(key, it.toString()) }
     /** A letter, kept as a string. */
     private fun pref(key: String, default: Char) =
         Pref(prefs.getString(key, default.toString())!!.first()) { putString(key, it.toString()) }
@@ -140,6 +165,9 @@ class Settings(private val prefs: SharedPreferences) {
         Pref(enumValues<E>().firstOrNull { it.name == prefs.getString(key, null) } ?: default) { putString(key, it.name) }
 
     companion object {
+        const val MIN_TUNE_MHZ = 5300.0
+        const val MAX_TUNE_MHZ = 6000.0
+        const val MAX_FREQUENCY_CORRECTION_MHZ = 5f
         const val FIT = 0
         const val STRETCH = 1
         const val CROP = 2

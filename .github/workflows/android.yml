@@ -7,12 +7,13 @@
 name: android
 
 on:
+  pull_request:
   push:
     branches: [main]
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 # a newer push cancels the run before it; the newer run then drafts any version the cancelled one would have
 concurrency:
@@ -21,6 +22,9 @@ concurrency:
 
 jobs:
   apk:
+    if: github.event_name != 'pull_request'
+    permissions:
+      contents: write
     runs-on: ubuntu-latest
     env:
       APK_DIR: android/app/build/outputs/apk/release
@@ -125,3 +129,37 @@ jobs:
           cp "$APK_DIR/app-release.apk" fpvdroid.apk
           gh release create "$tag" fpvdroid.apk --draft --target "$GITHUB_SHA" --title "fpvDROID $ver" \
             --notes-file notes.md
+
+  test:
+    name: Android unit tests and debug APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Verify submodules and patch prerequisites
+        run: |
+          git submodule status --recursive
+          test -f third_party/libusb/libusb/core.c
+          test -f third_party/wifi-sdr/external/devourer/src/UsbTransport.cpp
+          test -f third_party/wifi-sdr/external/devourer/src/UsbTransport.h
+          git -C third_party/wifi-sdr/external/devourer rev-parse HEAD
+          git apply --directory=third_party/wifi-sdr/external/devourer --check patches/devourer-0001-playrx-usb.patch
+
+      - uses: cachix/install-nix-action@v31
+      - uses: DeterminateSystems/magic-nix-cache-action@v15
+        with:
+          use-flakehub: false
+
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ hashFiles('android/**/*.kts', 'android/gradle.properties') }}
+          restore-keys: gradle-
+
+      - name: Android unit tests and debug APK
+        run: nix-shell --run "cd android && gradle --no-daemon testDebugUnitTest assembleDebug"

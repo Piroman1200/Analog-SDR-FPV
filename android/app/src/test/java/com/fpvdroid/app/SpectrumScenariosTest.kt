@@ -181,6 +181,63 @@ class SpectrumScenariosTest : AppHarness() {
         assertEquals(5880, savedSettings().channelMhz)
     }
 
+    @Test
+    fun exactFrequencyModePreservesMeasuredPeakAndAppliesFineCorrection() {
+        running()
+        fake.carriers += Carrier(5807.4, 12.0, 25f)   // measured off-centre from nominal R5
+        showTab("Spectrum")
+        advance(300)
+        pick(segmented("Tune"), 1, 2)
+        fake.clearCalls()
+
+        // Pick the measured carrier directly on the graph; its display label may snap to a nearby channel.
+        val g = graph
+        assertTrue("the graph is laid out", g.width > 0)
+        val x = ((5807.4 - 5635) / (5955 - 5635) * g.width).toFloat()
+        tap(g, x, g.height * 0.3f)
+        assertEquals(call("watch", 5807.4e6, true), fake.last("watch"))
+        assertEquals(5807.4, savedSettings().exactFrequencyMhz, 0.000001)
+        assertTrue(savedSettings().exactFrequencyMode)
+
+        click(pill("+0.1"))
+        val positiveWatch = fake.last("watch") ?: throw AssertionError("no watch after positive correction")
+        assertEquals(5807.5e6, positiveWatch.args[0] as Double, 2.0) // Float correction is quantized to ~1.5 Hz
+        assertEquals(true, positiveWatch.args[1])
+        assertEquals(0.1f, savedSettings().frequencyCorrectionMhz, 0.0001f)
+        assertTrue(views(menu).any { it is android.widget.TextView && it.isShown &&
+            it.text.toString().contains("Correction +0.1 MHz") })
+
+        click(pill("−0.1"))
+        click(pill("−0.1"))
+        val negativeWatch = fake.last("watch") ?: throw AssertionError("no watch after negative correction")
+        assertEquals(5807.3e6, negativeWatch.args[0] as Double, 2.0)
+        assertEquals(true, negativeWatch.args[1])
+        assertEquals(-0.1f, savedSettings().frequencyCorrectionMhz, 0.0001f)
+
+        pick(segmented("Tune"), 0, 2)
+        assertEquals(5806, savedSettings().channelMhz)  // Channel mode returns to the snapped R5 centre
+        assertEquals(0.0, savedSettings().exactFrequencyMhz, 0.000001)
+    }
+
+    @Test
+    fun exactFrequencyCorrectionIsClampedForEachNewPeakAtBothBandEdges() {
+        val settings = savedSettings()
+        settings.frequencyCorrectionMhz = 5f
+        settings.chooseExactFrequency(5998.0, null)
+        assertEquals(2f, settings.frequencyCorrectionMhz, 0.0001f)
+        assertEquals(6000.0, settings.exactFrequencyMhz + settings.frequencyCorrectionMhz, 0.0001)
+
+        settings.frequencyCorrectionMhz = -5f
+        settings.chooseExactFrequency(5302.0, null)
+        assertEquals(-2f, settings.frequencyCorrectionMhz, 0.0001f)
+        assertEquals(5300.0, settings.exactFrequencyMhz + settings.frequencyCorrectionMhz, 0.0001)
+
+        // An invalid measurement must not replace the last valid target or correction.
+        settings.chooseExactFrequency(5299.0, null)
+        assertEquals(5302.0, settings.exactFrequencyMhz, 0.0001)
+        assertEquals(-2f, settings.frequencyCorrectionMhz, 0.0001f)
+    }
+
     // ------------------------------------------------------------------------------------------ digital systems
     private fun segmented(label: String) = views(menu).filterIsInstance<Segmented>().first { it.isShown && it.label == label }
 
