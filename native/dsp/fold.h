@@ -8,6 +8,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstddef>
+#include <limits>
 #include <optional>
 #include <vector>
 
@@ -51,7 +52,18 @@ public:
 
 private:
   static constexpr float kMinDepth = 0.02f;  // MHz
-  float mean(int a, int b) const { return (_ps[_o + b] - _ps[_o + a]) / static_cast<float>(b - a); }
+  // Prefix-sum offsets are relative to bin zero. Wrapping folds permit negative offsets (the
+  // preceding lap) as well as offsets beyond the line end (the following lap); non-wrapping
+  // folds permit neither. Keep the checks signed so valid negative wrapping offsets are retained.
+  float mean(int a, int b) const {
+    const auto origin = static_cast<std::ptrdiff_t>(_o);
+    const auto last = static_cast<std::ptrdiff_t>(_ps.size() - 1 - _o);
+    if (b <= a || static_cast<std::ptrdiff_t>(a) < -origin ||
+        static_cast<std::ptrdiff_t>(b) > last)
+      return std::numeric_limits<float>::quiet_NaN();
+    return (_ps[static_cast<size_t>(origin + b)] - _ps[static_cast<size_t>(origin + a)]) /
+           static_cast<float>(b - a);
+  }
   float pulse_at(int k, float &tip, float &blank) const;
   bool edge_of(int e, float tip, float blank, double &edge) const;
 
