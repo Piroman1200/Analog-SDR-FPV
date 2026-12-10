@@ -146,3 +146,25 @@ This is a decoder isolation test, not a proof of clock synchronisation between i
 8. CI has a bounded timeout and machine-checked pass/fail.
 
 **Not claimed:** no implementation, build, unit-test execution, recorded RF replay, Pi 5 test or hardware validation is included in this design deliverable.
+
+
+### 7.1 Runtime-owned identity generations
+
+Local decoder counters are not globally unique and may restart when a decoder or front-end is replaced. Do not use `field_sequence`, `line_idx`, or `stream_epoch` as a cross-instance identity.
+
+Every queued line observation used by registration/fusion must carry both:
+
+- **decoder-instance generation:** assigned by the owning runtime whenever a Decoder instance is created/replaced;
+- **input-stream generation:** advanced by the owning runtime on input discontinuity, receiver restart, or stream replacement, independently of the decoder's re-phase `stream_epoch`.
+
+These are identity/validity tokens, not timing corrections. The owner must advance them before accepting records from the new generation. The generation values need only be unique within the lifetime of the relevant runtime queue; no global UUID service is required.
+
+Add deterministic cases:
+
+1. **Input discontinuity with unchanged decoder epoch:** queue pre-gap line records, advance input-stream generation without changing `stream_epoch`, then feed post-gap rows. Assert no pre-gap observation can be paired with or emitted alongside a post-gap row.
+2. **Decoder replacement with counters restarted:** queue observations from decoder generation A, replace the decoder with generation B whose local field/line/epoch counters restart at their initial values, and assert all A records are rejected from B's registration window.
+3. **Equal local counters, different generations:** create two decoder instances with equal `field_sequence`, `line_idx`, and `stream_epoch`; assert their records cannot cross-match because decoder-instance generations differ.
+4. **Two-decoder independence:** extend the existing interleaved test to assert both generation tokens are present and that matching local counters never establish shared identity.
+5. **Generation transition ordering:** advance the relevant generation before publishing the first new-generation row; verify queued old-generation candidates are invalidated deterministically and no mixed-generation output is produced.
+
+The tests should use small synthetic integer generation IDs. They must not assume a fresh Decoder can generate a process-wide unique ID itself. The decoder owns its local synchronization state; the runtime owns instance and input-stream lifecycle identity.
