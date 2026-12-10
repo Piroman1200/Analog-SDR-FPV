@@ -62,9 +62,11 @@ struct CompletedLine {
   uint64_t input_stream_generation = 0, decoder_instance_generation = 0;
   bool identity_valid = false;
   double line_grid_sample = -1;  // tracked PLL grid coordinate, not necessarily a measured hsync edge
-  double source_line_time_estimate = 0;  // distinct from row completion and callback arrival
+  double source_line_time_estimate = 0;  // tracked source-line origin estimate
+  double row_completion_time_estimate = 0;  // newest-sample-used time, same convention as LineTimes
   uint64_t completion_line_index = 0;    // decoder-local line being processed when this row completed
   bool source_line_time_valid = false;
+  bool row_completion_time_valid = false;
   bool samples_valid = false;            // all output pixels had source samples; independent of colour_valid
   bool hsync_locked = false;
   bool holdover = false;
