@@ -24,8 +24,8 @@ struct SeenLine {
   bool pal_v_switched;
   bool samples_valid;
   uint64_t input_generation, decoder_generation, completion_line_index;
-  double source_time;
-  bool source_time_valid;
+  double source_time, completion_time;
+  bool source_time_valid, completion_time_valid;
 };
 
 static void completed_lines_keep_the_delayed_rows_metadata() {
@@ -51,6 +51,8 @@ static void completed_lines_keep_the_delayed_rows_metadata() {
         CHECK(line.decoder_instance_generation == 23);
         CHECK(line.samples_valid);
         CHECK(line.source_line_time_valid);
+        CHECK(line.row_completion_time_valid);
+        CHECK(line.row_completion_time_estimate > line.source_line_time_estimate);
         CHECK(std::abs(line.source_line_time_estimate -
                        (kT0 + (line.line_grid_sample - 11.0) / kFs)) < 1e-9);
         CHECK(line.completion_line_index >= line.decoder_line_index);
@@ -64,7 +66,8 @@ static void completed_lines_keep_the_delayed_rows_metadata() {
                          line.stream_epoch, line.line_grid_sample, line.hsync_locked, line.holdover,
                          line.colour_valid, line.pal_v_switched, line.samples_valid,
                          line.input_stream_generation, line.decoder_instance_generation,
-                         line.completion_line_index, line.source_line_time_estimate, line.source_line_time_valid});
+                         line.completion_line_index, line.source_line_time_estimate, line.source_line_time_valid,
+                         line.row_completion_time_estimate, line.row_completion_time_valid});
       }, LineSinkIdentity{17, 23, true});
       feed(fe, signal);
       const DecoderStats st = fe.stats();
@@ -159,6 +162,7 @@ static std::map<std::pair<uint64_t, int64_t>, double> source_times_for(double fs
   FrontEnd fe(fs_in, 0, [](const Frame &) {}, DecoderOpts{}, PictureOpts{},
               [&](const CompletedLine &line) {
                 CHECK(line.source_line_time_valid);
+                CHECK(line.row_completion_time_valid);
                 CHECK(std::abs(line.source_line_time_estimate -
                                (kT0 + (line.line_grid_sample - 11.0) / kFs)) < 1e-9);
                 times[{line.field_sequence, line.picture_row}] = line.source_line_time_estimate;
