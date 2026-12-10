@@ -98,5 +98,6 @@ bool Fold::edge_of(int e, float tip, float blank, double &edge) const {
     c = again;
   }
   return true;
+}
 
 }  // namespace kp
