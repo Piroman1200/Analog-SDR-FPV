@@ -390,6 +390,6 @@ The first prototype remains Android, one host-facing USB device, and two indepen
 
 ### Branch synchronization and evidence boundary
 
-The current PR #18 branch `agent/orch-001-fusion-integration-plan` compares with `main` as **20 commits ahead and 5 behind**, diverged from merge base `c2c5d0d060855c08531a22630836767050178534`; current `main` is `ac67c50977622743abee74ae7742a9608c75d617`. This update does not rewrite or force-push that branch. PR #18 remains draft and requires a deliberate rebase/reconciliation before merge.
+The current PR #18 branch `agent/orch-001-fusion-integration-plan` compares with `main` as **21 commits ahead and 5 behind**, diverged from merge base `c2c5d0d060855c08531a22630836767050178534`; current `main` is `ac67c50977622743abee74ae7742a9608c75d617`. This update does not rewrite or force-push that branch. PR #18 remains draft and requires a deliberate rebase/reconciliation before merge.
 
 This refresh changes documentation only. No application source, Android build, replay, USB/RF test, or physical two-channel measurement was performed.
