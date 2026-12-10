@@ -104,6 +104,10 @@ bool test_bad_input_does_not_write_output() {
   SourceLine valid{b, quality, eligible};
   if (!check(!selector.fuse(malformed, valid, output), "malformed region count accepted")) return false;
   for (uint32_t p : output) if (!check(p == 77u, "output modified after malformed input")) return false;
+
+  SourceLine short_pixels{std::span<const uint32_t>(a.data(), 3), quality, eligible};
+  if (!check(!selector.fuse(short_pixels, valid, output), "short source pixel span accepted")) return false;
+  for (uint32_t p : output) if (!check(p == 77u, "output modified after short source span")) return false;
   return true;
 }
 } // namespace
