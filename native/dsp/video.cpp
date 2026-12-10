@@ -572,6 +572,10 @@ private:
       l.source_line_time_estimate = *t;
       l.source_line_time_valid = true;
     }
+    if (blk_t > 0.0) {
+      l.row_completion_time_estimate = blk_t - static_cast<double>(blk_end - n) / fs;
+      l.row_completion_time_valid = std::isfinite(l.row_completion_time_estimate);
+    }
     const bool picture = in_picture(l.k);
     if (picture && locked && !own && !hold.holding()) levels.measure(R, ls);
     if (comb) comb_line(l, picture, locked);
@@ -593,6 +597,8 @@ private:
       done.decoder_instance_generation = l.decoder_instance_generation; done.identity_valid = l.identity_valid;
       done.line_grid_sample = l.ls; done.source_line_time_estimate = l.source_line_time_estimate;
       done.source_line_time_valid = l.source_line_time_valid;
+      done.row_completion_time_estimate = l.row_completion_time_estimate;
+      done.row_completion_time_valid = l.row_completion_time_valid;
       done.completion_line_index = l.decoder_line_index; done.samples_valid = samples_valid;
       done.hsync_locked = l.hsync_locked; done.holdover = l.holdover;
       done.colour_valid = l.colour.on; done.pal_v_switched = l.colour.v_switched;
@@ -613,6 +619,8 @@ private:
     at.decoder_instance_generation = l.decoder_instance_generation; at.identity_valid = l.identity_valid;
     at.line_grid_sample = l.ls; at.source_line_time_estimate = l.source_line_time_estimate;
     at.source_line_time_valid = l.source_line_time_valid;
+    at.row_completion_time_estimate = l.row_completion_time_estimate;
+    at.row_completion_time_valid = l.row_completion_time_valid;
     at.hsync_locked = l.hsync_locked; at.holdover = l.holdover;
     if (picture) sep.refer(colour(sep.take(R, l.ls, at, levels.sign, drawn_against(l)), locked));
     else sep.pass(at);
@@ -633,6 +641,8 @@ private:
           done.line_grid_sample = completed.line_grid_sample;
           done.source_line_time_estimate = completed.source_line_time_estimate;
           done.source_line_time_valid = completed.source_line_time_valid;
+          done.row_completion_time_estimate = completed.row_completion_time_estimate;
+          done.row_completion_time_valid = completed.row_completion_time_valid;
           done.completion_line_index = l.decoder_line_index; done.samples_valid = completed.samples_valid;
           done.hsync_locked = completed.hsync_locked; done.holdover = completed.holdover;
           done.colour_valid = completed.colour_valid; done.pal_v_switched = completed.pal_v_switched;
