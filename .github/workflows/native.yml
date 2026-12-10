@@ -1,7 +1,8 @@
 name: native
 
 on:
-  pull_request:
+  push:
+    branches: ["**"]
     paths:
       - "native/**"
       - ".github/workflows/native.yml"
