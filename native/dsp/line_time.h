@@ -44,4 +44,34 @@ inline std::optional<double> tracked_line_origin_time(
   return result;
 }
 
+
+ // Convert the decoder's current absolute-double PLL coordinate to the integer-distance
+ // representation. The PLL itself still stores an absolute double, so its fractional
+ // coordinate becomes unrepresentable once the counter reaches 2^52. Refuse estimates
+ // beyond that boundary instead of emitting a timestamp with fabricated precision.
+ inline std::optional<double> tracked_line_origin_time_from_grid(
+     uint64_t blk_end, double line_grid_sample, double sample_rate, double blk_t) noexcept {
+   constexpr uint64_t kMaxExactInteger = uint64_t{1} << 52;
+   if (blk_end == 0 || blk_end > kMaxExactInteger || !std::isfinite(line_grid_sample) ||
+       line_grid_sample < 0.0 || !std::isfinite(sample_rate) || sample_rate <= 0.0)
+     return std::nullopt;
+
+   double whole_part = 0.0;
+   const double fractional_part = std::modf(line_grid_sample, &whole_part);
+   if (whole_part < 0.0 || whole_part >= static_cast<double>(blk_end)) return std::nullopt;
+   const uint64_t whole_grid_sample = static_cast<uint64_t>(whole_part);
+   const uint64_t last_sample = blk_end - 1;
+   if (whole_grid_sample > last_sample) return std::nullopt;
+
+   uint64_t whole_samples_before_last = last_sample - whole_grid_sample;
+   double fractional_samples_before_last = 0.0;
+   if (fractional_part > 0.0) {
+     if (whole_samples_before_last == 0) return std::nullopt;
+     --whole_samples_before_last;
+     fractional_samples_before_last = 1.0 - fractional_part;
+   }
+   return tracked_line_origin_time(blk_end, whole_samples_before_last,
+                                   fractional_samples_before_last, sample_rate, blk_t);
+ }
+
 }  // namespace kp
