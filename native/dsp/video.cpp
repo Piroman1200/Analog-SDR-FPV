@@ -29,38 +29,6 @@
 
 namespace kp {
 
-namespace {
-// line_start is currently stored as an absolute double sample coordinate. Split it before
-// calculating the distance so the helper never converts a large absolute uint64_t counter
-// to double. At/above 2^52 the decoder's existing PLL coordinate itself cannot retain any
-// fractional sample; return unknown rather than publish a falsely precise timestamp. A
-// future PLL-coordinate refactor must carry whole and fractional parts separately to
-// extend source-time estimates beyond this limit.
-std::optional<double> tracked_line_origin_time_from_grid(uint64_t blk_end, double line_grid_sample,
-                                                          double sample_rate, double blk_t) noexcept {
-  constexpr uint64_t kMaxExactInteger = uint64_t{1} << 52;
-  if (blk_end == 0 || blk_end > kMaxExactInteger || !std::isfinite(line_grid_sample) ||
-      line_grid_sample < 0.0 || !std::isfinite(sample_rate) || sample_rate <= 0.0)
-    return std::nullopt;
-  double whole_part = 0.0;
-  const double fractional_part = std::modf(line_grid_sample, &whole_part);
-  if (whole_part < 0.0 || whole_part >= static_cast<double>(blk_end)) return std::nullopt;
-  const uint64_t whole_grid_sample = static_cast<uint64_t>(whole_part);
-  const uint64_t last_sample = blk_end - 1;
-  if (whole_grid_sample > last_sample) return std::nullopt;
-
-  uint64_t whole_samples_before_last = last_sample - whole_grid_sample;
-  double fractional_samples_before_last = 0.0;
-  if (fractional_part > 0.0) {
-    if (whole_samples_before_last == 0) return std::nullopt;
-    --whole_samples_before_last;
-    fractional_samples_before_last = 1.0 - fractional_part;
-  }
-  return kp::tracked_line_origin_time(blk_end, whole_samples_before_last,
-                                      fractional_samples_before_last, sample_rate, blk_t);
-}
-}  // namespace
-
 // ---- the decoder: discriminator output (MHz) in, frames out ---------------------------------------------
 // It finds the sync pulses (a line PLL that freewheels and re-phases, the field starts by the broad pulses' run),
 // which is its own; for the rest it runs the modules: acquisition (acquire.h); the levels the pulses are found by
