@@ -52,8 +52,8 @@ public:
     uint64_t decoder_line_index = 0, field_sequence = 0;
     uint64_t input_stream_generation = 0, decoder_instance_generation = 0;
     bool identity_valid = false;
-    double line_grid_sample = -1, source_line_time_estimate = 0;
-    bool source_line_time_valid = false, samples_valid = false;
+    double line_grid_sample = -1, source_line_time_estimate = 0, row_completion_time_estimate = 0;
+    bool source_line_time_valid = false, row_completion_time_valid = false, samples_valid = false;
     bool hsync_locked = false, holdover = false;
     bool colour_valid = false, pal_v_switched = false;
   };
