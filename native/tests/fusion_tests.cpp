@@ -95,14 +95,16 @@ bool test_hysteresis_and_reset() {
 }
 
 bool test_aliased_source_and_output() {
-  constexpr std::size_t width = 8;
+  // Two regions are essential: the first shifted destination write overlaps the
+  // final source pixel consumed by the second region.
+  constexpr std::size_t width = 16;
   std::array<uint32_t, width> b{};
   b.fill(0xeeeeeeeeu);
-  std::array<float, 1> qa{0.9f}, qb{0.1f};
-  std::array<uint8_t, 1> eligible{1};
+  std::array<float, 2> qa{0.9f, 0.9f}, qb{0.1f, 0.1f};
+  std::array<uint8_t, 2> eligible{1, 1};
   RegionSelector selector({8, 0.05f, 1});
 
-  // Exact in-place output must preserve the selected source pixels.
+  // Exact in-place output must preserve every selected source pixel in both regions.
   std::array<uint32_t, width> exact{};
   for (std::size_t i = 0; i < width; ++i) exact[i] = static_cast<uint32_t>(100 + i);
   const auto exact_before = exact;
@@ -110,7 +112,8 @@ bool test_aliased_source_and_output() {
              "exact source/output alias rejected")) return false;
   if (!check(exact == exact_before, "exact source/output alias corrupted pixels")) return false;
 
-  // Shifted overlap catches writes that would corrupt source pixels for a later region.
+  // Destination begins one pixel into the source. Region 0 writes over source[8],
+  // which region 1 still needs; only a full-span snapshot makes this safe.
   std::array<uint32_t, width + 1> shifted{};
   for (std::size_t i = 0; i < width + 1; ++i) shifted[i] = static_cast<uint32_t>(200 + i);
   std::array<uint32_t, width> expected{};
@@ -121,7 +124,7 @@ bool test_aliased_source_and_output() {
   if (!check(selector.fuse({source, qa, eligible}, {b, qb, eligible}, destination),
              "partially overlapping source/output rejected")) return false;
   for (std::size_t i = 0; i < width; ++i)
-    if (!check(destination[i] == expected[i], "partial source/output overlap corrupted pixels")) return false;
+    if (!check(destination[i] == expected[i], "partial source/output overlap corrupted a region")) return false;
   return true;
 }
 
