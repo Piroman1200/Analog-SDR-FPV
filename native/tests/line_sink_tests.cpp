@@ -3,6 +3,8 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cmath>
+#include <map>
+#include <utility>
 #include <vector>
 
 #include "decoder_tests.h"
@@ -90,6 +92,49 @@ static void completed_lines_keep_the_delayed_rows_metadata() {
 }
 
 // Installing a no-op LineSink must not change the existing frame callback's pixels or frame count.
+static std::map<std::pair<uint64_t, int64_t>, double> source_times_for(double fs_in, size_t block_size,
+                                                                        const Signal &signal) {
+  std::map<std::pair<uint64_t, int64_t>, double> times;
+  FrontEnd fe(fs_in, 0, [](const Frame &) {}, DecoderOpts{}, PictureOpts{},
+              [&](const CompletedLine &line) {
+                CHECK(line.source_line_time_valid);
+                CHECK(std::abs(line.source_line_time_estimate -
+                               (kT0 + (line.line_grid_sample - 11.0) / kFs)) < 1e-9);
+                times[{line.field_sequence, line.picture_row}] = line.source_line_time_estimate;
+              });
+  std::vector<float> block;
+  for (size_t at = 0; at < signal.d.size(); at += block_size) {
+    const size_t count = std::min(block_size, signal.d.size() - at);
+    block.assign(signal.d.begin() + at, signal.d.begin() + at + count);
+    const double last_output = static_cast<double>(at + count - 1);
+    // For 40 MS/s, the halfband output's final sample is centred 11 raw-IQ samples after 2*last_output.
+    const double t_end = fs_in >= 2 * kFs
+                             ? kT0 + (2.0 * last_output + 11.0) / (2 * kFs)
+                             : kT0 + last_output / kFs;
+    fe.decode(block, t_end);
+  }
+  return times;
+}
+
+static void source_time_is_invariant_to_rate_and_block_size() {
+  const Signal signal = moving_stripes(0.24);
+  const auto reference = source_times_for(kFs, 2048, signal);
+  const auto at_20_large = source_times_for(kFs, 4096, signal);
+  const auto at_40_small = source_times_for(2 * kFs, 2048, signal);
+  const auto at_40_large = source_times_for(2 * kFs, 4096, signal);
+  CHECK(!reference.empty());
+  CHECK(reference.size() == at_20_large.size());
+  CHECK(reference.size() == at_40_small.size());
+  CHECK(reference.size() == at_40_large.size());
+  for (const auto &entry : reference) {
+    for (const auto *candidate : {&at_20_large, &at_40_small, &at_40_large}) {
+      const auto it = candidate->find(entry.first);
+      CHECK(it != candidate->end());
+      if (it != candidate->end()) CHECK(std::abs(it->second - entry.second) < 1e-9);
+    }
+  }
+}
+
 static void runtime_generation_change_discards_pending_comb_rows() {
   const Signal signal = moving_stripes(0.24, kPalTv);
   PictureOpts picture; picture.comb = true;
@@ -140,6 +185,7 @@ static void an_unused_line_sink_is_pixel_neutral() {
 
 int main() {
   completed_lines_keep_the_delayed_rows_metadata();
+  source_time_is_invariant_to_rate_and_block_size();
   runtime_generation_change_discards_pending_comb_rows();
   an_unused_line_sink_is_pixel_neutral();
   std::printf("%d checks, %d failed\n", g_checks, g_failed);
