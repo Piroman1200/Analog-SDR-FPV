@@ -108,8 +108,9 @@ class Settings(private val prefs: SharedPreferences) {
     fun chooseExactFrequency(mhz: Double, channel: Channel?) {
         if (!mhz.isFinite() || mhz !in 5300.0..6000.0) return
         exactFrequencyMhz = mhz
-        channelMhz = channel?.mhz ?: mhz.roundToInt()
-        if (channel != null) band = channel.band
+        val channelFallback = channel ?: Channels.nearest(mhz, band, Channels.SAME_CHANNEL_MHZ)
+        channelMhz = channelFallback?.mhz ?: mhz.roundToInt()
+        if (channelFallback != null) band = channelFallback.band
         hdzero = false
     }
 
