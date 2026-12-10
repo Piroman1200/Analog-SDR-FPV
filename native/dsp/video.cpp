@@ -107,7 +107,13 @@ public:
   // ... and that filter as the samples about to come went through it (FrontEnd::decode, ahead of each block): what
   // it took of the colour is given back, unless that is switched off (DecoderOpts::filter_colour).
   void filtered_by(ChannelFilter::Shape f) { filter_colour.set_filter(o.filter_colour ? f : ChannelFilter::Shape{}); }
-  void set_line_sink_identity(const LineSinkIdentity &identity) { line_identity = identity; }
+  void set_line_sink_identity(const LineSinkIdentity &identity) {
+    if (identity.input_stream_generation == line_identity.input_stream_generation &&
+        identity.decoder_instance_generation == line_identity.decoder_instance_generation) return;
+    line_identity = identity;
+    // A runtime generation boundary invalidates every pending delayed comb candidate.
+    sep.forget();
+  }
 
   // A block of discriminator output, MHz.
   // Each piece of up to kPiece samples goes through in two passes. First the filters, over the whole piece
