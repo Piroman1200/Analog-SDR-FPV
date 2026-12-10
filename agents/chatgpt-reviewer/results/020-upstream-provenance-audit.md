@@ -97,10 +97,10 @@ Per-file C-source notice inventory (all paths below are under `hal/`):
 
 - **Build-configuration trace (verified against the pinned CMakeLists.txt):** both `DEVOURER_KESTREL_8852B` and `DEVOURER_KESTREL_8852C` default to ON. The Kestrel CMake block adds the common HALBB/HALRF `*.c` globs and, under those two options, the respective `halbb_8852b/*.c` / `halrf_8852b/*.c` and `halbb_8852c/*.c` / `halrf_8852c/*.c` globs. It defines `CONFIG_RTL8852B=1` plus `BB_8852B_SUPPORT=1` for HALBB and `RF_8852B_SUPPORT=1` for HALRF; likewise `CONFIG_RTL8852C=1`, `BB_8852C_SUPPORT=1` and `RF_8852C_SUPPORT=1` for the 8852C backend. The target also sets `PLATFOM_IS_LITTLE_ENDIAN=1`; HALRF additionally sets `KESTREL_HALRF_PRESENT=1`.
 - The 51 vendor C sources enter through `halbb_precomp.h` or `halrf_precomp.h`; the four local glue/helper C sources are separate CMake inputs to the two object libraries. The BB precomp header includes its common HALBB header set and, with the actual B/C definitions above, both conditional 8852B and 8852C groups. The RF precomp header maps `CONFIG_RTL8852B/C` to `RF_8852B/C_SUPPORT` and includes both corresponding RF groups plus its common HALRF header set. Both precomp headers enter the shim via `../../hal_headers_le.h`; HALRF's shim delegates to `hal/halbb/hal_headers_le.h`. This establishes the active top-level precomp include groups, not yet the recursive closure of includes nested inside every selected header.
-- Checked the headers corresponding to the three BSD-marked C files: `halbb_dig.h`, `halbb_math_lib.h`, and `halbb_8852b/halbb_8852b_api.h` carry Realtek GPLv2 boilerplate, not BSD headers. This confirms that source and header notices must be tracked independently; it does not establish the license of every other transitive header.
+- Re-fetched and inspected the complete 201-header population under the pinned `halbb` and `halrf` vendor roots. **198 headers carry Realtek GPLv2 boilerplate; three carry explicit BSD-3-Clause notices:** `halbb_ic_hw_info.h`, `halbb_spatial_reuse.h`, and `halbb_spatial_reuse_ex.h` (all under `hal/halbb/g6/vendor/`). These three are unconditional direct includes in `halbb_precomp.h` (lines 34, 215 and 216), which is included by the Kestrel HALBB glue and helper translation units; they are therefore compiler-reachable. The earlier assumption that the three headers corresponding to BSD-marked C files were the only relevant header checks was incomplete. All 201 vendor headers have now been individually classified, independent of the still-open recursive include graph.
 - The exact pinned vendor tree contains 201 `.h` files under the two vendor roots. This is a directory population count, **not** a claim that all 201 are included by the Kestrel build. The four local glue/helper C files are separate from the vendor source globs and are not part of the 51-file vendor C-source inventory.
 - **Notice correction committed:** `THIRD_PARTY_NOTICES.md` now names all three BSD-marked source paths and reproduces the Realtek BSD-3-Clause notice (copyright 2021) for source/binary redistribution.
-- **Still required before marking UP-001 complete:** establish the actual transitive include closure for both Kestrel object targets (including the glue entry points), classify the included headers by their own notices, and check any included raw-data/header files that carry separate provenance or license notices. Do not infer header licensing from the nearest C file or the root devourer LICENSE.
+- **Still required before marking UP-001 complete:** establish the actual compiler-resolved transitive include closure for both Kestrel object targets (including glue entry points), so the exact reachable set can be recorded rather than the conservative 201-header vendor universe. The complete pinned vendor roots contain only 201 `.h` and 51 `.c` files (no separate raw-data file types); every vendor header has now been individually classified. Do not infer header licensing from the nearest C file or the root devourer LICENSE.
 - This is a provenance/documentation blocker, not a finding of incompatibility or non-compliance.
 ### 5. Gradle dependencies are test/build scoped in the inspected app configuration — LOW
 - `android/app/build.gradle.kts` declares JUnit 4.13.2, Robolectric 4.17 and an Android framework artifact under test configurations; Android Gradle Plugin and Kotlin are build plugins.
@@ -116,8 +116,8 @@ Per-file C-source notice inventory (all paths below are under `hal/`):
 ## TESTS
 
 - Read the current `main` git tree and exact submodule gitlinks.
-- Read `.gitmodules`, the pinned wifi-sdr README and nested `.gitmodules`; verified the nested devourer gitlink from the pinned wifi-sdr tree.
-- Checked the pinned devourer GPLv2 LICENSE and libusb LGPL-2.1 COPYING.
+- Read `.gitmodules`, the pinned wifi-sdr README and nested `.gitmodules`; verified the nested devourer gitlink from the pinned wifi-sdr tree. Re-fetched the exact devourer commit and tree from both advertised upstream and OpenIPC fork.
+- Checked the pinned devourer GPLv2 LICENSE, all 201 vendor headers, all 51 CMake-selected vendor C files and libusb LGPL-2.1 COPYING.
 - Compared blob SHAs for the HDZero OSD bitmap and coi-serviceworker v0.1.7 against their upstream revisions.
 - Inspected importing commit metadata and upstream commit trees for Play RX and FPVDesktopWiFiReceiver.
 - Documentation-only audit. No application build, test suite, APK inspection or hardware test was run.
@@ -126,7 +126,7 @@ Per-file C-source notice inventory (all paths below are under `hal/`):
 
 - This is not legal advice and does not establish compliance of every historical source blob or released binary.
 - The Play RX import commits do not embed an immutable upstream SHA for every adapted hunk; the documented snapshots are provenance anchors, not a claim that every patch line is byte-identical.
-- The 51-file vendor C-source inventory and three-file BSD notice correction have been re-fetched and revalidated against the exact pinned tree. The actual transitive Kestrel header include closure and per-header notice check remain blocking.
+- The 51-file vendor C-source inventory and three BSD C-file notices have been re-fetched and revalidated. All 201 vendor headers are classified (198 GPLv2 boilerplate, three BSD-3-Clause); the exact recursive Kestrel include closure remains open.
 - The LGPL-2.1 static-link distribution check remains a separate release-process follow-up.
 
 ## HANDOFF
