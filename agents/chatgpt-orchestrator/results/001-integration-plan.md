@@ -52,6 +52,7 @@ The present `Radio` owns one `FrontEnd` (`_fe`) and one watched stream. Its dive
 ### VERIFIED RISKS / UNKNOWNS
 
 - **Licensing blocker resolved:** PR #22 (`0f685e6371077f36babe6d857163fafd8fee0c18`) added the root GPLv2 license text, explicit `GPL-2.0-only` README declaration and expanded `THIRD_PARTY_NOTICES.md`. The source-backed audit in `agents/chatgpt-reviewer/results/019-licensing-provenance.md` reports GO for modifying the inherited decoder/DSP under GPL-2.0-only, with attribution and GPLv2 §2(a) modified-file notices preserved. This is a source/provenance audit, not a legal opinion. Keep third-party components under their own licenses and re-audit changed submodule pins/assets.
+- **UP-001 remains PARTIAL / BLOCKED (PR #29):** the pinned devourer build compiles vendored Realtek Kestrel HAL common + 8852B/8852C sources; sampled files show mixed GPLv2 and BSD-3-Clause notices. The complete file-level C-source/header inventory and preservation of distinct notices are still required. The libusb LGPL-2.1 static-link distribution check is a separate release follow-up. This does not reverse PR #22's root GPL-2.0-only licensing correction and is not a finding of incompatibility or non-compliance.
 - The current web target is a useful portability proof for the DSP/radio host split, but it does not establish native Windows support.
 - Multiple physical adapters need stable device enumeration/selection. Desktop `Radio::open(fd < 0)` currently asks the receiver layer for the first 8812BU; the Android path accepts an fd. A multi-adapter manager cannot rely on repeatedly opening the default first device.
 - USB bandwidth, root-hub topology, host scheduling, RF isolation, per-adapter tuning/gain differences and thermal/CPU load need measurements with two actual adapters before four-adapter work.
@@ -65,7 +66,7 @@ No application code changed in this task. This is a source-backed architecture a
 
 | Stage | Work | Exit criteria |
 |---|---|---|
-| 0. Baseline and provenance | Preserve the completed LIC-001 audit and PR #22 license/notice changes; complete remaining hardware, DSP and USB audits | GPL-2.0-only basis and reviewed DSP lineage documented; third-party pins/notices retained; hardware and runtime unknowns explicitly listed |
+| 0. Baseline and provenance | Preserve PR #22 root GPL-2.0-only correction; finish the UP-001 Realtek HAL file-level inventory and track the libusb LGPL static-link release check | Root project license and source lineage documented; vendor C/header notices inventoried without flattening mixed licenses; distribution follow-up tracked |
 | 1. Single-receiver instrumentation | Establish repeatable recordings, lock/recovery, CPU, memory, USB-drop and glass-to-screen latency measurements | Reproducible baseline on supported RTL8812BU hardware; current tests pass |
 | 2. Decoder line interface | Add an optional final-line callback at the point a field row becomes final; expose pixels, width, field/line identity, standard/parity and sample timestamp; retain FrameSink unchanged | Existing decoder tests and output remain unchanged when callback is absent; callback lifetime and comb latency tested |
 | 3. Two-receiver acquisition | Open and identify two physical adapters deterministically; run independent Radio/FrontEnd instances and bounded queues | Both streams remain stable; no cross-coupled sync state; per-adapter loss/restart diagnostics |
@@ -164,7 +165,7 @@ The reviewer queue has now produced three additional open, unmerged documentatio
 
 | Work package | Pull request | Integration status |
 |---|---:|---|
-| UP-001 upstream/provenance audit | #29 | Submitted; independently review before relying on changed provenance statements |
+| UP-001 upstream/provenance audit | #29 | PARTIAL / BLOCKED; Realtek Kestrel HAL file-level C/header inventory still required; libusb LGPL static-link check remains a separate release follow-up |
 | HW-001 RTL8812BU adapter feasibility | #30 | Submitted; CF-924AC V2 remains conditional pending exact VID:PID / board enumeration; BL-M8812EU2 is not a drop-in for the current 8812BU path |
 | TEST-001 replay/regression strategy | #31 | Submitted; useful test/CI plan, but no build or test run is claimed |
 
@@ -221,7 +222,7 @@ This refresh records the current open pull-request state after the latest work s
 | RT-001 runtime | #26 | Open; design-only; one-Radio-per-device architecture proposed | Review stable USB identity, Android fd recovery, queue age, URB memory and isolation |
 | HW-002 latency | #27 | Open; audit/protocol only | Review source timestamp vs row-completion and callback-arrival semantics |
 | UP-002 feasibility | #28 | Open; arithmetic estimates and staged two-receiver experiment only | Review packed-bank payload and transfer-memory assumptions; no hardware capability claim |
-| UP-001 provenance | #29 | Open; source-backed provenance correction | Independent licensing/provenance review before relying on changed attribution records |
+| UP-001 provenance | #29 | Open; PARTIAL / BLOCKED; 51 vendor C sources + 201 vendor headers in the pinned Kestrel HAL tree need file-level notice inventory | Do not call audit complete until mixed GPLv2/BSD-3-Clause notices are inventoried and preserved |
 | HW-001 adapter feasibility | #30 | Open; CF-924AC V2 remains conditional pending exact USB enumeration | Do not recommend purchase until exact VID:PID/board revision is confirmed |
 | TEST-001 strategy | #31 | Open; design-only; existing replay tools identified | Convert deterministic cases into executable regression work after callback contract is accepted |
 | HOST-001 Pi 5 | #32 | Open; estimates only, no Pi 5 build or benchmark | Reconcile with RT-001; hardware and thermal validation still required |
