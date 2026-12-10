@@ -191,7 +191,10 @@ class SpectrumScenariosTest : AppHarness() {
         fake.clearCalls()
 
         // Pick the measured carrier directly on the graph; its display label may snap to a nearby channel.
-        tap(graph, x(5809.4), graph.height * 0.3f)
+        val g = graph
+        assertTrue("the graph is laid out", g.width > 0)
+        val x = ((5809.4 - 5635) / (5955 - 5635) * g.width).toFloat()
+        tap(g, x, g.height * 0.3f)
         assertEquals(call("watch", 5809.4e6, true), fake.last("watch"))
         assertEquals(5809.4, savedSettings().exactFrequencyMhz, 0.000001)
         assertTrue(savedSettings().exactFrequencyMode)
