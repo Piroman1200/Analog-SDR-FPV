@@ -48,6 +48,8 @@ where `ls_i` is the decoder-local tracked line-grid sample coordinate and `fs_i`
 
 The timestamp represents an estimate of source sampling time, not callback arrival time. Decoder completion time should be recorded separately if needed for latency instrumentation. Do not mix capture-time and callback-time measurements in the same estimator.
 
+The current timestamp path begins at `DemodBlock::t_sampled`, which represents the last raw-IQ sample time. The discriminator stream is delayed by known digital filter group delay before `ls` is measured: at 20 MS/s, the 23-tap channel filter contributes approximately 0.55 µs; at 40 MS/s, the 23-tap halfband decimator contributes approximately 0.275 µs and the channel filter another 0.55 µs, approximately 0.825 µs total. This is a known path-dependent offset, not a measured RF/analog-chain delay. A constant offset can be absorbed into the relative `beta` only while the sample-rate/demodulation path is unchanged. A change between 20 and 40 MS/s must invalidate or recalibrate the affected timestamp mapping. Confirm these values against the active DSP implementation and deterministic replay before using them as calibrated timing corrections.
+
 ## 3. Stage A — line and field correspondence
 
 ### Per-source state
@@ -139,11 +141,11 @@ No numerical update rate, residual threshold, or maximum drift is asserted here.
 
 Use a bounded per-source line ring after the decoder callback. A source line pointer is borrowed only for the callback duration under the proposed FUS-001 contract; a consumer that waits for another receiver must copy the row into owned storage before returning.
 
-For each ring entry retain the row pixels and immutable metadata needed for matching. Keep queue capacity derived from measured maximum inter-source skew:
+For each ring entry retain the row pixels and immutable metadata needed for matching. Keep queue capacity derived from measured maximum end-to-end difference in completed-line callback arrival, not merely source-sample-time or USB-bank skew:
 
-`capacity >= ceil(max_skew / line_period) + safety_margin`
+`capacity >= ceil(max_callback_skew / line_period) + safety_margin`
 
-The actual capacity and margin must be measured and capped. A full ring must evict stale unmatched rows or mark that source temporarily unavailable; it must never block a decoder indefinitely.
+`max_callback_skew` must include source/USB delivery jitter, decoder scheduling delay, and the per-source comb completion lag (one NTSC line / two PAL lines) even though source-line timestamps are carried through that delay. The timestamp model corrects the identity of the source line; it does not make the delayed callback arrive earlier. The actual capacity and margin must be measured on the Android target and capped. A full ring must evict stale unmatched rows or mark that source temporarily unavailable; it must never block a decoder indefinitely.
 
 Scheduler behaviour:
 
@@ -188,7 +190,7 @@ This task does not choose the final pixel-region width or quality score; those b
 - Effective active-video origin error between independent decoder instances.
 - Long-term sample-clock drift and short-term line timestamp residual distribution.
 - Behaviour when different receivers acquire the same source at different field boundaries or one is in holdover.
-- Queue capacity and worst-case callback scheduling skew on the target Raspberry Pi 5.
+- Queue capacity and worst-case callback scheduling skew on the target Android device and its single host-facing USB topology.
 
 ## 9. Required validation before implementation
 
@@ -200,6 +202,8 @@ This task does not choose the final pixel-region width or quality score; those b
 6. Confirm drift estimator convergence, bounded holdover and correct invalidation after unplug/replug.
 7. Measure end-to-end added latency and queue occupancy under 2- and 4-receiver load.
 8. Test horizontal transform sign, scale and fractional-pixel behaviour with known synthetic patterns.
+9. On the Android target, measure callback skew, queue occupancy and added latency for the initial two logical receiver channels delivered through one host-facing USB device. Treat 4-channel load as later scalability work.
+10. Verify the 20/40 MS/s digital group-delay values in replay and prove that sample-rate-path changes invalidate or recalibrate the relative timestamp fit.
 
 ## CONCERNS
 
@@ -208,11 +212,11 @@ This task does not choose the final pixel-region width or quality score; those b
 - USB transfer arrival and callback scheduling latency must not be mistaken for source sample timing.
 - A false row match is more damaging than a temporary whole-source fallback; ambiguous rows must not be fused.
 - No numerical tolerance, queue depth, drift limit or latency figure is claimed.
-- No application build, replay validation or multi-dongle hardware test was run for this design.
+- No application build, replay validation or Android hardware measurement was run for this design. The initial target is one host-facing USB device with two logical channels; a two-dongle test is not the acceptance configuration.
 
 ## HANDOFF
 
-Reviewer: independently challenge the field-association model, timestamp mapping, horizontal transform sign, uncertainty handling, and bounded-queue policy. Verify that local decoder counters are never treated as cross-receiver IDs. Implementation remains blocked until FUS-001's callback/metadata contract is accepted and synthetic replay tests establish numeric gates.
+Reviewer: independently challenge the field-association model, timestamp mapping, horizontal transform sign, uncertainty handling, and bounded-queue policy. Verify that local decoder counters are never treated as cross-receiver IDs. Implementation remains blocked until FUS-001's callback/metadata contract is accepted and synthetic replay tests establish numeric gates. Initial implementation and measurements target Android, two logical channels, one host-facing USB device; do not make Raspberry Pi 5 or two/four independent USB dongles a prerequisite.
 
 
 ## REVIEW CORRECTIONS — 2026-12-09
@@ -229,3 +233,10 @@ This remains a design proposal dependent on acceptance of the corrected FUS-001 
 ## REVIEW CORRECTION — 2026-12-10
 
 The source-line timestamp formula now follows the decoder's exclusive-end / last-sample convention: `blk_t - ((blk_end - 1) - ls) / fs`. The previous expression was one sample early. `ls` is explicitly identified as the PLL-smoothed tracked grid coordinate (and potentially holdover-extrapolated), not a measured hsync edge. The corrected formula fixes indexing only; it does not establish cross-device timestamp calibration or accuracy. Deterministic replay and physical receiver measurements remain required.
+
+
+## REVIEW CORRECTION — 2026-12-10 (queue and target platform)
+
+- Queue sizing now uses measured end-to-end completed-line callback skew, including comb completion lag, decoder scheduling and receiver/USB delivery jitter. Source-time timestamp correction does not remove callback-arrival delay.
+- The acceptance target is aligned with the project: Android host, one host-facing USB device, two independent logical receiver/video channels. A multi-dongle topology is not assumed; 4-channel scaling is deferred.
+- The timestamp section records the known digital demodulation group-delay contribution (approximately 0.55 µs at 20 MS/s; approximately 0.825 µs at 40 MS/s), distinguishes it from unknown RF/analog delay, and requires recalibration when the demodulation path changes. Replay confirmation remains mandatory.
