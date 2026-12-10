@@ -8,8 +8,19 @@
 
 namespace kp {
 
-// blk_end is exclusive; blk_t is the time of discriminator sample blk_end - 1.
-// line_grid_sample is the decoder's tracked (possibly fractional) sample coordinate.
+// blk_end is exclusive; blk_t MUST be the time of discriminator sample blk_end - 1,
+// not an uncorrected raw-IQ bank timestamp. line_grid_sample is the decoder's tracked
+// (possibly fractional) discriminator-sample coordinate.
+//
+// Runtime integration note: Radio::on_bank() currently timestamps the last raw-IQ sample,
+// while FrontEnd::demod() adds FIR group delay. With the active 23-tap ChannelFilter path,
+// its alignment delay is 11 discriminator samples (0.55 us) at 20 MS/s. At 40 MS/s,
+// the 23-tap halfband adds 11 raw samples (0.275 us) before the 20 MS/s discriminator
+// path, for 0.825 us total when that ChannelFilter path is active. Callers must either
+// convert blk_t to discriminator-sample time before calling this helper, or carry the
+// known path delay into cross-source offset calibration. Revisit this correction if the
+// configured filter/decimation path changes.
+//
 // Returns nullopt for unknown time or invalid/out-of-block coordinates.
 inline std::optional<double> tracked_line_origin_time(uint64_t blk_end, double line_grid_sample,
                                                        double sample_rate, double blk_t) noexcept {
