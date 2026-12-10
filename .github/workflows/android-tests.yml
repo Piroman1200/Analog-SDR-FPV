@@ -18,13 +18,18 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          submodules: false
+          submodules: recursive
 
-      # The Android build uses libusb and wifi-sdr; wifi-sdr's devourer submodule supplies the patched USB transport.
-      - name: Submodules
+      # The Android build uses libusb and wifi-sdr; wifi-sdr's nested devourer submodule supplies
+      # the USB transport patched below. Checkout recursively so the gitlink is pinned exactly.
+      - name: Verify submodules and patch prerequisites
         run: |
-          git submodule update --init third_party/libusb third_party/wifi-sdr
-          git -C third_party/wifi-sdr submodule update --init external/devourer
+          git submodule status --recursive
+          test -f third_party/libusb/libusb/core.c
+          test -f third_party/wifi-sdr/external/devourer/src/UsbTransport.cpp
+          test -f third_party/wifi-sdr/external/devourer/src/UsbTransport.h
+          git -C third_party/wifi-sdr/external/devourer rev-parse HEAD
+          git apply --directory=third_party/wifi-sdr/external/devourer --check patches/devourer-0001-playrx-usb.patch
 
       - uses: cachix/install-nix-action@v31
       - uses: DeterminateSystems/magic-nix-cache-action@v15
