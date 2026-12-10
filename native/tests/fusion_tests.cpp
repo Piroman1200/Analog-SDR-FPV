@@ -30,9 +30,9 @@ bool test_region_widths() {
       qa[r] = (r % 2 == 0) ? 0.9f : 0.1f;
       qb[r] = (r % 2 == 0) ? 0.1f : 0.9f;
     }
-    SourceLine sa{a.data(), qa, eligible}, sb{b.data(), qb, eligible};
+    SourceLine sa{a, qa, eligible}, sb{b, qb, eligible};
     RegionSelector selector({region_pixels, 0.05f, 1});
-    if (!check(selector.fuse(sa, sb, output.data(), width), "valid region-width input rejected")) return false;
+    if (!check(selector.fuse(sa, sb, output), "valid region-width input rejected")) return false;
     for (int x = 0; x < width; ++x) {
       const size_t region = static_cast<size_t>(x / region_pixels);
       const uint32_t expected = region % 2 == 0 ? a[x] : b[x];
@@ -50,20 +50,20 @@ bool test_eligibility_and_invalid_quality() {
   std::array<float, 3> qb{0.1f, 0.8f, 0.8f};
   std::array<uint8_t, 3> ea{1, 0, 1}, eb{1, 1, 1};
   RegionSelector selector({4, 0.05f, 1});
-  if (!check(selector.fuse({a.data(), qa, ea}, {b.data(), qb, eb}, output.data(), width),
+  if (!check(selector.fuse({a, qa, ea}, {b, qb, eb}, output),
              "eligibility test input rejected")) return false;
   for (int x = 0; x < 4; ++x) if (!check(output[x] == 1u, "valid A source not selected")) return false;
   for (int x = 4; x < 8; ++x) if (!check(output[x] == 2u, "hard eligibility did not force B")) return false;
   for (int x = 8; x < 12; ++x) if (!check(output[x] == 2u, "non-finite quality was treated as eligible")) return false;
 
   qa[2] = 1.1f; // scores are contractually normalized to [0, 1]
-  if (!check(selector.fuse({a.data(), qa, ea}, {b.data(), qb, eb}, output.data(), width),
+  if (!check(selector.fuse({a, qa, ea}, {b, qb, eb}, output),
              "out-of-range quality input rejected instead of gated")) return false;
   for (int x = 8; x < 12; ++x)
     if (!check(output[x] == 2u, "out-of-range quality score was treated as eligible")) return false;
 
   ea[1] = 0; eb[1] = 0;
-  if (!check(selector.fuse({a.data(), qa, ea}, {b.data(), qb, eb}, output.data(), width),
+  if (!check(selector.fuse({a, qa, ea}, {b, qb, eb}, output),
              "no-source fallback input rejected")) return false;
   for (int x = 4; x < 8; ++x)
     if (!check(output[x] == 0xff000000u, "no-source region did not become opaque black")) return false;
@@ -77,18 +77,18 @@ bool test_hysteresis_and_reset() {
   std::array<float, 2> qa{0.9f, 0.9f}, qb{0.6f, 0.6f};
   std::array<uint8_t, 2> eligible{1, 1};
   RegionSelector selector({4, 0.05f, 2});
-  SourceLine sa{a.data(), qa, eligible}, sb{b.data(), qb, eligible};
-  if (!check(selector.fuse(sa, sb, output.data(), width), "initial hysteresis line rejected")) return false;
+  SourceLine sa{a, qa, eligible}, sb{b, qb, eligible};
+  if (!check(selector.fuse(sa, sb, output), "initial hysteresis line rejected")) return false;
   for (uint32_t p : output) if (!check(p == 1u, "initial best source A not selected")) return false;
 
   qa = {0.6f, 0.6f}; qb = {0.9f, 0.9f};
-  if (!check(selector.fuse(sa, sb, output.data(), width), "first challenger line rejected")) return false;
+  if (!check(selector.fuse(sa, sb, output), "first challenger line rejected")) return false;
   for (uint32_t p : output) if (!check(p == 1u, "selector switched before dwell elapsed")) return false;
-  if (!check(selector.fuse(sa, sb, output.data(), width), "second challenger line rejected")) return false;
+  if (!check(selector.fuse(sa, sb, output), "second challenger line rejected")) return false;
   for (uint32_t p : output) if (!check(p == 2u, "selector did not switch after dwell")) return false;
 
   selector.reset();
-  if (!check(selector.fuse(sa, sb, output.data(), width), "selector failed after reset")) return false;
+  if (!check(selector.fuse(sa, sb, output), "selector failed after reset")) return false;
   for (uint32_t p : output) if (!check(p == 2u, "reset did not clear selection state")) return false;
   return true;
 }
@@ -100,9 +100,9 @@ bool test_bad_input_does_not_write_output() {
   std::array<float, 2> quality{0.5f, 0.5f};
   std::array<uint8_t, 2> eligible{1, 1};
   RegionSelector selector({4, 0.05f, 1});
-  SourceLine malformed{a.data(), std::span<const float>(quality.data(), 1), eligible};
-  SourceLine valid{b.data(), quality, eligible};
-  if (!check(!selector.fuse(malformed, valid, output.data(), width), "malformed region count accepted")) return false;
+  SourceLine malformed{a, std::span<const float>(quality.data(), 1), eligible};
+  SourceLine valid{b, quality, eligible};
+  if (!check(!selector.fuse(malformed, valid, output), "malformed region count accepted")) return false;
   for (uint32_t p : output) if (!check(p == 77u, "output modified after malformed input")) return false;
   return true;
 }
