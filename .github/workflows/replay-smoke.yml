@@ -1,0 +1,38 @@
+name: replay-smoke
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: replay-smoke-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  synthetic-iq-replay:
+    name: Synthetic PAL / NTSC IQ replay
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Configure hardware-free native tools
+        run: >-
+          cmake -S native -B build/replay
+          -DCMAKE_BUILD_TYPE=Release
+          -DFPVDROID_RADIO=OFF
+
+      - name: Build generator and replay decoder
+        run: cmake --build build/replay --parallel 2 --target kp_gen kp_replay
+
+      - name: Assert PAL and NTSC replay lock and frame output
+        run: >-
+          python3 scripts/replay_smoke.py
+          --gen build/replay/kp_gen
+          --replay build/replay/kp_replay
