@@ -409,7 +409,7 @@ On screen: the OSD pill (channel, frequency, SNR, decode → screen latency) can
 Everything comes from `shell.nix`:
 
 ```sh
-git clone https://github.com/Auburn/fpvDROID && cd fpvDROID
+git clone https://github.com/Piroman1200/Analog-SDR-FPV && cd Analog-SDR-FPV
 git submodule update --init third_party/libusb third_party/wifi-sdr
 git -C third_party/wifi-sdr submodule update --init external/devourer
 nix-shell
@@ -417,6 +417,8 @@ scripts/build-desktop.sh      # build/desktop/kp_replay, kp_live, kp_sim, kp_gen
 scripts/build-android.sh      # android/app/build/outputs/apk/debug/app-debug.apk (release: see Releases)
 scripts/build-web.sh          # build/web/site; serve it with: node web/serve.mjs (http://localhost:8080)
 ```
+
+On Android, LGPL-2.1 libusb is built as a separate `libusb-1.0.so` shared object and packaged beside `libfpvdroid.so`; it is not statically copied into the app library. The APK verifier in `.github/workflows/android.yml` checks both that the shared object is present and that `libfpvdroid.so` has a dynamic dependency on it. A recipient can modify the pinned `third_party/libusb` source, rebuild the Android app with the documented toolchain, and sign the resulting APK with their own key. This is the project's intended LGPL-2.1 §6(b) shared-library relinking mechanism; retain interface compatibility and test the modified build. This technical description is not a legal opinion.
 
 The app's own code runs without a phone, in JVM tests (Robolectric) against a stand-in for the native side:
 the activity and the adapter's state machine through a failed start, a radio that dies or stalls, the USB 3
@@ -447,8 +449,8 @@ signed with any other (`RELEASE_CERT_SHA256` in the workflow). The key was made 
 ```sh
 keytool -genkeypair -keystore fpvdroid-release.p12 -storetype PKCS12 -alias fpvdroid \
   -keyalg RSA -keysize 4096 -validity 10000 -dname "CN=fpvDROID"     # asks for the password
-base64 -w0 fpvdroid-release.p12 | gh secret set FPVDROID_KEYSTORE -R Auburn/fpvDROID
-gh secret set FPVDROID_KEYSTORE_PASSWORD -R Auburn/fpvDROID          # asks for it
+base64 -w0 fpvdroid-release.p12 | gh secret set FPVDROID_KEYSTORE -R Piroman1200/Analog-SDR-FPV
+gh secret set FPVDROID_KEYSTORE_PASSWORD -R Piroman1200/Analog-SDR-FPV          # asks for it
 ```
 
 A release build signed with it on your own machine:
