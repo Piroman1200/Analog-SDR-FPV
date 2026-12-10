@@ -46,6 +46,7 @@ static void completed_lines_keep_the_delayed_rows_metadata() {
         CHECK(line.field_parity == 0 || line.field_parity == 1);
         CHECK(line.picture_row >= 0 && line.picture_row < tv->std.window.lines);
         CHECK(line.line_grid_sample >= 0);
+        CHECK(line.identity_valid);
         CHECK(line.input_stream_generation == 17);
         CHECK(line.decoder_instance_generation == 23);
         CHECK(line.samples_valid);
@@ -64,7 +65,7 @@ static void completed_lines_keep_the_delayed_rows_metadata() {
                          line.colour_valid, line.pal_v_switched, line.samples_valid,
                          line.input_stream_generation, line.decoder_instance_generation,
                          line.completion_line_index, line.source_line_time_estimate, line.source_line_time_valid});
-      }, LineSinkIdentity{17, 23});
+      }, LineSinkIdentity{17, 23, true});
       feed(fe, signal);
       const DecoderStats st = fe.stats();
       CHECK(st.acquisitions == 1 && st.losses == 0);
@@ -86,6 +87,13 @@ static void completed_lines_keep_the_delayed_rows_metadata() {
       }
       CHECK(ordered);
       CHECK(!frames.empty());
+      std::map<uint64_t, int64_t> last_row_by_field;
+      for (const SeenLine &line : lines)
+        last_row_by_field[line.field_sequence] = std::max(last_row_by_field[line.field_sequence], line.picture_row);
+      int fields_with_final_row = 0;
+      for (const auto &field : last_row_by_field)
+        fields_with_final_row += field.second == tv->std.window.lines - 1;
+      CHECK(fields_with_final_row >= 1);  // the comb tail must drain the final active row before field reuse
       if (shown(ordered))
         std::fprintf(stderr, "  %s, %s: %zu completed lines, %zu frames; row metadata ordered\n",
                      tv->std.name, comb ? "comb" : "notch", lines.size(), frames.size());
@@ -195,11 +203,11 @@ static void runtime_generation_change_discards_pending_comb_rows() {
   FrontEnd fe(kFs, 0, [](const Frame &) {}, DecoderOpts{}, picture,
               [&](const CompletedLine &line) {
                 generations.emplace_back(line.input_stream_generation, line.decoder_instance_generation);
-              }, LineSinkIdentity{31, 41});
+              }, LineSinkIdentity{31, 41, true});
   bool changed = false;
   feed(fe, signal, [&](size_t at) {
     if (!changed && at >= signal.d.size() / 2) {
-      fe.set_line_sink_identity({32, 41});
+      fe.set_line_sink_identity({32, 41, true});
       changed = true;
     }
   });
