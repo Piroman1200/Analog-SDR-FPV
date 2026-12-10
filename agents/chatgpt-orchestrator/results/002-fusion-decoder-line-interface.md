@@ -109,9 +109,9 @@ Do not invent a scalar per-line confidence from aggregate `DecoderStats`. Expose
 ## IMPLEMENTATION ORDER / HANDOFF
 
 1. **FUS-001 (this task):** accept the line-record contract and callback location. No application code changed in this PR.
-2. **FUS-002 (#15):** design line/field correspondence and drift tracking using timestamps plus standard/parity/field-relative row. Do not match on local counters. Keep line identity and horizontal active-video registration as separate estimates.
-3. **FUS-003 (#16):** define region quality scoring and switching only after the metadata contract is accepted.
-4. **RT-001 (#20):** instantiate and supervise one independent `FrontEnd` per physical receiver; the current `Radio` is single-adapter and needs a separate runtime design.
+2. **FUS-002 (PR #25):** design line/field correspondence and drift tracking using timestamps plus standard/parity/field-relative row. Do not match on local counters. Keep line identity and horizontal active-video registration as separate estimates.
+3. **FUS-003 (PR #33):** define region quality scoring and switching only after the metadata contract is accepted.
+4. **RT-001 (PR #26):** instantiate and supervise one independent `FrontEnd` per physical receiver; the current `Radio` is single-adapter and needs a separate runtime design.
 
 ## TESTS
 
