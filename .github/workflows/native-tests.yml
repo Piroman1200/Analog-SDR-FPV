@@ -60,3 +60,26 @@ jobs:
 
       - name: Run tests
         run: ctest --test-dir build/native-sanitized --output-on-failure --timeout 600
+
+  replay:
+    name: Synthetic PAL / NTSC IQ replay
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Configure hardware-free replay tools
+        run: >-
+          cmake -S native -B build/replay
+          -DCMAKE_BUILD_TYPE=Release
+          -DFPVDROID_RADIO=OFF
+
+      - name: Build generator and replay decoder
+        run: cmake --build build/replay --parallel 2 --target kp_gen kp_replay
+
+      - name: Assert PAL and NTSC replay lock and frame output
+        run: >-
+          python3 scripts/replay_smoke.py
+          --gen build/replay/kp_gen
+          --replay build/replay/kp_replay
