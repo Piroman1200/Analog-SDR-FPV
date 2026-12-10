@@ -44,6 +44,46 @@ independent third-party components. Exact pins and source-path provenance are tr
 
 ## Other third-party components
 
+- **Realtek Kestrel HAL files in nested devourer** — the pinned nested submodule
+  `snokvist/devourer` at `80f0284f5916e0945c3d0e4dbea77c25d699ab0f` builds the common
+  HALBB/HALRF source globs and the RTL8852B/RTL8852C backend source globs by default.
+  The following CMake-selected files carry an explicit `SPDX-License-Identifier: BSD-3-Clause`
+  notice (Realtek Semiconductor Corp., 2021):
+  - `hal/halbb/g6/vendor/halbb_dig.c`
+  - `hal/halbb/g6/vendor/halbb_math_lib.c`
+  - `hal/halbb/g6/vendor/halbb_8852b/halbb_8852b_api.c`
+
+  Preserve this BSD-3-Clause notice for these files in source and binary redistributions:
+
+  ```
+  BSD 3-Clause License
+
+  Copyright (c) 2021, Realtek Semiconductor Corp. All rights reserved.
+
+  Redistribution and use in source and binary forms, with or without modification,
+  are permitted provided that the following conditions are met:
+
+  1. Redistributions of source code must retain the above copyright notice, this
+     list of conditions and the following disclaimer.
+  2. Redistributions in binary form must reproduce the above copyright notice,
+     this list of conditions and the following disclaimer in the documentation
+     and/or other materials provided with the distribution.
+  3. Neither the name of the Realtek nor the names of its contributors may
+     be used to endorse or promote products derived from this software without
+     specific prior written permission.
+
+  THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND
+  ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED
+  WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+  DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT OWNER OR CONTRIBUTORS BE LIABLE FOR
+  ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES
+  (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS
+  OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
+  THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING
+  NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN
+  IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+  ```
+
 - **libusb** — submodule `third_party/libusb`, pinned at
   `15a7ebb4d426c5ce196684347d2b7cafad862626` (version 1.0.29), under GNU LGPL version 2.1.
   The upstream `COPYING` file is retained in the submodule. The Android build compiles libusb
