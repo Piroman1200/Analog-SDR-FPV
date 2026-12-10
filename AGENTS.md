@@ -14,6 +14,13 @@
 - Do not claim tests, hardware validation or compatibility that were not performed.
 - Preserve the existing single-receiver behaviour while evaluating extensions.
 
+## Agent roles and optional contributors
+- The Orchestrator and Reviewer are the required execution path and must be able to advance, implement, validate and integrate the project without Claude sessions.
+- Claude 1 and Claude 2 are optional, best-effort advisory contributors. Their availability, token budget, response time or completion must never block, gate, delay or become a dependency for implementation, CI, review, release or merge.
+- Claude 1 focuses on hardware feasibility and RTL8812BU/SDR receiver architecture. Claude 2 focuses on upstream research, provenance and license compliance for fpvDROID, PlayRX, kepyur and related dependencies.
+- Give Claude agents bounded research/review assignments with explicit questions and concise handoff reports. Prefer findings, risk lists and references over implementation. They must not own critical-path tasks or be sole reviewers/approvers.
+- If a Claude agent stops or exhausts its token budget, the Orchestrator reclaims the task, records any partial findings and continues. No task may wait for a Claude response.
+
 ## Git workflow
 - Work only on an assigned task and use a dedicated branch.
 - Do not commit directly to `main`, force-push or overwrite another agent's work.
