@@ -584,7 +584,7 @@ private:
       done.source_line_time_valid = l.source_line_time_valid;
       if (blk_t > 0.0) {
         done.row_completion_time_estimate = blk_t - static_cast<double>(blk_end - n) / fs;
-        done.row_completion_time_valid = std::isfinite(done.row_completion_time_estimate);
+        done.row_completion_time_valid = finite_binary64(done.row_completion_time_estimate);
       }
       done.completion_line_index = l.decoder_line_index; done.samples_valid = samples_valid;
       done.hsync_locked = l.hsync_locked; done.holdover = l.holdover;
@@ -628,7 +628,7 @@ private:
           done.source_line_time_valid = completed.source_line_time_valid;
           if (blk_t > 0.0) {
             done.row_completion_time_estimate = blk_t - static_cast<double>(blk_end - n) / fs;
-            done.row_completion_time_valid = std::isfinite(done.row_completion_time_estimate);
+            done.row_completion_time_valid = finite_binary64(done.row_completion_time_estimate);
           }
           done.completion_line_index = l.decoder_line_index; done.samples_valid = completed.samples_valid;
           done.hsync_locked = completed.hsync_locked; done.holdover = completed.holdover;
