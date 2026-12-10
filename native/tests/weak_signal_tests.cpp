@@ -79,6 +79,17 @@ static void a_non_wrapping_fold_rejects_an_unrefinable_early_pulse() {
   CHECK(p && std::fabs(p->edge - edge) < 0.2);
 }
 
+// A wrapping whole-line fold must still accept a pulse at bin zero: its front porch and
+// edge-refinement windows legitimately address bins before zero via the middle prefix-sum lap.
+static void a_wrapping_fold_refines_a_pulse_across_zero() {
+  Fold f;
+  f.shape(static_cast<size_t>(21 * kUs), kFs, 1, true);
+  const int first = f.bins(0.8), last = f.bins(4.0);
+  for (int i = first; i < last; ++i) f.v[static_cast<size_t>(i)] = kTip;
+  const std::optional<FoldPulse> p = f.pulse(0, 0);
+  CHECK(p && std::fabs(p->edge) < 0.2);
+}
+
 // Noisy or not goes by how much of the time (sync_noise.h): one noisy moment in ten is not noise; noisy most of
 // the time is, after some thirty measurements at a fiftieth each; between the two limits it stays what it was;
 // and it is clean again once it has been over the upper one for four fifths of the time.
@@ -694,6 +705,7 @@ int main() {
   if (std::getenv("KP_TEST_DEBUG")) set_log_debug(true);
   the_fold_finds_the_hsync();
   a_non_wrapping_fold_rejects_an_unrefinable_early_pulse();
+  a_wrapping_fold_refines_a_pulse_across_zero();
   noisy_by_how_much_of_the_time();
   the_channel_filter_stays_through_a_wavering_sync();
   the_grid_is_held_through_a_fade();
