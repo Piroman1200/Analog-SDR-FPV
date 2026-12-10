@@ -43,7 +43,7 @@ This register records the source lineage, immutable revisions and redistributed 
 | Component | Repository / configured URL | Exact pin in this tree | License evidence and notes |
 |---|---|---|---|
 | wifi-sdr | `gilankpam/wifi-sdr` (fork of `snokvist/wifi-sdr`) | `third_party/wifi-sdr`: `6b70d2275b29afbd179b0bceaecba2c1c16db2b4`; `.gitmodules` tracks branch `kepyur-base` | Pinned README says `src/` and `tools/` are GPL-2.0-only. The README says vendor firmware/driver files are extracted locally and are not committed. |
-| devourer | `snokvist/devourer` (fork of `OpenIPC/devourer`), nested at `third_party/wifi-sdr/external/devourer` | `80f0284f5916e0945c3d0e4dbea77c25d699ab0f` (the gitlink in the pinned wifi-sdr tree) | The pinned `LICENSE` is GNU GPL version 2. **Do not use the former `f46c28a7...` value**: that is an OpenIPC/devourer commit, not the nested gitlink currently pinned here. |
+| devourer | `snokvist/devourer` (fork of `OpenIPC/devourer`), nested at `third_party/wifi-sdr/external/devourer` | `80f0284f5916e0945c3d0e4dbea77c25d699ab0f` (the gitlink in the pinned wifi-sdr tree) | The pinned `LICENSE` is GNU GPL version 2. The Kestrel build also compiles 51 vendor C sources, including three files with explicit BSD-3-Clause notices (listed in `THIRD_PARTY_NOTICES.md`). Their recursive header include closure and per-header notice classification remain incomplete; do not treat this as a completed file-level audit. **Do not use the former `f46c28a7...` value**: that is an OpenIPC/devourer commit, not the nested gitlink currently pinned here. |
 | libusb | `https://github.com/libusb/libusb.git` | `third_party/libusb`: `15a7ebb4d426c5ce196684347d2b7cafad862626` | Version 1.0.29; upstream `COPYING` is LGPL-2.1 and is retained in the submodule. Android CMake compiles libusb as `usb-1.0-static` and links it into devourer. Review the LGPL-2.1 static-link/relinking requirements against the actual APK distribution workflow before binary redistribution; this is a compliance check, not a finding of non-compliance. |
 
 The nested devourer pin is read from the git tree of the exact wifi-sdr gitlink above, not from a moving branch or current upstream default branch. The nested repository's `.gitmodules` URL is `https://github.com/snokvist/devourer`.
@@ -59,7 +59,7 @@ The nested devourer pin is read from the git tree of the exact wifi-sdr gitlink 
 ### coi-serviceworker
 - Fork paths: `web/site/coi-serviceworker.js` and `web/site/coi-serviceworker.LICENSE`.
 - Upstream: https://github.com/gzuidhof/coi-serviceworker
-- Exact source revision: `6229991f4651cdfc5ec755599680547a9c3bd9f2` (v0.1.7); the JavaScript blob SHA matches the fork's file (`72cc646784292087f7a5226fd49c18ce55d689b0)).
+- Exact source revision: `6229991f4651cdfc5ec755599680547a9c3bd9f2` (v0.1.7); the JavaScript blob SHA matches the fork's file (`72cc646784292087f7a5226fd49c18ce55d689b0).
 - License: MIT; the adjacent license file matches the upstream MIT license text.
 
 ## Build/test dependencies and remaining limits
