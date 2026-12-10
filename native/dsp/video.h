@@ -41,6 +41,25 @@ struct Frame {
 };
 using FrameSink = std::function<void(const Frame &)>;
 
+// A final decoded field row. pixels is borrowed and valid only during the synchronous LineSink callback.
+// Coordinates and counters are decoder-local; never use them as cross-receiver identities.
+struct CompletedLine {
+  const uint32_t *pixels = nullptr;
+  int width = 0;
+  bool pal = false;
+  int field_parity = -1;
+  uint64_t field_sequence = 0;
+  int64_t picture_row = -1;
+  uint64_t decoder_line_index = 0;
+  uint64_t stream_epoch = 0;
+  double line_grid_sample = -1;  // tracked PLL grid coordinate, not necessarily a measured hsync edge
+  bool hsync_locked = false;
+  bool holdover = false;
+  bool colour_valid = false;
+  bool pal_v_switched = false;
+};
+using LineSink = std::function<void(const CompletedLine &)>;
+
 
 struct DecoderStats {
   bool acquiring = true;
@@ -143,7 +162,7 @@ class ChannelFilter;
 // noisy] -> FM discriminator -> Decoder.
 class FrontEnd {
 public:
-  FrontEnd(double fs_in, double shift_hz, FrameSink sink, const DecoderOpts &o = {}, const PictureOpts &p = {});
+  FrontEnd(double fs_in, double shift_hz, FrameSink sink, const DecoderOpts &o = {}, const PictureOpts &p = {},\n           LineSink line_sink = {});
   ~FrontEnd();
   void set_shift(double shift_hz);  // carrier offset from the stream centre (Hz) to bring to 0
   double shift() const { return _shift; }
