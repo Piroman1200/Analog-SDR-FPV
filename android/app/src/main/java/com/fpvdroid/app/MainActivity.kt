@@ -310,6 +310,11 @@ class MainActivity : Activity(), MenuView.Listener, UsbLink.Events {
      * its MHz), or says NO SIGNAL when none has been chosen yet.
      */
     private fun showChannel() {
+        if (settings.exactFrequencyMode && settings.exactFrequencyMhz > 0) {
+            val tuned = settings.exactFrequencyMhz + settings.frequencyCorrectionMhz
+            engine.setCardLabel("Exact %.2f MHz".format(tuned))
+            return
+        }
         val mhz = settings.channelMhz
         val name = if (mhz <= 0) "" else channelAt(mhz.toDouble())?.name ?: "$mhz"
         engine.setCardLabel(if (name.isNotEmpty() && settings.hdzero) "HDZero $name" else name)
@@ -338,6 +343,10 @@ class MainActivity : Activity(), MenuView.Listener, UsbLink.Events {
 
     /** The frequency for the chosen channel: where a scan measured its transmitter, if it found one, else the nominal one. */
     private fun channelHz(): Double {
+        if (settings.exactFrequencyMode && !settings.hdzero && settings.exactFrequencyMhz > 0) {
+            val mhz = settings.exactFrequencyMhz + settings.frequencyCorrectionMhz
+            return if (mhz.isFinite() && mhz in 5300.0..6000.0) mhz * 1e6 else 0.0
+        }
         val mhz = settings.channelMhz
         if (mhz <= 0) return 0.0
         val seen = found.filter { it.hdz == settings.hdzero && abs(it.mhz - mhz) < Channels.SAME_CHANNEL_MHZ }
@@ -416,6 +425,7 @@ class MainActivity : Activity(), MenuView.Listener, UsbLink.Events {
     override fun onScan() {
         if (link.state != UsbLink.State.RUNNING || testRunning) return
         scanOnReturn = false
+        settings.clearExactFrequency()
         noVideoFound = false
         scanStartedAt = android.os.SystemClock.elapsedRealtime()
         found = emptyList()   // what earlier scans saw is history: this one starts from nothing
@@ -612,9 +622,11 @@ class MainActivity : Activity(), MenuView.Listener, UsbLink.Events {
         val dropped = st.streamDropped + st.queueDropped + st.decodeDropped   // lost anywhere on the way, for the Signal tab
 
         val undecoded = st.undecodedMode?.let { undecodedModeAdvice(it) }
-        val name = channelAt(watchHz / 1e6)?.name
-        val where = (if (st.hdzero) "HDZero " else "") + (if (name != null) "$name · " else "") +
-            "${(watchHz / 1e6).roundToInt()} MHz"   // finite: RadioStatus
+        val name = if (settings.exactFrequencyMode && !st.hdzero) null else channelAt(watchHz / 1e6)?.name
+        val where = (if (st.hdzero) "HDZero " else "") + (if (name != null) "$name · " else
+            if (settings.exactFrequencyMode && !st.hdzero) "Exact · " else "") +
+            if (settings.exactFrequencyMode && !st.hdzero) "%.2f MHz".format(watchHz / 1e6)
+            else "${(watchHz / 1e6).roundToInt()} MHz"   // finite: RadioStatus
         val stats = buildString {
             append(if (st.usb3) "USB 3" else "USB 2")
             if (st.watchMsps > 0) append(" · %.0f MS/s".format(st.watchMsps))
