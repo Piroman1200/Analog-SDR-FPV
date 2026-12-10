@@ -201,9 +201,32 @@ class SpectrumScenariosTest : AppHarness() {
         assertTrue(views(menu).any { it is android.widget.TextView && it.isShown &&
             it.text.toString().contains("Correction +0.1 MHz") })
 
+        click(pill("−0.1"))
+        assertEquals(call("watch", 5809.4e6, true), fake.last("watch"))
+        assertEquals(0.0f, savedSettings().frequencyCorrectionMhz, 0.0001f)
+
         pick(segmented("Tune"), 0, 2)
         assertEquals(5806, savedSettings().channelMhz)  // Channel mode returns to the snapped R5 centre
         assertEquals(0.0, savedSettings().exactFrequencyMhz, 0.000001)
+    }
+
+    @Test
+    fun exactFrequencyCorrectionIsClampedForEachNewPeakAtBothBandEdges() {
+        val settings = savedSettings()
+        settings.frequencyCorrectionMhz = 5f
+        settings.chooseExactFrequency(5998.0, null)
+        assertEquals(2f, settings.frequencyCorrectionMhz, 0.0001f)
+        assertEquals(6000.0, settings.exactFrequencyMhz + settings.frequencyCorrectionMhz, 0.0001)
+
+        settings.frequencyCorrectionMhz = -5f
+        settings.chooseExactFrequency(5302.0, null)
+        assertEquals(-2f, settings.frequencyCorrectionMhz, 0.0001f)
+        assertEquals(5300.0, settings.exactFrequencyMhz + settings.frequencyCorrectionMhz, 0.0001)
+
+        // An invalid measurement must not replace the last valid target or correction.
+        settings.chooseExactFrequency(5299.0, null)
+        assertEquals(5302.0, settings.exactFrequencyMhz, 0.0001)
+        assertEquals(-2f, settings.frequencyCorrectionMhz, 0.0001f)
     }
 
     // ------------------------------------------------------------------------------------------ digital systems
