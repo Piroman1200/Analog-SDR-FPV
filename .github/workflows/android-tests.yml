@@ -1,0 +1,41 @@
+name: android-tests
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-tests-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: false
+
+      # The Android build uses libusb and wifi-sdr; the nested devourer vendor trees are not built.
+      - name: Submodules
+        run: git submodule update --init third_party/libusb third_party/wifi-sdr
+
+      - uses: cachix/install-nix-action@v31
+      - uses: DeterminateSystems/magic-nix-cache-action@v15
+        with:
+          use-flakehub: false
+
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ hashFiles('android/**/*.kts', 'android/gradle.properties') }}
+          restore-keys: gradle-
+
+      - name: Android unit tests and debug APK
+        run: nix-shell --run "cd android && gradle --no-daemon testDebugUnitTest assembleDebug"
