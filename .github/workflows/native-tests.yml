@@ -1,0 +1,37 @@
+name: native-tests
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: native-tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ctest:
+    name: Native CMake / CTest (hardware-free)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+        # No submodules are needed: FPVDROID_RADIO=OFF keeps USB/device dependencies
+        # out of this hardware-free DSP and unit-test job.
+
+      - name: Configure
+        run: >-
+          cmake -S native -B build/native
+          -DCMAKE_BUILD_TYPE=Release
+          -DFPVDROID_RADIO=OFF
+
+      - name: Build
+        run: cmake --build build/native --parallel 2
+
+      - name: Run tests
+        run: ctest --test-dir build/native --output-on-failure --timeout 120
