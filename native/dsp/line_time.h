@@ -15,6 +15,11 @@ namespace kp {
 // a fractional remainder. Do not pass an absolute sample coordinate as double: once
 // the stream counter exceeds 2^53, double cannot preserve fractional-sample precision.
 //
+// Runtime integration note: FrontEnd::decode() must first convert the supplied raw-IQ
+// timestamp to the discriminator-sample time convention. The active 23-tap ChannelFilter
+// contributes 11 discriminator samples of group delay; at 40 MS/s the 23-tap halfband
+// adds 11 raw-IQ samples as well. Keep this correction with the front-end path, not here.
+//
 // Returns nullopt for unknown time or invalid/out-of-block coordinates.
 // fractional_samples_before_last must be in [0, 1).
 inline std::optional<double> tracked_line_origin_time(
