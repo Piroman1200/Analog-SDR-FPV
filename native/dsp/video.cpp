@@ -32,13 +32,13 @@ namespace kp {
 namespace {
 // line_start is currently stored as an absolute double sample coordinate. Split it before
 // calculating the distance so the helper never converts a large absolute uint64_t counter
-// to double. At/above 2^53 the decoder's existing PLL coordinate itself cannot retain a
+// to double. At/above 2^52 the decoder's existing PLL coordinate itself cannot retain any
 // fractional sample; return unknown rather than publish a falsely precise timestamp. A
 // future PLL-coordinate refactor must carry whole and fractional parts separately to
 // extend source-time estimates beyond this limit.
 std::optional<double> tracked_line_origin_time_from_grid(uint64_t blk_end, double line_grid_sample,
                                                           double sample_rate, double blk_t) noexcept {
-  constexpr uint64_t kMaxExactInteger = uint64_t{1} << 53;
+  constexpr uint64_t kMaxExactInteger = uint64_t{1} << 52;
   if (blk_end == 0 || blk_end > kMaxExactInteger || !std::isfinite(line_grid_sample) ||
       line_grid_sample < 0.0 || !std::isfinite(sample_rate) || sample_rate <= 0.0)
     return std::nullopt;
