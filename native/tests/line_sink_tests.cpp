@@ -67,8 +67,9 @@ static void completed_lines_keep_the_delayed_rows_metadata() {
                          line.stream_epoch, line.line_grid_sample, line.hsync_locked, line.holdover,
                          line.colour_valid, line.pal_v_switched, line.samples_valid,
                          line.input_stream_generation, line.decoder_instance_generation,
-                         line.completion_line_index, line.source_line_time_estimate, line.source_line_time_valid,
-                         line.row_completion_time_estimate, line.row_completion_time_valid});
+                         line.completion_line_index, line.source_line_time_estimate,
+                         line.row_completion_time_estimate, line.source_line_time_valid,
+                         line.row_completion_time_valid});
       }, LineSinkIdentity{17, 23, true});
       feed(fe, signal);
       const DecoderStats st = fe.stats();
