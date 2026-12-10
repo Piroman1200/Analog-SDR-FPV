@@ -9,6 +9,10 @@ set(FPVDROID_ROOT ${CMAKE_CURRENT_SOURCE_DIR}/..)
 option(FPVDROID_RADIO "Build the radio (wifi-sdr + devourer + libusb)" ON)
 
 # ---- DSP: no hardware, shared by the app and the desktop tools ----
+add_library(fpvdroid_fusion STATIC dsp/fusion.cpp)
+target_include_directories(fpvdroid_fusion PUBLIC dsp)
+target_compile_options(fpvdroid_fusion PRIVATE -O2 -Wall -Wextra)
+
 add_library(fpvdroid_dsp STATIC dsp/video.cpp dsp/acquire.cpp dsp/burst_lock.cpp dsp/channel_filter.cpp
             dsp/dc_restore.cpp dsp/deinterlace.cpp dsp/demod.cpp dsp/field_rhythm.cpp dsp/filter_colour.cpp dsp/fold.cpp
             dsp/line_draw.cpp dsp/line_hold.cpp dsp/line_separator.cpp dsp/picture_filters.cpp dsp/spectrum.cpp
@@ -126,6 +130,11 @@ if(NOT ANDROID)
   target_link_libraries(kp_scan_tests PRIVATE fpvdroid_dsp hdz_dsp)  # (hdz_dsp: Pilot::band, band.h)
   target_compile_options(kp_scan_tests PRIVATE -O2 -Wall -Wextra)
   add_test(NAME scan COMMAND kp_scan_tests)
+  # pixel-region fusion: hard RGBX source selection, eligibility and hysteresis (no RF hardware)
+  add_executable(kp_fusion_tests tests/fusion_tests.cpp)
+  target_link_libraries(kp_fusion_tests PRIVATE fpvdroid_fusion)
+  target_compile_options(kp_fusion_tests PRIVATE -O2 -Wall -Wextra)
+  add_test(NAME fusion COMMAND kp_fusion_tests)
   # the decoder's sync tracking, on a signal the test makes itself
   add_executable(kp_decoder_tests tests/decoder_tests.cpp)
   target_link_libraries(kp_decoder_tests PRIVATE fpvdroid_dsp)
