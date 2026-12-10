@@ -42,6 +42,7 @@ std::optional<FoldPulse> Fold::pulse(int k0, int k1) {
   for (int k = k0; k <= k1; k++) {
     float t, b;
     const float r = pulse_at(k, t, b);
+    if (!fold_finite(r) || !fold_finite(t) || !fold_finite(b)) continue;
     lowest = std::min(lowest, t);
     if (r > best) best = r, e = k, tp = t, bk = b;
   }
@@ -58,6 +59,8 @@ float Fold::pulse_at(int k, float &tip, float &blank) const {
   const float front = mean(k + _front[0], k + _front[1]);
   tip = mean(k + _tip[0], k + _tip[1]);
   blank = mean(k + _back[0], k + _back[1]);
+  if (!fold_finite(front) || !fold_finite(tip) || !fold_finite(blank))
+    return std::numeric_limits<float>::quiet_NaN();
   return std::min(front, blank) - tip;
 }
 
