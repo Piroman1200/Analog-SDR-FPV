@@ -57,6 +57,17 @@ independent third-party components. Exact pins and source-path provenance are tr
   - `hal/halbb/g6/vendor/halbb_math_lib.c`
   - `hal/halbb/g6/vendor/halbb_8852b/halbb_8852b_api.c`
 
+  The complete 201-header vendor population was also inspected at the exact pin:
+  198 headers carry Realtek GPLv2 boilerplate; these three headers carry the same
+  BSD-3-Clause notice and are unconditional includes from `halbb_precomp.h`:
+  - `hal/halbb/g6/vendor/halbb_ic_hw_info.h`
+  - `hal/halbb/g6/vendor/halbb_spatial_reuse.h`
+  - `hal/halbb/g6/vendor/halbb_spatial_reuse_ex.h`
+
+  The exact recursive include closure for both Kestrel object targets is still being
+  established. This classifies the entire vendor header population; it does not claim
+  that all 201 headers are compiled into the targets.
+
   Preserve this BSD-3-Clause notice for these files in source and binary redistributions:
 
   ```
