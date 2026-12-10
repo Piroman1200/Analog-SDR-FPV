@@ -202,8 +202,9 @@ class SpectrumScenariosTest : AppHarness() {
             it.text.toString().contains("Correction +0.1 MHz") })
 
         click(pill("−0.1"))
-        assertEquals(call("watch", 5809.4e6, true), fake.last("watch"))
-        assertEquals(0.0f, savedSettings().frequencyCorrectionMhz, 0.0001f)
+        click(pill("−0.1"))
+        assertEquals(call("watch", 5809.3e6, true), fake.last("watch"))
+        assertEquals(-0.1f, savedSettings().frequencyCorrectionMhz, 0.0001f)
 
         pick(segmented("Tune"), 0, 2)
         assertEquals(5806, savedSettings().channelMhz)  // Channel mode returns to the snapped R5 centre
