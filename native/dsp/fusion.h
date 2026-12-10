@@ -31,6 +31,7 @@ public:
   // Fuse one pair of corresponding, already-registered lines.
   // quality values are caller-computed and comparable between sources in [0, 1].
   // Returns false for malformed inputs; output is not modified in that case.
+  // Output may alias either source pixel span, including partial overlap.
   bool fuse(const SourceLine &a, const SourceLine &b, std::span<uint32_t> output);
 
   void reset();
