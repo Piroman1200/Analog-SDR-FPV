@@ -146,7 +146,7 @@ internal class SpectrumPage(
                 render(state)
                 return
             }
-            else -> if (s.exactFrequencyMode) s.chooseExactFrequency(spot.mhz)
+            else -> if (s.exactFrequencyMode) s.chooseExactFrequency(spot.mhz, spot.channel)
                 else s.choose(spot.channel, spot.mhz, hdz = false)
         }
         syncChannel()
