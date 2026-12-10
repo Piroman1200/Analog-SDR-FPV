@@ -45,6 +45,7 @@ using FrameSink = std::function<void(const Frame &)>;
 struct LineSinkIdentity {
   uint64_t input_stream_generation = 0;
   uint64_t decoder_instance_generation = 0;
+  bool valid = false;  // false until the receiver/runtime has assigned both generations
 };
 
 // A final decoded field row. pixels is borrowed and valid only during the synchronous LineSink callback.
@@ -59,6 +60,7 @@ struct CompletedLine {
   uint64_t decoder_line_index = 0;
   uint64_t stream_epoch = 0;
   uint64_t input_stream_generation = 0, decoder_instance_generation = 0;
+  bool identity_valid = false;
   double line_grid_sample = -1;  // tracked PLL grid coordinate, not necessarily a measured hsync edge
   double source_line_time_estimate = 0;  // distinct from row completion and callback arrival
   uint64_t completion_line_index = 0;    // decoder-local line being processed when this row completed
