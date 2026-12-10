@@ -348,3 +348,48 @@ This supersedes earlier Stage 3/7 wording that made two physical adapters, Raspb
 ### Repository synchronization note
 
 At this refresh, the PR #18 branch is 19 commits ahead of its merge base and 5 commits behind current `main` (diverged). This report update does not resolve that branch divergence. Before merge, rebase or otherwise reconcile the documentation branch against current `main`, then verify that no newer source-backed findings or project-direction changes were lost. PR #18 remains draft; this refresh is documentation only, with no application source change, build, replay or hardware validation.
+
+
+## ORCHESTRATOR STATUS REFRESH — 2026-12-10 (latest repository check)
+
+This refresh supersedes older status snapshots above where they conflict. Statuses below were checked against GitHub PR metadata during this update. An open PR is a submitted deliverable, not an accepted design.
+
+### Current work-package state
+
+| Work package | PR | Repository state | Current gate |
+|---|---:|---|---|
+| Agent allocation | #23 | Open, unmerged | Independent review; use current Orchestrator/Reviewer workflow |
+| FUS-001 completed-line contract | #24 | Open, unmerged; head `160b1cdfb2a0640d02789f6aca6dbb37c48fa25f` | Timestamp midpoint correction has been added to the report and PR discussion. Still requires independent review and PAL/NTSC replay verification; no callback implementation is authorized yet |
+| FUS-002 registration | #25 | Open, unmerged; head `d103acc61f5ce0b3464b2b23d4dba574fa75121a` | Provisional on accepted FUS-001 semantics; preserve field ambiguity and separate source-line time from callback/row-completion time |
+| RT-001 runtime design | #26 | Open, unmerged | Design review; first prototype uses two logical channels from one host-facing USB device, not two independent dongles |
+| HW-002 latency protocol | #27 | Open, unmerged | Protocol only; no Android latency or target-device measurements |
+| UP-002 receiver feasibility | #28 | Open, unmerged | Feasibility estimates only; no physical two-adapter test, and multi-dongle topology is deferred for the first prototype |
+| UP-001 vendor provenance | #29 | Open, unmerged; partial | 51 selected C sources inventoried (48 GPLv2, 3 BSD-3-Clause); actual transitive header include closure/notices remain unresolved. libusb LGPL static-link distribution review is separate |
+| HW-001 adapter feasibility | #30 | Open, unmerged | Adapter recommendation remains conditional on exact board revision and USB enumeration |
+| TEST-001 replay strategy | #31 | Open, unmerged | Test plan only; executable callback/replay tests remain to be implemented after contract acceptance |
+| HOST-001 host portability | #32 | Open, unmerged | Pi/Linux host is deferred from the Android first prototype; no Pi 5 build or benchmark |
+| FUS-003 pixel selector | #33 | Open, unmerged | Provisional on FUS-001/002; no selector implementation or multi-channel replay validation |
+| FUS-001 replay contract | #34 | Open, unmerged; head `1c274c92e3ad799bd6d527995554b93a57c5f671` | Deterministic test design only; must become executable and validate delayed comb metadata, generations and timestamp indexing |
+| Native hardware-free CI | #36 | Open, unmerged; head `b73beabdca8df97c003f7664f9ea93dd0bc9a955` | Release and ASan/UBSan hardware-free native jobs passed on the recorded run; this does not validate Android, radio-dependent targets, USB, RF or two-channel operation |
+
+PR #21 was not found as a pull request in the latest metadata lookup; HOST-001 is represented by PR #32. Do not retain older wording that treats #21 as an active PR or says HOST-001 has no submitted report.
+
+### Current FUS-001 timestamp note
+
+The FUS-001 report now distinguishes the discriminator interval midpoint from the newer sample index. For the current 20 MS/s discriminator output, the estimate includes a 0.5-sample (25 ns) midpoint term, separately from the halfband/ChannelFilter group delay. The equation is expressed from the last raw-IQ sample and subtracts the pipeline delay once. This is a timestamp convention correction, not a measured calibration; replay verification at both 20 and 40 MS/s is still required.
+
+### Current prototype direction and execution gates
+
+The first prototype remains Android, one host-facing USB device, and two independent logical receiver/video channels. Each channel must retain independent decoder and synchronization state. Raspberry Pi/Linux, independent-dongle acquisition and four-channel scaling remain deferred.
+
+1. Obtain independent acceptance of #24 and #34 together. The latest comments on #24 are author-side review notes, not independent approval.
+2. Reconcile #25 and #33 against the accepted FUS-001 metadata and replay contract.
+3. Implement the optional completed-line callback only after those contracts are accepted. Preserve callback-disabled FrameSink output and carry the exact delayed comb-row metadata.
+4. Connect both logical channels on Android and measure queue age, end-to-end latency, CPU, memory and drop/reacquisition behaviour.
+5. Keep registration and pixel-region selection as separate downstream stages. Do not feed registration corrections into either decoder's local flywheel.
+
+### Branch synchronization and evidence boundary
+
+The current PR #18 branch `agent/orch-001-fusion-integration-plan` compares with `main` as **20 commits ahead and 5 behind**, diverged from merge base `c2c5d0d060855c08531a22630836767050178534`; current `main` is `ac67c50977622743abee74ae7742a9608c75d617`. This update does not rewrite or force-push that branch. PR #18 remains draft and requires a deliberate rebase/reconciliation before merge.
+
+This refresh changes documentation only. No application source, Android build, replay, USB/RF test, or physical two-channel measurement was performed.
