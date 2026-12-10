@@ -98,7 +98,7 @@ A nominally equal 720-pixel output width does not mean the active-video grids ar
 
 ### Packed IQ payload estimate
 
-The current unpacker reads one 64-bit packed word per sample (`native/radio/radio.cpp:321-334`). If this is the sustained payload format for the chosen adapter and stream mode, the raw payload estimate is 8 bytes/sample:
+The current unpacker reads one 64-bit packed word per complex sample slot (`native/radio/radio.cpp:321-334`). That word contains the packed path data; it is not 8 bytes per antenna path, so dual-path hardware must not cause this payload estimate to be multiplied by two. If this is the sustained payload format for the chosen adapter and stream mode, the raw payload estimate is 8 bytes/sample:
 
 | Sample rate per adapter | One adapter | Two adapters | Four adapters |
 |---:|---:|---:|---:|
@@ -114,9 +114,10 @@ The pinned wifi-sdr source documents approximately 16 kB per bulk-IN transfer an
 | Configuration | Approx. posted memory per adapter | Two adapters | Four adapters |
 |---|---:|---:|---:|
 | 768 transfers × 16 KiB (current 40 MS/s watch depth) | 12 MiB | 24 MiB | 48 MiB |
-| 64 transfers × 16 KiB (wifi-sdr default documented for 8812BU) | 1 MiB | 2 MiB | 4 MiB |
+| 256 transfers × 16 KiB (default at ≥20 MS/s) | 4 MiB | 8 MiB | 16 MiB |
+| 64 transfers × 16 KiB (lower-rate default) | 1 MiB | 2 MiB | 4 MiB |
 
-These are arithmetic estimates. The pinned header describes a 256-transfer default for 8812CU at supported rates and 64 otherwise; the candidate 8812BU default is therefore 64, not 256. The current Radio overrides that default with depth 768 for a 40 MS/s USB 3 watch. That 768-depth choice was measured to reduce USB bank drops on a Pixel 8 Pro at 40 MS/s; reducing it without testing may trade memory use for stream gaps. The Pi 5 experiment must record the actual `usbfs_memory_mb`, URB depth, allocation failures and stream drops.
+These are arithmetic estimates. The pinned `RxSettings::depth` comment specifies 256 transfers at sample rates of at least 20 MS/s (and for the 8812CU); 64 applies to lower-rate / other applicable configurations. In particular, an RTL8812BU at 20 or 40 MS/s uses the 256-transfer default, not 64. The current Radio overrides that default with depth 768 for a 40 MS/s USB 3 watch. That 768-depth choice was measured to reduce USB bank drops on a Pixel 8 Pro at 40 MS/s; reducing it without testing may trade memory use for stream gaps. The Pi 5 experiment must record the actual `usbfs_memory_mb`, URB depth, allocation failures and stream drops.
 
 ### Queueing
 
@@ -142,7 +143,7 @@ CPU cost is expected to grow approximately with the number of independent demodu
 
 - Two independently enumerated RTL8812BU adapters with known VID/PID, board revision and USB port path.
 - Same analog FPV source and same channel.
-- For timing/alignment phase: split one VTX RF output through a suitable 50 Ω splitter and equal-length/coax paths, with enough attenuation to avoid receiver overload. Record splitter insertion loss and cable lengths.
+- For timing/alignment phase: split one VTX RF output through a suitable 50 Ω splitter and equal-length/coax paths, with enough attenuation to avoid receiver overload. Record splitter insertion loss, cable lengths and their estimated/electrically measured differential delay; record each receiver's tuned hardware centre and residual frequency offset. These are calibration inputs, not decoder synchronization corrections.
 - For diversity phase: move antennas to separate positions/orientations or use a controlled attenuator/fade on one path; do not confuse this RF diversity test with the splitter timing test.
 - Connect adapters to recorded Pi 5 USB ports/controller topology. Avoid an unpowered hub; if a hub is used, record model, power and topology.
 - Use unique bus/port selection for each adapter. The current public `Radio::open(int fd)` passes bus=-1 and empty port for desktop, while the pinned `wsdr::Receiver::open()` supports bus/port selection (`native/radio/radio.cpp:88-100`; `third_party/wifi-sdr/src/receiver.h:121-131`). The runtime API gap is tracked in RT-001 (#20).
@@ -175,6 +176,11 @@ These are proposed engineering gates for the first two-adapter prototype, not me
 | Fallback | When no pair is confidently registered, output one valid whole source line/frame | Any unregistered pixel mixing or blank output while a valid source remains |
 
 Numerical image-registration limits and maximum acceptable added latency must be set from synthetic replay patterns and optical measurements, not guessed here. The first experiment can validate the RF split, stream and decoder gates before pixel fusion is implemented.
+
+
+### Timing-test calibration record
+
+For the RF-split alignment experiment, record splitter model/insertion loss, each coax cable's measured length and estimated or measured differential delay, adapter USB identity, requested VTX frequency, each adapter's hardware centre and residual tuning offset. Keep this calibration record separate from the decoder's per-channel flywheel state. Do not silently absorb cable/splitter delay into decoder line timing or feed registration corrections back into either decoder.
 
 ## 7. Data to collect
 
