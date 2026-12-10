@@ -24,6 +24,8 @@ struct LineInfo {
   // Its sync was at other levels than the decoder's (the signal has jumped: SyncLevels::look): it is drawn
   // against these, its own
   std::optional<LevelPair> own;
+  uint64_t decoder_line_index = 0, stream_epoch = 0, field_sequence = 0;
+  bool hsync_locked = false, holdover = false;
 };
 
 // What a line is drawn with besides itself: the decoder's levels and timing as of now.
