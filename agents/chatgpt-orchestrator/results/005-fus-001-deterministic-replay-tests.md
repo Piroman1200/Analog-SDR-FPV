@@ -126,6 +126,26 @@ Assert that loss/reacquisition, field sequence, stream epoch and line metadata i
 
 This is a decoder isolation test, not a proof of clock synchronisation between independent physical adapters.
 
+### 5.1 Input-stream and decoder-instance generations
+
+`stream_epoch` is decoder-local re-phase state; it is not a substitute for either the lifetime of the input stream or the lifetime of the decoder object. The completed-line record and downstream fusion queue must carry three distinct identity dimensions:
+
+- **input-stream generation:** owned by the receiver/runtime and advanced whenever the input continuity contract is broken (for example, a bank-sequence gap, receiver restart, or explicit stream replacement). It can advance while the decoder's `stream_epoch` remains unchanged.
+- **decoder-instance generation:** owned by the runtime/coordinator and changed whenever a Decoder instance is destroyed/replaced. It must not be generated solely from counters that restart with a newly constructed Decoder.
+- **decoder `stream_epoch`:** the existing decoder-local re-phase epoch, retained for diagnostics and decoder-state boundaries.
+
+The record's source identity is therefore at least `(adapter/source identity, input_stream_generation, decoder_instance_generation, stream_epoch, field_sequence, line_idx)`. Local sequence values are meaningful only within the corresponding generations. Do not treat equality of `field_sequence`, `line_idx`, or `stream_epoch` across generations as proof that two records belong together.
+
+Add these deterministic tests:
+
+1. **Input discontinuity without re-phase:** enqueue several pre-gap completed-line records, advance only `input_stream_generation`, keep `stream_epoch` unchanged, then feed post-gap lines. Assert that no old record can pair with, delay, or be emitted as part of the new generation.
+2. **Receiver restart:** simulate a receiver restart by advancing `input_stream_generation` and resetting the input sequence. Verify that pending records from the old generation are discarded before fusion.
+3. **Decoder replacement:** queue records from decoder instance generation A, destroy/replace the decoder, then use generation B with deliberately restarted `field_sequence`, `line_idx`, and `stream_epoch` values. Assert that generation-A records are rejected even when every decoder-local counter matches.
+4. **Two-source equal counters:** feed two source identities with equal local field/line/epoch counters but distinct source or generation identities. Assert no cross-source match is possible.
+5. **Independent changes:** advance B's input generation and replace B's decoder while A continues uninterrupted. Assert A's records, output and counters remain unchanged.
+
+Use synthetic monotonically assigned generation IDs in the test fixture. The runtime, not a freshly constructed Decoder, owns decoder-instance generation. These tests are synchronous and require no physical USB restart, wall-clock delay, or hardware.
+
 ## 8. Bounded replay / CI requirements
 
 - Keep synthetic decoder tests synchronous and bounded; no sleeps or real-time pacing.
@@ -143,7 +163,10 @@ This is a decoder isolation test, not a proof of clock synchronisation between i
 5. Field rollover, epoch reset and final-row drain tests pass.
 6. Callback-disabled output remains byte-identical to baseline.
 7. Two decoder instances demonstrate independent sync/field state.
-8. CI has a bounded timeout and machine-checked pass/fail.
+8. Input-stream discontinuity is isolated from decoder `stream_epoch`; no pre-gap record survives into a new input generation.
+9. Decoder replacement changes the runtime-owned instance generation; records from the old instance cannot match even when local counters restart at identical values.
+10. Equal local counters across sources/generations never permit cross-matching.
+11. CI has a bounded timeout and machine-checked pass/fail.
 
 **Not claimed:** no implementation, build, unit-test execution, recorded RF replay, Pi 5 test or hardware validation is included in this design deliverable.
 
