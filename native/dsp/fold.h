@@ -38,13 +38,14 @@ public:
 
 private:
   static constexpr float kMinDepth = 0.02f;  // MHz
-  // A non-wrapping fold has no samples before bin 0 or after its last bin. A candidate near either
-  // edge can therefore have an incomplete porch/edge window; represent that candidate as invalid
-  // rather than indexing outside the prefix-sum buffer.
+  // Prefix-sum offsets are relative to bin zero. Wrapping folds permit negative offsets (the
+  // preceding lap) as well as offsets beyond the line end (the following lap); non-wrapping
+  // folds permit neither. Keep the checks signed so valid negative wrapping offsets are retained.
   float mean(int a, int b) const {
     const auto origin = static_cast<std::ptrdiff_t>(_o);
+    const auto last = static_cast<std::ptrdiff_t>(_ps.size() - 1 - _o);
     if (b <= a || static_cast<std::ptrdiff_t>(a) < -origin ||
-        static_cast<size_t>(b) >= _ps.size() - _o)
+        static_cast<std::ptrdiff_t>(b) > last)
       return std::numeric_limits<float>::quiet_NaN();
     return (_ps[static_cast<size_t>(origin + b)] - _ps[static_cast<size_t>(origin + a)]) /
            static_cast<float>(b - a);
