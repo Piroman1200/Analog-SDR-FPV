@@ -29,11 +29,11 @@ cannot decode them.
 
 ## Install
 
-Download [`fpvdroid.apk`](https://github.com/Auburn/fpvDROID/releases/latest/download/fpvdroid.apk) from the
-[latest release](https://github.com/Auburn/fpvDROID/releases/latest) and open it on the phone. A newer release
+Download [`fpvdroid.apk`](https://github.com/Piroman1200/Analog-SDR-FPV/releases/latest/download/fpvdroid.apk) from the
+[latest release](https://github.com/Piroman1200/Analog-SDR-FPV/releases/latest) and open it on the phone. A newer release
 installs over it and keeps your settings.
 
-For changes that are not in a release yet, the [main pre-release](https://github.com/Auburn/fpvDROID/releases/tag/main-latest)
+For changes that are not in a release yet, the [main pre-release](https://github.com/Piroman1200/Analog-SDR-FPV/releases/tag/main-latest)
 has `fpvdroid-main.apk`, rebuilt on every change to `main`. It is signed with the same key as the releases, so you
 can move between the two and keep your settings.
 
