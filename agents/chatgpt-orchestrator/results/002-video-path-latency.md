@@ -68,10 +68,10 @@ At 40 MS/s the halfband stage produces the decoder's 20 MS/s discriminator strea
 
 | Boundary | Current behaviour | Latency / risk |
 |---|---|---|
-| USB callback → bank queue | Copies packed bank bytes; bounded `_qcap = 512` | Queue can represent about 100 ms at 40 MS/s; overload drops oldest banks |
+| USB callback → bank queue | Copies packed bank bytes; bounded `_qcap = 512` | At the assumed 64-KiB bank size and 40 MS/s, capacity represents roughly 100 ms of maximum backlog; this is not normal residence time. Overload drops oldest banks |
 | Bank queue → DSP | DSP thread pops one bank; unpacks each 64-bit word into complex float IQ | Copy/conversion cost and queue age are not separately reported |
 | IQ → discriminator | `FrontEnd::demod()` allocates/reuses output vector; 4096-sample chunks; DC, mix, halfband, optional filter, discriminator | Filter group delay and block service time should be measured, not inferred from CPU averages |
-| DSP → decode queue | Pooled float buffers; bounded 128 blocks, about 26 ms at 40 MS/s | Oldest block is dropped on overflow; the following block carries the gap |
+| DSP → decode queue | Pooled float buffers; bounded 128 blocks, about 26 ms at 40 MS/s | Maximum representable backlog under the assumed block size/rate, not normal residence time; oldest block is dropped on overflow and the following block carries the gap |
 | Decode | One decode thread per Radio; line/field sync and picture decode | CPU time measured by `kp_replay` and live `_dload`; no per-line stage timestamps |
 | Decoder → FrameGate → Screen | Callback on decode thread; FrameGate may suppress frames after gaps | Screen callback acquires a mutex and copies changed rows; decode thread does not wait for display |
 | Screen pending → render image | Whole-frame buffer swap or dirty-row copy | One additional CPU image buffer; render thread can lag and consume latest pending state |
@@ -81,6 +81,13 @@ At 40 MS/s the halfband stage produces the decoder's 20 MS/s discriminator strea
 Queue capacities are per Radio instance: `Radio::_qcap = 512` (`native/radio/radio.h:269-283`) and `DecodeQueue::kCap = 128` (`native/radio/decode_queue.h:23-26, 34-49`). They are upper bounds, not evidence that the queues normally fill. Instrument queue occupancy and age before changing capacities.
 
 The decoder's `LineTimes` are generated when rows are drawn: `row_drawn()` stores the time of the newest decoder sample at that draw point, and `times_of()` takes the first/last row timestamps for the emitted strip/frame (`native/dsp/video.cpp:581-613`). The header defines this as the adapter sample that was newest as a line was drawn (`native/dsp/video.h:21-27`). In comb mode the final row uses neighbouring lines and is drawn after the separator's one/two-line lag; this timestamp is therefore a decode watermark, not a calibrated timestamp for the original row's hsync or every pixel. Use a separate source-line timestamp in the fusion work (FUS-001/FUS-002).
+
+For fusion and latency instrumentation, preserve three distinct timestamp classes rather than collapsing them into one:
+1. **Source/sample time:** the estimated time associated with the source samples / tracked line-grid origin. This is the timestamp used for cross-receiver line-time registration, with uncertainty and generation identity.
+2. **Row-completion time:** when the decoder has received enough samples/neighbours to finish the exact output row. In comb mode this occurs after the one-line NTSC or two-line PAL delay; it is a processing-availability watermark, not the original row's source time.
+3. **Callback-arrival time:** when the completed-row callback actually begins executing on the host thread. This includes scheduling delay after the row became available and is useful for queue/latency profiling, not source registration.
+
+For end-to-end display measurements, keep a fourth event, **display-present time**, distinct from all three decoder timestamps. A callback timestamp must not be substituted for row-completion time, and neither may replace source/sample time.
 
 ## 3. Latency already evidenced in the repository
 
@@ -151,14 +158,15 @@ Record these events per bank:
 - `t_dsp_pop`: bank removed from `_q`;
 - `t_demod_begin` / `t_demod_end`;
 - `t_decode_push` / `t_decode_pop`;
-- `t_decode_end` or completed-strip callback;
+- `t_row_complete`: exact decoder event when the row/strip becomes final (preserve the delayed comb middle-row identity); 
+- `t_callback`: callback entry/arrival on the host thread (record separately from row completion);
 - `t_screen_post`;
 - `t_render_take`;
 - `t_texture_upload_end`;
 - `t_swap_begin` / `t_swap_end`;
 - `t_display_present` where `EGL_ANDROID_get_frame_timestamps` is supported.
 
-Record queue depth at push/pop and every drop. Keep `t_sampled` distinct from `t_callback`: the former is a corrected estimate of source sample time; the latter includes USB delivery. Keep stage service time distinct from queue residence.
+Record queue depth at push/pop and every drop. Keep `t_sampled` distinct from `t_callback`: the former is a corrected estimate of source sample time; the latter includes USB delivery at the bank boundary. At the decoder boundary, separately record `t_row_complete` and `t_line_callback` (callback entry); in comb mode these are not the source-line time. Keep stage service time distinct from queue residence and display-present time.
 
 Run at least:
 1. decoder replay (isolates DSP/decode);
