@@ -44,6 +44,14 @@ independent third-party components. Exact pins and source-path provenance are tr
 
 ## Other third-party components
 
+**Reproducibility caveat (2026-12-10):** the parent wifi-sdr pin records the nested
+`snokvist/devourer` gitlink `80f0284f5916e0945c3d0e4bea77c25d699ab0f`, but the canonical
+repository currently does not resolve that object. The Realtek Kestrel file inventory below
+reflects an earlier inspection and is **provisional**, not independently reproducible from the
+advertised upstream URL at this time. Do not substitute a moving branch or treat this inventory
+as a completed file-level audit. Restore/publish the exact object or provide a verifiable
+immutable archive before relying on or extending these file-specific findings.
+
 - **Realtek Kestrel HAL files in nested devourer** — the pinned nested submodule
   `snokvist/devourer` at `80f0284f5916e0945c3d0e4dbea77c25d699ab0f` builds the common
   HALBB/HALRF source globs and the RTL8852B/RTL8852C backend source globs by default.
