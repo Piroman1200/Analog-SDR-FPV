@@ -17,6 +17,10 @@ struct SeenLine {
   bool holdover;
   bool colour_valid;
   bool pal_v_switched;
+  bool samples_valid;
+  uint64_t input_generation, decoder_generation, completion_line_index;
+  double source_time;
+  bool source_time_valid;
 };
 
 static void completed_lines_keep_the_delayed_rows_metadata() {
@@ -37,14 +41,23 @@ static void completed_lines_keep_the_delayed_rows_metadata() {
         CHECK(line.field_parity == 0 || line.field_parity == 1);
         CHECK(line.picture_row >= 0 && line.picture_row < tv->std.window.lines);
         CHECK(line.line_grid_sample >= 0);
+        CHECK(line.input_stream_generation == 17);
+        CHECK(line.decoder_instance_generation == 23);
+        CHECK(line.samples_valid);
+        CHECK(!line.source_line_time_valid);  // feed() supplies no source timestamp
+        CHECK(line.completion_line_index >= line.decoder_line_index);
+        CHECK(line.completion_line_index - line.decoder_line_index ==
+              (comb ? (tv == &kPalTv ? 2u : 1u) : 0u));
         // This fixture has no colour burst or sync dropout: the metadata must say so.
         CHECK(!line.colour_valid);
         CHECK(!line.pal_v_switched);
         CHECK(!line.holdover);
         lines.push_back({line.field_parity, line.field_sequence, line.picture_row, line.decoder_line_index,
                          line.stream_epoch, line.line_grid_sample, line.hsync_locked, line.holdover,
-                         line.colour_valid, line.pal_v_switched});
-      });
+                         line.colour_valid, line.pal_v_switched, line.samples_valid,
+                         line.input_stream_generation, line.decoder_instance_generation,
+                         line.completion_line_index, line.source_line_time_estimate, line.source_line_time_valid});
+      }, LineSinkIdentity{17, 23});
       feed(fe, signal);
       const DecoderStats st = fe.stats();
       CHECK(st.acquisitions == 1 && st.losses == 0);
