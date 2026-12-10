@@ -3,6 +3,7 @@
 // This module does not perform synchronization, quality estimation, or pixel blending.
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <span>
 #include <vector>
@@ -41,7 +42,7 @@ private:
   };
 
   SelectorOptions _options;
-  size_t _width = 0;
+  std::size_t _width = 0;
   std::vector<RegionState> _regions;
 };
 
