@@ -66,6 +66,18 @@ static void the_fold_finds_the_hsync() {
   }
 }
 
+// A pulse at the first candidate whose shape windows fit in a non-wrapping fold. Its
+// leading-edge refinement reaches before the fold, so it must be rejected without reading
+// outside the prefix-sum buffer (the old code triggered ASan here).
+static void a_non_wrapping_fold_rejects_an_unrefinable_early_pulse() {
+  Fold f;
+  f.shape(static_cast<size_t>(21 * kUs), kFs, 1, false);
+  const int edge = f.bins(0.9);
+  for (int i = edge; i < edge + f.bins(4.7); ++i)
+    f.v[static_cast<size_t>(i)] = kTip;
+  CHECK(!f.pulse(edge, edge));
+}
+
 // Noisy or not goes by how much of the time (sync_noise.h): one noisy moment in ten is not noise; noisy most of
 // the time is, after some thirty measurements at a fiftieth each; between the two limits it stays what it was;
 // and it is clean again once it has been over the upper one for four fifths of the time.
@@ -680,6 +692,7 @@ static void acquired_upside_down_then_upright() {
 int main() {
   if (std::getenv("KP_TEST_DEBUG")) set_log_debug(true);
   the_fold_finds_the_hsync();
+  a_non_wrapping_fold_rejects_an_unrefinable_early_pulse();
   noisy_by_how_much_of_the_time();
   the_channel_filter_stays_through_a_wavering_sync();
   the_grid_is_held_through_a_fade();
