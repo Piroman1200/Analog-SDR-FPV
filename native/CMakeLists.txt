@@ -181,6 +181,11 @@ if(NOT ANDROID)
   target_include_directories(kp_screen_tests PRIVATE render)
   target_compile_options(kp_screen_tests PRIVATE -O2 -Wall -Wextra)
   add_test(NAME screen COMMAND kp_screen_tests)
+  # tracked decoder line-origin timestamp arithmetic (no decoder state or hardware)
+  add_executable(kp_line_time_tests tests/line_time_tests.cpp)
+  target_include_directories(kp_line_time_tests PRIVATE dsp)
+  target_compile_options(kp_line_time_tests PRIVATE -O2 -Wall -Wextra)
+  add_test(NAME line_time COMMAND kp_line_time_tests)
 endif()
 
 # ---- Android JNI ----
