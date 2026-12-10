@@ -1,0 +1,37 @@
+name: native
+
+on:
+  pull_request:
+    paths:
+      - "native/**"
+      - ".github/workflows/native.yml"
+  push:
+    branches: ["**"]
+    paths:
+      - "native/**"
+      - ".github/workflows/native.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: native-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ctest:
+    name: Native CMake and CTest
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Configure
+        run: cmake -S native -B build/native -DCMAKE_BUILD_TYPE=Release -DFPVDROID_RADIO=OFF
+
+      - name: Build
+        run: cmake --build build/native --parallel 2
+
+      - name: Test
+        run: ctest --test-dir build/native --output-on-failure
