@@ -154,19 +154,19 @@ Instrument with one host `steady_clock` domain and a per-bank/per-block sequence
 
 Record these events per bank:
 - `t_sampled`: existing source-time estimate from adapter metadata;
-- `t_callback`: entry to `Radio::on_bank()`;
+- `t_bank_callback`: entry to `Radio::on_bank()`;
 - `t_dsp_pop`: bank removed from `_q`;
 - `t_demod_begin` / `t_demod_end`;
 - `t_decode_push` / `t_decode_pop`;
 - `t_row_complete`: exact decoder event when the row/strip becomes final (preserve the delayed comb middle-row identity); 
-- `t_callback`: callback entry/arrival on the host thread (record separately from row completion);
+- `t_line_callback`: completed-line callback entry/arrival on the host thread (record separately from row completion);
 - `t_screen_post`;
 - `t_render_take`;
 - `t_texture_upload_end`;
 - `t_swap_begin` / `t_swap_end`;
 - `t_display_present` where `EGL_ANDROID_get_frame_timestamps` is supported.
 
-Record queue depth at push/pop and every drop. Keep `t_sampled` distinct from `t_callback`: the former is a corrected estimate of source sample time; the latter includes USB delivery at the bank boundary. At the decoder boundary, separately record `t_row_complete` and `t_line_callback` (callback entry); in comb mode these are not the source-line time. Keep stage service time distinct from queue residence and display-present time.
+Record queue depth at push/pop and every drop. Keep `t_sampled` distinct from `t_bank_callback`: the former is a corrected estimate of source sample time; the latter includes USB delivery at the bank boundary. At the decoder boundary, separately record `t_row_complete` and `t_line_callback` (callback entry); in comb mode neither is the source-line time. Keep stage service time distinct from queue residence and display-present time.
 
 Run at least:
 1. decoder replay (isolates DSP/decode);
