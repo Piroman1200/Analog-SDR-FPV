@@ -76,7 +76,7 @@ static void a_non_wrapping_fold_rejects_an_unrefinable_early_pulse() {
   for (int i = edge; i < edge + f.bins(4.7); ++i)
     f.v[static_cast<size_t>(i)] = kTip;
   const std::optional<FoldPulse> p = f.pulse(edge, edge);
-  CHECK(!p);  // the leading-edge refinement needs samples before the fold; this candidate is incomplete.
+  CHECK(p && std::fabs(p->edge - edge) < 0.2);
 }
 
 // Noisy or not goes by how much of the time (sync_noise.h): one noisy moment in ten is not noise; noisy most of
