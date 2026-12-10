@@ -108,6 +108,12 @@ class Settings(private val prefs: SharedPreferences) {
     fun chooseExactFrequency(mhz: Double, channel: Channel?) {
         if (!mhz.isFinite() || mhz !in 5300.0..6000.0) return
         exactFrequencyMhz = mhz
+        // A correction belongs to the measured carrier, not to the next peak the user selects.
+        // Keep the corrected target inside the radio's supported 5.3–6.0 GHz tuning range.
+        frequencyCorrectionMhz = frequencyCorrectionMhz.coerceIn(
+            maxOf(-MAX_FREQUENCY_CORRECTION_MHZ, (MIN_TUNE_MHZ - mhz).toFloat()),
+            minOf(MAX_FREQUENCY_CORRECTION_MHZ, (MAX_TUNE_MHZ - mhz).toFloat()),
+        )
         val channelFallback = channel ?: Channels.nearest(mhz, band, Channels.SAME_CHANNEL_MHZ)
         channelMhz = channelFallback?.mhz ?: mhz.roundToInt()
         if (channelFallback != null) band = channelFallback.band
@@ -159,6 +165,9 @@ class Settings(private val prefs: SharedPreferences) {
         Pref(enumValues<E>().firstOrNull { it.name == prefs.getString(key, null) } ?: default) { putString(key, it.name) }
 
     companion object {
+        const val MIN_TUNE_MHZ = 5300.0
+        const val MAX_TUNE_MHZ = 6000.0
+        const val MAX_FREQUENCY_CORRECTION_MHZ = 5f
         const val FIT = 0
         const val STRETCH = 1
         const val CROP = 2
