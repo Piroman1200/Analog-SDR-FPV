@@ -41,6 +41,17 @@ Required deterministic cases:
 
 Do not assert calibrated cross-device accuracy in this unit test. It validates arithmetic and indexing only.
 
+### Live front-end timestamp-domain acceptance
+
+The arithmetic helper's `blk_t` contract is discriminator-domain time (the time of the last discriminator sample), but the current live `Radio::on_bank()` timestamp originates at the last raw-IQ sample. The `FrontEnd::demod()` path adds FIR group delay before the discriminator samples reach the helper. The runtime integration must therefore either correct the timestamp into discriminator-sample time before calling the helper, or carry the known digital delay into the cross-source offset calibration.
+
+Add end-to-end synthetic integration coverage for both configured input paths:
+
+- **20 MS/s:** include the active `ChannelFilter` path's 11-discriminator-sample alignment delay (0.55 µs); verify the bypass configuration separately if it is supported.
+- **40 MS/s:** include the 23-tap halfband decimator's 11-raw-sample delay (0.275 µs) plus the 11-discriminator-sample `ChannelFilter` alignment delay at 20 MS/s (0.55 µs), for 0.825 µs total when that channel-filter path is active.
+- Confirm the helper receives a timestamp in the same discriminator-sample clock domain as `ls`; the pure arithmetic tests above do not establish this live-path property.
+- Verify that changing the input-rate/filter path either applies the corresponding correction or resets/recalibrates the relative source-time offset. Do not label the output a calibrated source timestamp until this test passes.
+
 ## 3. Decoder replay: block-boundary invariance
 
 Add a helper that feeds the same generated `Signal` using configurable block sizes while calculating each block's timestamp from its actual last sample. Run the same signal through fresh decoder instances with these block sizes:
@@ -62,17 +73,19 @@ If one-sample feeding is too slow for the full picture generator, limit it to a 
 
 ## 4. Source-line time versus row-completion time
 
-The new line record must expose two different times:
+The new line record must distinguish three timing domains:
 
-- **source-line time estimate:** derived from the original `LineInfo::ls` and the block timestamp convention; preserved through comb buffering;
-- **row-completion time:** time associated with the newest samples required to finish/draw the row, equivalent in concept to the existing `row_drawn()` / `LineTimes` timing.
+- **source-line time estimate:** derived from the original `LineInfo::ls` and the block timestamp convention; preserved through comb buffering and used for cross-channel line registration;
+- **row-completion sample coordinate/time:** the sample-domain point at which the newest required input line has arrived and the delayed row can be drawn; derive it from the input sample sequence and the standard's lag;
+- **callback host-arrival time:** when the synchronous callback happens to execute. This can move when `decode()` block sizes change and is diagnostic only.
 
 Add assertions that these values are not silently substituted for one another:
 
 - In notch mode, the completed record refers to the current source line.
 - In comb mode, the completed record refers to the delayed middle line, while row completion occurs after the required lower neighbour has arrived.
 - The source-line timestamp remains tied to the delayed middle line, not recomputed from the current input line or from callback arrival.
-- The completion timestamp is monotonic and is not used as the cross-channel registration timestamp.
+- Across different decode chunk sizes, compare source-line time and row-completion sample coordinate/time for the same emitted row. Do not require callback host-arrival time to be chunk-boundary invariant; record it separately if useful.
+- State the exact `LineTimes` field used for row-completion time and derive it from the sample coordinate, not wall-clock scheduling.
 
 Do not require a fixed numerical callback delay from wall clock. Derive expected sample-domain delay from the generated line sequence and the standard's lag.
 
@@ -126,7 +139,7 @@ Assert that loss/reacquisition, field sequence, stream epoch and line metadata i
 
 This is a decoder isolation test, not a proof of clock synchronisation between independent physical adapters.
 
-### 5.1 Input-stream and decoder-instance generations
+### 7.1 Runtime-owned identity generations
 
 `stream_epoch` is decoder-local re-phase state; it is not a substitute for either the lifetime of the input stream or the lifetime of the decoder object. The completed-line record and downstream fusion queue must carry three distinct identity dimensions:
 
@@ -144,7 +157,7 @@ Add these deterministic tests:
 4. **Two-source equal counters:** feed two source identities with equal local field/line/epoch counters but distinct source or generation identities. Assert no cross-source match is possible.
 5. **Independent changes:** advance B's input generation and replace B's decoder while A continues uninterrupted. Assert A's records, output and counters remain unchanged.
 
-Use synthetic monotonically assigned generation IDs in the test fixture. The runtime, not a freshly constructed Decoder, owns decoder-instance generation. These tests are synchronous and require no physical USB restart, wall-clock delay, or hardware.
+Use synthetic monotonically assigned generation IDs in the test fixture. The runtime, not a freshly constructed Decoder, owns decoder-instance generation. Advance the relevant generation before publishing the first row from the new generation, and invalidate pending old-generation candidates before matching. These tests are synchronous and require no physical USB restart, wall-clock delay, or hardware.
 
 ## 8. Bounded replay / CI requirements
 
@@ -158,36 +171,16 @@ Use synthetic monotonically assigned generation IDs in the test fixture. The run
 
 1. Pure timestamp helper arithmetic tests pass, including the exclusive-end one-sample case and fractional sample coordinates.
 2. Existing decoder suite passes unchanged.
-3. Block-size replay produces identical frame pixels and equivalent timestamps.
-4. Completed-line metadata identifies the exact delayed comb middle row for NTSC and PAL.
-5. Field rollover, epoch reset and final-row drain tests pass.
-6. Callback-disabled output remains byte-identical to baseline.
-7. Two decoder instances demonstrate independent sync/field state.
-8. Input-stream discontinuity is isolated from decoder `stream_epoch`; no pre-gap record survives into a new input generation.
-9. Decoder replacement changes the runtime-owned instance generation; records from the old instance cannot match even when local counters restart at identical values.
-10. Equal local counters across sources/generations never permit cross-matching.
-11. CI has a bounded timeout and machine-checked pass/fail.
+3. Block-size replay produces identical frame pixels, equivalent source-line timestamps, and equivalent row-completion sample coordinates/times; callback host-arrival time is recorded separately and is not a chunk-invariance gate.
+4. The live timestamp integration passes at 20 MS/s and 40 MS/s, with the configured FIR group-delay correction or explicit calibration bias accounted for.
+5. Completed-line metadata identifies the exact delayed comb middle row for NTSC and PAL.
+6. Field rollover, epoch reset and final-row drain tests pass.
+7. Callback-disabled output remains byte-identical to baseline.
+8. Two decoder instances demonstrate independent sync/field state.
+9. Input-stream discontinuity is isolated from decoder `stream_epoch`; no pre-gap record survives into a new input generation.
+10. Decoder replacement changes the runtime-owned instance generation; records from the old instance cannot match even when local counters restart at identical values.
+11. Equal local counters across sources/generations never permit cross-matching.
+12. CI has a bounded timeout and machine-checked pass/fail.
 
 **Not claimed:** no implementation, build, unit-test execution, recorded RF replay, Pi 5 test or hardware validation is included in this design deliverable.
 
-
-### 7.1 Runtime-owned identity generations
-
-Local decoder counters are not globally unique and may restart when a decoder or front-end is replaced. Do not use `field_sequence`, `line_idx`, or `stream_epoch` as a cross-instance identity.
-
-Every queued line observation used by registration/fusion must carry both:
-
-- **decoder-instance generation:** assigned by the owning runtime whenever a Decoder instance is created/replaced;
-- **input-stream generation:** advanced by the owning runtime on input discontinuity, receiver restart, or stream replacement, independently of the decoder's re-phase `stream_epoch`.
-
-These are identity/validity tokens, not timing corrections. The owner must advance them before accepting records from the new generation. The generation values need only be unique within the lifetime of the relevant runtime queue; no global UUID service is required.
-
-Add deterministic cases:
-
-1. **Input discontinuity with unchanged decoder epoch:** queue pre-gap line records, advance input-stream generation without changing `stream_epoch`, then feed post-gap rows. Assert no pre-gap observation can be paired with or emitted alongside a post-gap row.
-2. **Decoder replacement with counters restarted:** queue observations from decoder generation A, replace the decoder with generation B whose local field/line/epoch counters restart at their initial values, and assert all A records are rejected from B's registration window.
-3. **Equal local counters, different generations:** create two decoder instances with equal `field_sequence`, `line_idx`, and `stream_epoch`; assert their records cannot cross-match because decoder-instance generations differ.
-4. **Two-decoder independence:** extend the existing interleaved test to assert both generation tokens are present and that matching local counters never establish shared identity.
-5. **Generation transition ordering:** advance the relevant generation before publishing the first new-generation row; verify queued old-generation candidates are invalidated deterministically and no mixed-generation output is produced.
-
-The tests should use small synthetic integer generation IDs. They must not assume a fresh Decoder can generate a process-wide unique ID itself. The decoder owns its local synchronization state; the runtime owns instance and input-stream lifecycle identity.
