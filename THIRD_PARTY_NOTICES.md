@@ -109,13 +109,12 @@ independent third-party components. Exact pins and source-path provenance are tr
 
 - **libusb** — submodule `third_party/libusb`, pinned at
   `15a7ebb4d426c5ce196684347d2b7cafad862626` (version 1.0.29), under GNU LGPL version 2.1.
-  The upstream `COPYING` file is retained in the submodule. The Android build compiles libusb
-  as a static library (`usb-1.0-static`) and links it into devourer. The fork README points to
-  `Auburn/fpvDROID` for distribution; its published `v0.1.1` and `main-latest` release
-  metadata lists APK assets only, with no relinkable object files or relink kit. The source tag
-  and submodule pins are public, but the APK bytes and whether the delivered source/build
-  materials satisfy LGPL-2.1 §6 have not been verified. This remains an unresolved release gate,
-  not a finding of non-compliance.
+  The upstream `COPYING` file is retained in the submodule. The Android build now compiles libusb
+  as a separate `libusb-1.0.so` shared library and packages it beside `libfpvdroid.so`; the app
+  library records a dynamic dependency on it. Android CI verifies both conditions. Recipients
+  can modify the interface-compatible libusb source and rebuild/re-sign the app using the
+  documented toolchain. This is the intended LGPL-2.1 §6(b) shared-library mechanism, subject
+  to successful CI and verification of a fork-built release APK.
 - **HDZero OSD font** — `android/app/src/main/assets/osd/BTFL_000.bmp`, the Betaflight OSD font
   from [hdzero-goggle](https://github.com/hd-zero/hdzero-goggle)
   (`mkapp/app/resource/OSD/FC/BTFL_000.bmp`), unmodified. Its blob matches the upstream file;
