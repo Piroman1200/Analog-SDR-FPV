@@ -108,11 +108,13 @@ public:
   // it took of the colour is given back, unless that is switched off (DecoderOpts::filter_colour).
   void filtered_by(ChannelFilter::Shape f) { filter_colour.set_filter(o.filter_colour ? f : ChannelFilter::Shape{}); }
   void set_line_sink_identity(const LineSinkIdentity &identity) {
-    if (identity.input_stream_generation == line_identity.input_stream_generation &&
+    if (identity.valid == line_identity.valid &&
+        identity.input_stream_generation == line_identity.input_stream_generation &&
         identity.decoder_instance_generation == line_identity.decoder_instance_generation) return;
     line_identity = identity;
-    // A runtime generation boundary invalidates every pending delayed comb candidate.
+    // A runtime generation boundary invalidates delayed comb candidates and PAL/notch line history.
     sep.forget();
+    drawer.set_std(*std_);
   }
 
   // A block of discriminator output, MHz.
@@ -565,6 +567,7 @@ private:
     l.holdover = hold.holding();
     l.input_stream_generation = line_identity.input_stream_generation;
     l.decoder_instance_generation = line_identity.decoder_instance_generation;
+    l.identity_valid = line_identity.valid;
     if (const auto t = tracked_line_origin_time(blk_end, ls, fs, source_blk_t)) {
       l.source_line_time_estimate = *t;
       l.source_line_time_valid = true;
@@ -587,7 +590,7 @@ private:
       done.field_parity = l.field; done.field_sequence = l.field_sequence; done.picture_row = l.k;
       done.decoder_line_index = l.decoder_line_index; done.stream_epoch = l.stream_epoch;
       done.input_stream_generation = l.input_stream_generation;
-      done.decoder_instance_generation = l.decoder_instance_generation;
+      done.decoder_instance_generation = l.decoder_instance_generation; done.identity_valid = l.identity_valid;
       done.line_grid_sample = l.ls; done.source_line_time_estimate = l.source_line_time_estimate;
       done.source_line_time_valid = l.source_line_time_valid;
       done.completion_line_index = l.decoder_line_index; done.samples_valid = samples_valid;
@@ -607,7 +610,7 @@ private:
     at.field = l.field; at.k = l.k; at.epoch = l.stream_epoch;
     at.decoder_line_index = l.decoder_line_index; at.field_sequence = l.field_sequence;
     at.input_stream_generation = l.input_stream_generation;
-    at.decoder_instance_generation = l.decoder_instance_generation;
+    at.decoder_instance_generation = l.decoder_instance_generation; at.identity_valid = l.identity_valid;
     at.line_grid_sample = l.ls; at.source_line_time_estimate = l.source_line_time_estimate;
     at.source_line_time_valid = l.source_line_time_valid;
     at.hsync_locked = l.hsync_locked; at.holdover = l.holdover;
@@ -626,6 +629,7 @@ private:
           done.stream_epoch = completed.epoch;
           done.input_stream_generation = completed.input_stream_generation;
           done.decoder_instance_generation = completed.decoder_instance_generation;
+          done.identity_valid = completed.identity_valid;
           done.line_grid_sample = completed.line_grid_sample;
           done.source_line_time_estimate = completed.source_line_time_estimate;
           done.source_line_time_valid = completed.source_line_time_valid;
