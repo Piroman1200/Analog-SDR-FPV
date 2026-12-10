@@ -66,8 +66,8 @@ The exact source tag and submodule pins are publicly available. However, the APK
 ## CI evidence
 
 - PR: https://github.com/Piroman1200/Analog-SDR-FPV/pull/62
-- Workflow run: https://github.com/Piroman1200/Analog-SDR-FPV/actions/runs/48615854314
-- Artifact: `kestrel-compiler-include-audit` (raw compiler trace and include-closure files; artifact retention is 30 days).
+- Workflow run: https://github.com/Piroman1200/Analog-SDR-FPV/actions/runs/48616683198
+- Artifact: `kestrel-compiler-include-audit` (artifact ID `16437933368`; raw compiler trace, combined closure, separate 125-file HALBB and 75-file HALRF closures, and 55 compiled translation units; retention is 30 days).
 - Both Kestrel object targets compiled successfully. The run's separate Android test job was cancelled by a subsequent branch update; this audit job itself completed successfully.
 
 ## Remaining work
