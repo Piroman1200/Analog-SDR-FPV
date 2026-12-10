@@ -345,7 +345,7 @@ class MainActivity : Activity(), MenuView.Listener, UsbLink.Events {
     private fun channelHz(): Double {
         if (settings.exactFrequencyMode && !settings.hdzero && settings.exactFrequencyMhz > 0) {
             val mhz = settings.exactFrequencyMhz + settings.frequencyCorrectionMhz
-            return if (mhz.isFinite() && mhz in 5300.0..6000.0) mhz * 1e6 else 0.0
+            return if (mhz.isFinite() && mhz in Settings.MIN_TUNE_MHZ..Settings.MAX_TUNE_MHZ) mhz * 1e6 else 0.0
         }
         val mhz = settings.channelMhz
         if (mhz <= 0) return 0.0
