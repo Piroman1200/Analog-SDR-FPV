@@ -565,12 +565,14 @@ private:
     l.field_sequence = field_sequence;
     l.hsync_locked = locked;
     l.holdover = hold.holding();
-    l.input_stream_generation = line_identity.input_stream_generation;
-    l.decoder_instance_generation = line_identity.decoder_instance_generation;
-    l.identity_valid = line_identity.valid;
-    if (const auto t = tracked_line_origin_time(blk_end, ls, fs, source_blk_t)) {
-      l.source_line_time_estimate = *t;
-      l.source_line_time_valid = true;
+    if (line_sink) {
+      l.input_stream_generation = line_identity.input_stream_generation;
+      l.decoder_instance_generation = line_identity.decoder_instance_generation;
+      l.identity_valid = line_identity.valid;
+      if (const auto t = tracked_line_origin_time(blk_end, ls, fs, source_blk_t)) {
+        l.source_line_time_estimate = *t;
+        l.source_line_time_valid = true;
+      }
     }
     const bool picture = in_picture(l.k);
     if (picture && locked && !own && !hold.holding()) levels.measure(R, ls);
