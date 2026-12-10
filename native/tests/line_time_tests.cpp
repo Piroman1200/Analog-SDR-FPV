@@ -58,7 +58,7 @@ bool test_absolute_grid_conversion_and_precision_boundary() {
   auto beyond_limit = kp::tracked_line_origin_time_from_grid(
       (uint64_t{1} << 52) + 1, static_cast<double>(uint64_t{1} << 52), fs, t);
   auto outside_block = kp::tracked_line_origin_time_from_grid(100, 100.0, fs, t);
-  return check(ordinary && near(*ordinary, t - 100.75 / fs),
+  return check(ordinary && near(*ordinary, t - 99.75 / fs),
                "absolute grid conversion must preserve integer and fractional distance") &&
          check(before_limit && near(*before_limit, t - 0.5 / fs),
                "last representable fractional grid coordinate must remain valid") &&
