@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "decoder_tests.h"
+#include "line_separator.h"
 
 struct SeenLine {
   int field_parity;
@@ -92,6 +93,57 @@ static void completed_lines_keep_the_delayed_rows_metadata() {
 }
 
 // Installing a no-op LineSink must not change the existing frame callback's pixels or frame count.
+static void separator_preserves_missing_sample_and_pal_metadata() {
+  for (const Tv *tv : kBothTv) {
+    FilterColour filter(kFs);
+    LineSeparator sep(kFs, 720, filter);
+    sep.set_std(tv->std);
+    SampleRings empty_ring;
+    const int lag = tv == &kPalTv ? 2 : 1;
+    std::vector<uint32_t> row(720);
+    LineSeparator::Place completed;
+    bool emitted = false;
+    for (int k = 0; k <= lag; ++k) {
+      LineSeparator::Place at;
+      at.field = 0; at.k = k; at.epoch = 7; at.field_sequence = 11;
+      at.decoder_line_index = static_cast<uint64_t>(k);
+      at.input_stream_generation = 3; at.decoder_instance_generation = 4;
+      at.line_grid_sample = 10000.0 + k * kFs * tv->std.T_us * 1e-6;
+      CHECK(!sep.take(empty_ring, at.line_grid_sample, at, 1.0f, LevelPair{-1.0f, 0.0f}));
+      LineColour colour;
+      colour.v_switched = (k % 2) == 0;
+      sep.refer(colour);
+      emitted = sep.draw(row.data(), &completed);
+      if (k < lag) CHECK(!emitted);
+    }
+    CHECK(emitted);
+    CHECK(completed.k == 0);
+    CHECK(!completed.samples_valid);
+    CHECK(!completed.colour_valid);
+    CHECK(row.front() == 0xff000000u);
+    CHECK(completed.pal_v_switched == (tv == &kPalTv));
+
+    // forget() must discard all delayed candidates; the next emission belongs wholly to the new epoch.
+    sep.forget();
+    emitted = false;
+    for (int k = 0; k <= lag; ++k) {
+      LineSeparator::Place at;
+      at.field = 0; at.k = k; at.epoch = 8; at.field_sequence = 12;
+      at.decoder_line_index = static_cast<uint64_t>(100 + k);
+      at.input_stream_generation = 5; at.decoder_instance_generation = 6;
+      at.line_grid_sample = 20000.0 + k * kFs * tv->std.T_us * 1e-6;
+      CHECK(!sep.take(empty_ring, at.line_grid_sample, at, 1.0f, LevelPair{-1.0f, 0.0f}));
+      sep.refer(LineColour{});
+      emitted = sep.draw(row.data(), &completed);
+      if (k < lag) CHECK(!emitted);
+    }
+    CHECK(emitted);
+    CHECK(completed.k == 0 && completed.epoch == 8 && completed.field_sequence == 12);
+    CHECK(completed.input_stream_generation == 5 && completed.decoder_instance_generation == 6);
+    CHECK(!completed.samples_valid);
+  }
+}
+
 static std::map<std::pair<uint64_t, int64_t>, double> source_times_for(double fs_in, size_t block_size,
                                                                         const Signal &signal) {
   std::map<std::pair<uint64_t, int64_t>, double> times;
@@ -185,6 +237,7 @@ static void an_unused_line_sink_is_pixel_neutral() {
 
 int main() {
   completed_lines_keep_the_delayed_rows_metadata();
+  separator_preserves_missing_sample_and_pal_metadata();
   source_time_is_invariant_to_rate_and_block_size();
   runtime_generation_change_discards_pending_comb_rows();
   an_unused_line_sink_is_pixel_neutral();
