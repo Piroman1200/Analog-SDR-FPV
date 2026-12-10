@@ -176,6 +176,8 @@ if(NOT ANDROID)
   target_link_libraries(kp_hdz_tests PRIVATE fpvdroid_dsp hdz_dsp)
   target_compile_options(kp_hdz_tests PRIVATE -O2 -Wall -Wextra)
   add_test(NAME hdz COMMAND kp_hdz_tests)
+  # The synthetic HDZero suite is substantially slower under ASan/UBSan; keep a per-test allowance.
+  set_tests_properties(hdz PROPERTIES TIMEOUT 1200)
   if(FPVDROID_RADIO)
     # ... and one HDZero watch's decoder as the radio runs it (radio/hdz_watch.h): the adapter's banks in, pictures
     # out of its threads. With the radio: it reads the adapter's words (wifi-sdr)
