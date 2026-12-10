@@ -66,7 +66,7 @@ No application code changed in this task. This is a source-backed architecture a
 
 | Stage | Work | Exit criteria |
 |---|---|---|
-| 0. Baseline and provenance | Preserve PR #22 root GPL-2.0-only correction; finish the UP-001 Realtek HAL file-level inventory and track the libusb LGPL static-link release check | Root project license and source lineage documented; vendor C/header notices inventoried without flattening mixed licenses; distribution follow-up tracked |
+| 0. Baseline and provenance | Preserve PR #22 root GPL-2.0-only correction; finish UP-001's transitive Kestrel header include-closure/notice check and track the libusb LGPL static-link release check | Root project license and source lineage documented; all 51 selected vendor C notices inventoried; actual included headers classified without flattening mixed licenses; distribution follow-up tracked |
 | 1. Single-receiver instrumentation | Establish repeatable recordings, lock/recovery, CPU, memory, USB-drop and glass-to-screen latency measurements | Reproducible baseline on supported RTL8812BU hardware; current tests pass |
 | 2. Decoder line interface | Add an optional final-line callback at the point a field row becomes final; expose pixels, width, field/line identity, standard/parity and sample timestamp; retain FrameSink unchanged | Existing decoder tests and output remain unchanged when callback is absent; callback lifetime and comb latency tested |
 | 3. Two-receiver acquisition | Open and identify two physical adapters deterministically; run independent Radio/FrontEnd instances and bounded queues | Both streams remain stable; no cross-coupled sync state; per-adapter loss/restart diagnostics |
@@ -165,7 +165,7 @@ The reviewer queue has now produced three additional open, unmerged documentatio
 
 | Work package | Pull request | Integration status |
 |---|---:|---|
-| UP-001 upstream/provenance audit | #29 | PARTIAL / BLOCKED; Realtek Kestrel HAL file-level C/header inventory still required; libusb LGPL static-link check remains a separate release follow-up |
+| UP-001 upstream/provenance audit | #29 | PARTIAL / BLOCKED; all 51 selected C sources inventoried (48 GPLv2, 3 BSD-3-Clause); actual include closure/header notices remain open; libusb LGPL static-link check separate |
 | HW-001 RTL8812BU adapter feasibility | #30 | Submitted; CF-924AC V2 remains conditional pending exact VID:PID / board enumeration; BL-M8812EU2 is not a drop-in for the current 8812BU path |
 | TEST-001 replay/regression strategy | #31 | Submitted; useful test/CI plan, but no build or test run is claimed |
 
