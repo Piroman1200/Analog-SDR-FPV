@@ -55,7 +55,7 @@ static void completed_lines_keep_the_delayed_rows_metadata() {
         CHECK(line.row_completion_time_valid);
         CHECK(line.row_completion_time_estimate > line.source_line_time_estimate);
         CHECK(std::abs(line.source_line_time_estimate -
-                       (kT0 + (line.line_grid_sample - 11.0) / kFs)) < 1e-9);
+                       (kT0 + (line.line_grid_sample - 11.5) / kFs)) < 1e-9);
         CHECK(line.completion_line_index >= line.decoder_line_index);
         CHECK(line.completion_line_index - line.decoder_line_index ==
               (comb ? (tv == &kPalTv ? 2u : 1u) : 0u));
@@ -181,7 +181,7 @@ static std::map<std::pair<uint64_t, int64_t>, double> source_times_for(double fs
                 CHECK(line.source_line_time_valid);
                 CHECK(line.row_completion_time_valid);
                 CHECK(std::abs(line.source_line_time_estimate -
-                               (kT0 + (line.line_grid_sample - 11.0) / kFs)) < 1e-9);
+                               (kT0 + (line.line_grid_sample - 11.5) / kFs)) < 1e-9);
                 times[{line.field_sequence, line.picture_row}] = line.source_line_time_estimate;
               });
   std::vector<float> block;
