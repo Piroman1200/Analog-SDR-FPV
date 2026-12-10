@@ -25,6 +25,8 @@ internal class SpectrumPage(
     private val dji: Segmented
     private val frequencyMode: Segmented
     private val correctionText: android.widget.TextView
+    private val correctionMinus: PillButton
+    private val correctionPlus: PillButton
     private val graph = SpectrumView(ctx).apply { onPick = { pick(it) } }
     private val sweepButton = PillButton(ctx, "Sweep").apply { setOnClickListener { on.onSweep(true) } }
     private val sweepText = label(ctx, "", 12.5f, Skin.TEXT_2)
@@ -64,16 +66,16 @@ internal class SpectrumPage(
             sync()
         }.apply { label = "Tune" }
         frequencyRow.addView(frequencyMode, LinearLayout.LayoutParams(dpi(190f), dpi(BandPickers.ROW_DP)))
-        val minus = PillButton(ctx, "−0.1").apply {
+        correctionMinus = PillButton(ctx, "−0.1").apply {
             setOnClickListener { adjustCorrection(-0.1f) }
         }
-        frequencyRow.addView(minus, LinearLayout.LayoutParams(-2, dpi(36f)).apply { marginStart = dpi(8f) })
+        frequencyRow.addView(correctionMinus, LinearLayout.LayoutParams(-2, dpi(36f)).apply { marginStart = dpi(8f) })
         correctionText = label(ctx, "Correction +0.0 MHz", 11.5f, Skin.TEXT_2)
         frequencyRow.addView(correctionText, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dpi(8f) })
-        val plus = PillButton(ctx, "+0.1").apply {
+        correctionPlus = PillButton(ctx, "+0.1").apply {
             setOnClickListener { adjustCorrection(0.1f) }
         }
-        frequencyRow.addView(plus, LinearLayout.LayoutParams(-2, dpi(36f)))
+        frequencyRow.addView(correctionPlus, LinearLayout.LayoutParams(-2, dpi(36f)))
         page.addView(frequencyRow, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dpi(8f) })
         // the graph takes whatever height the card has left (the page fills the card: MenuView.scrolling)
         page.addView(graph, LinearLayout.LayoutParams(-1, 0, 1f).apply { topMargin = dpi(10f) })
@@ -105,7 +107,9 @@ internal class SpectrumPage(
         } else 0.0
         frequencyMode.select(if (s.exactFrequencyMode) 1 else 0)
         correctionText.text = "Correction %+.1f MHz".format(s.frequencyCorrectionMhz)
-        correctionText.visibility = if (s.exactFrequencyMode) View.VISIBLE else View.INVISIBLE
+        correctionText.visibility = if (s.exactFrequencyMode) View.VISIBLE else View.GONE
+        correctionMinus.visibility = if (s.exactFrequencyMode) View.VISIBLE else View.GONE
+        correctionPlus.visibility = if (s.exactFrequencyMode) View.VISIBLE else View.GONE
         showChips()
     }
 
