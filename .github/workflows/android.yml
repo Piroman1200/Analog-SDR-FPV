@@ -164,6 +164,23 @@ jobs:
       - name: Android unit tests and debug APK
         run: nix-shell --run "cd android && gradle --no-daemon testDebugUnitTest assembleDebug"
 
+      # libusb is LGPL-2.1: keep it a separately loadable shared object in the APK so recipients
+      # can substitute a modified, interface-compatible libusb and rebuild/re-sign the application.
+      - name: Verify LGPL shared-library packaging
+        run: |
+          set -euo pipefail
+          apk=android/app/build/outputs/apk/debug/app-debug.apk
+          tmp=$(mktemp -d)
+          unzip -q "$apk" 'lib/*/libusb-1.0.so' 'lib/*/libfpvdroid.so' -d "$tmp"
+          mapfile -t usb_libs < <(find "$tmp/lib" -type f -name 'libusb-1.0.so' | sort)
+          mapfile -t app_libs < <(find "$tmp/lib" -type f -name 'libfpvdroid.so' | sort)
+          test "${#usb_libs[@]}" -gt 0
+          test "${#app_libs[@]}" -gt 0
+          for app_lib in "${app_libs[@]}"; do
+            readelf -d "$app_lib" | grep -F 'Shared library: [libusb-1.0.so]'
+          done
+          echo "Verified: APK contains libusb-1.0.so separately and libfpvdroid.so depends on it."
+
   licensing-audit:
     name: Compiler-resolved Kestrel license include closure
     runs-on: ubuntu-latest
