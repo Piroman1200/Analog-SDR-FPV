@@ -41,8 +41,8 @@ namespace kp {
 class Decoder {
 public:
   // picture: the switches, which whoever owns the decoder may change at any time (FrontEnd::set_picture)
-  Decoder(double fs, FrameSink sink, const DecoderOpts &o, const std::atomic<PictureOpts> &picture)
-      : fs(fs), sink(std::move(sink)), o(o), picture(picture), levels(fs, o.follow_levels), filter_colour(fs),
+  Decoder(double fs, FrameSink sink, LineSink line_sink, const DecoderOpts &o, const std::atomic<PictureOpts> &picture)
+      : fs(fs), sink(std::move(sink)), line_sink(std::move(line_sink)), o(o), picture(picture), levels(fs, o.follow_levels), filter_colour(fs),
         drawer(o.width, fs, filter_colour), sep(fs, o.width, filter_colour), burst(o.hold), filt(fs, o.colour),
         snap(filt), flip(fs), hold(fs, o.coast ? o.coast_s : 0) {
     acq.resize(static_cast<size_t>(fs * kAcqS));
@@ -132,6 +132,7 @@ public:
 private:
   double fs;
   FrameSink sink;
+  LineSink line_sink;
   DecoderOpts o;
   const std::atomic<PictureOpts> &picture;
   PictureOpts pic;  // ... as of the start of the line being received (refresh_switches)
@@ -181,7 +182,8 @@ private:
   bool prev_line_vsync = false;
   std::optional<FieldStart> pending_start;  // a field start found, which waits for the lines after it (close_line)
   FieldRhythm rhythm;  // fpvDROID: the vertical flywheel (DecoderOpts::flywheel): where a field is due to begin
-  uint64_t fields_coasted = 0, starts_put_right = 0;\n  uint64_t field_sequence = 0;
+  uint64_t fields_coasted = 0, starts_put_right = 0;
+  uint64_t field_sequence = 0;
   std::vector<float> acq;  // acquisition's stretch of the sync path (kAcqS)
   size_t acq_n = 0;
   bool acquiring = true;
@@ -531,6 +533,11 @@ private:
     l.k = line_idx - field_line0 - std_->window.first_line;
     l.field = cur_field;
     l.own = own;
+    l.decoder_line_index = static_cast<uint64_t>(line_idx);
+    l.stream_epoch = stream_epoch;
+    l.field_sequence = field_sequence;
+    l.hsync_locked = locked;
+    l.holdover = hold.holding();
     const bool picture = in_picture(l.k);
     if (picture && locked && !own && !hold.holding()) levels.measure(R, ls);
     if (comb) comb_line(l, picture, locked);
@@ -541,7 +548,11 @@ private:
   void notch_line(LineInfo &l, bool locked) {
     l.colour = colour(filt.burst(R, l.ls), locked);
     const LevelPair lv = drawn_against(l);
-    drawer.draw(field_row(l.k), R, l, DrawParams{levels.sign, lv.tip, lv.blank, filt.cdel()});
+    uint32_t *row = field_row(l.k);
+    drawer.draw(row, R, l, DrawParams{levels.sign, lv.tip, lv.blank, filt.cdel()});
+    if (line_sink) line_sink(CompletedLine{row, o.width, std_ == &kPal, l.field, l.field_sequence, l.k,
+                                           l.decoder_line_index, l.stream_epoch, l.ls, l.hsync_locked, l.holdover,
+                                           l.colour.on, l.colour.v_switched});
     row_drawn(l.k);
   }
 
@@ -760,6 +771,7 @@ private:
     cur_field = s.kind;
     field_line0 = s.line;
     fields_seen++;
+    ++field_sequence;
     if (s.kind == 0) haveB = false;  // a frame is A then B
     begin_field();
   }
@@ -843,7 +855,8 @@ private:
 };
 
 // ---- front end: its two halves made, and decode()'s (demod()'s is in demod.cpp) --------------------------
-FrontEnd::FrontEnd(double fs_in, double shift_hz, FrameSink sink, const DecoderOpts &o, const PictureOpts &p,\n                   LineSink line_sink)
+FrontEnd::FrontEnd(double fs_in, double shift_hz, FrameSink sink, const DecoderOpts &o, const PictureOpts &p,
+                   LineSink line_sink)
     : _fs_in(fs_in), _fs_out(fs_in >= 40e6 ? fs_in / 2 : fs_in), _decimate(fs_in >= 40e6), _picture(p) {
   for (int i = 0; i < kHb; i++) {
     const int k = i - kHb / 2;
