@@ -622,10 +622,11 @@ class MainActivity : Activity(), MenuView.Listener, UsbLink.Events {
         val dropped = st.streamDropped + st.queueDropped + st.decodeDropped   // lost anywhere on the way, for the Signal tab
 
         val undecoded = st.undecodedMode?.let { undecodedModeAdvice(it) }
-        val name = if (settings.exactFrequencyMode && !st.hdzero) null else channelAt(watchHz / 1e6)?.name
+        val exactTuning = settings.exactFrequencyMode && !st.hdzero && settings.exactFrequencyMhz > 0
+        val name = if (exactTuning) null else channelAt(watchHz / 1e6)?.name
         val where = (if (st.hdzero) "HDZero " else "") + (if (name != null) "$name · " else
-            if (settings.exactFrequencyMode && !st.hdzero) "Exact · " else "") +
-            if (settings.exactFrequencyMode && !st.hdzero) "%.2f MHz".format(watchHz / 1e6)
+            if (exactTuning) "Exact · " else "") +
+            if (exactTuning) "%.2f MHz".format(watchHz / 1e6)
             else "${(watchHz / 1e6).roundToInt()} MHz"   // finite: RadioStatus
         val stats = buildString {
             append(if (st.usb3) "USB 3" else "USB 2")
