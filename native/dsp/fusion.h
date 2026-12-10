@@ -10,8 +10,8 @@
 namespace kp::fusion {
 
 struct SourceLine {
-  const uint32_t *pixels = nullptr;
-  // One quality and eligibility value per output region.
+  // Borrowed RGBX pixels in the shared, registered output coordinate system; valid for this call.\n  std::span<const uint32_t> pixels;
+  // One normalized quality score [0, 1] and hard eligibility flag per output region.
   std::span<const float> quality;
   std::span<const uint8_t> eligible;
 };
@@ -29,7 +29,7 @@ public:
   // Fuse one pair of corresponding, already-registered lines.
   // quality values are caller-computed and comparable between sources in [0, 1].
   // Returns false for malformed inputs; output is not modified in that case.
-  bool fuse(const SourceLine &a, const SourceLine &b, uint32_t *output, int width);
+  bool fuse(const SourceLine &a, const SourceLine &b, std::span<uint32_t> output);
 
   void reset();
 
@@ -41,7 +41,7 @@ private:
   };
 
   SelectorOptions _options;
-  int _width = 0;
+  size_t _width = 0;
   std::vector<RegionState> _regions;
 };
 
