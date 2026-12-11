@@ -49,7 +49,28 @@ The two Pi 5 USB 3 ports are specified for simultaneous 5 Gbit/s operation, but 
 
 ### Compute and memory budget
 
-No defensible per-receiver CPU or RAM figure can be derived from source inspection alone. The DSP uses optimized C++ (-O3 -ffast-math); the radio has separate USB, DSP and decoder threads, and existing thread-placement code already has Linux scheduling support. Multi-receiver operation multiplies acquisition and decode work and may contend for the four CPU cores. Frame buffers are relatively small compared with the continuous IQ stream, but queues and per-receiver DSP state must be measured under sustained load.
+A source-level estimate is now possible for the analog FM front end, although it is not a substitute for an AArch64 benchmark.
+
+The Pi 5's four 2.4 GHz Cortex-A76 cores have 128-bit NEON/ASIMD. Arm's optimization guide lists two Q-form FP multiply-accumulate instructions per cycle across the two FP/ASIMD pipelines. At four FP32 lanes and two FLOPs per fused multiply-add, that gives an idealized peak of 16 FLOPs/cycle/core, or **38.4 GFLOP/s per core and 153.6 GFLOP/s across four cores**. This is a roofline, not a sustained application rate; scalar dependencies, loads/stores, branches, integer work and thermal/power limits reduce usable throughput.
+
+For one analog path at 40 MS/s, the source-level arithmetic estimate for FrontEnd::demod is:
+
+| Stage | Approximate scalar arithmetic |
+|---|---:|
+| DC removal and complex frequency mixer at 40 MS/s | 0.4 GFLOP/s |
+| 23-tap half-band decimator, 40 to 20 MS/s | 1.0 GFLOP/s |
+| FM discriminator and polynomial atan2 approximation at 20 MS/s | 0.4–0.6 GFLOP/s |
+| Adaptive 23-tap channel filter at 20 MS/s, when enabled | +1.3–1.4 GFLOP/s |
+| **Front end, channel filter off** | **1.8–2.0 GFLOP/s** |
+| **Front end, channel filter on** | **3.1–3.4 GFLOP/s** |
+
+These are operation counts from the visible loops, not measured instruction counts. The half-band loop is explicitly vectorized four outputs at a time; the adaptive channel-filter FIR is scalar and is only active when the sync is noisy. The estimate excludes the composite-video decoder, RF unpack/repair, queueing, display and OS overhead.
+
+For two antenna paths decoded independently from the same RTL8812BU capture bank, double the front-end arithmetic: approximately **3.6–4.0 GFLOP/s with channel filters off** and **6.2–6.8 GFLOP/s with both filters active**. That is not large compared with the chip's ideal aggregate FP peak. However, the application uses separate DSP and decoder threads per path. Two paths therefore create four latency-sensitive processing threads on four CPU cores, before accounting for USB, display, UI and the OS. The decoder's per-sample sync, colour and line reconstruction work is not represented in the FLOP estimate and may be the limiting stage.
+
+**Assessment:** one analog path at 40 MS/s is likely within the Pi 5's CPU capability. Two independent A/B paths at 40 MS/s are plausible, especially with the adaptive channel filters normally out, but cannot be called safe without measuring per-thread utilization and queue growth. Two paths at 20 MS/s are a more conservative first target. The current radio's load/drop monitoring and 40-to-20 MS/s fallback are useful safeguards, but the dual-path implementation must prevent one decoder from starving the other.
+
+The Pi 5's published Geekbench 6 results are around 764 single-core and 1,604 multi-core; these are only broad CPU reference points, not a predictor for this workload: https://www.raspberrypi.com/news/benchmarking-raspberry-pi-5/.
 
 Use a Pi 5 with **at least 4 GB RAM** for initial engineering tests; 8 GB is preferable if running profiling, display and logging tools alongside the receiver. This is a practical test recommendation, not a measured minimum. Enable active cooling and a stable 5 V supply during sustained full-load tests.
 
