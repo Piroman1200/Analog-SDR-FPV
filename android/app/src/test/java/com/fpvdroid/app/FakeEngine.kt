@@ -85,6 +85,8 @@ class FakeEngine : Engine {
     var staticNoise = 0.15
     var videoLockFraction = 0.95
     var videoBurstErrorRad = 0.08
+    var videoSyncSnrDb = 18.0
+    var videoDecodedFrames = 36L
     var staticNoiseLines = 1000L
     var videoStd = Std("NTSC", 59.94)
     var dropped = 0L
@@ -376,6 +378,8 @@ class FakeEngine : Engine {
             put("static_noise", if (pic) staticNoise else 1.0)
             put("static_noise_lines", if (pic) staticNoiseLines else 0L)
             put("burst_error_rad", if (pic) videoBurstErrorRad else 0.0)
+            put("sync_snr_db", if (pic) videoSyncSnrDb else 0.0)
+            put("decoded_frames", if (pic) videoDecodedFrames else 0L)
             // (a mode not decoded has no rate: no picture of it is shown)
             val std = if (undecoded != null) Std("HDZero $undecoded", 0.0) else if (!locked) Std("", 0.0)
                 else if (watchHdz) hdzStd else videoStd
