@@ -8,7 +8,7 @@
 #include <vector>
 
 namespace {
-bool check(bool ok, const char *why) { if (!ok) std::cerr << "FAIL: " << why << '\\n'; return ok; }
+bool check(bool ok, const char *why) { if (!ok) std::cerr << "FAIL: " << why << '\n'; return ok; }
 kp::CompletedLine metadata(const uint32_t *p, bool pal = false) {
   kp::CompletedLine m{}; m.pixels = p; m.width = 64; m.pal = pal; m.field_parity = 0;
   m.picture_row = 42; m.identity_valid = true; m.samples_valid = true; m.hsync_locked = true;
@@ -82,6 +82,6 @@ int main() {
   options.region_pixels = 3;
   if (!check(!kp::fusion::estimate_quality_pair(a, clean, b, noisy, options).compatible,
              "unsupported region width accepted")) return 1;
-  std::cout << "Fusion quality tests passed\\n";
+  std::cout << "Fusion quality tests passed\n";
   return 0;
 }
