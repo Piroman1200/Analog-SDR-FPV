@@ -137,6 +137,17 @@ bool paired_row_correspondence_gates() {
   score_line_pair_regions(a, ma, b, mb, options, qa, qb);
   if (!check(!qa[0].eligible && !qb[0].eligible, "PAL V-switch mismatch passed pair gate")) return false;
 
+  // PAL V-switch mismatch blocks colour selection, but not the decoder's grayscale fallback.
+  ma = valid_meta(); mb = valid_meta();
+  ma.pal = true; mb.pal = true;
+  ma.colour_valid = false; mb.colour_valid = false;
+  ma.pal_v_switch_compatible = false; mb.pal_v_switch_compatible = false;
+  ma.pal_v_switched = false; mb.pal_v_switched = true;
+  options.require_colour = false;
+  if (!check(score_line_pair_regions(a, ma, b, mb, options, qa, qb), "PAL grayscale pair malformed") ||
+      !check(qa[0].eligible && qb[0].eligible, "PAL V-switch mismatch blocked grayscale fallback")) return false;
+  options.require_colour = true;
+
   ma = valid_meta(); mb = valid_meta(); mb.source_line_time_seconds = -0.1;
   score_line_pair_regions(a, ma, b, mb, options, qa, qb);
   if (!check(qa[0].eligible && !qb[0].eligible, "stale candidate did not gate independently")) return false;
