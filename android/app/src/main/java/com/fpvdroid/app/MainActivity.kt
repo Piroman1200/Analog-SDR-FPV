@@ -606,6 +606,7 @@ class MainActivity : Activity(), MenuView.Listener, UsbLink.Events {
             val measurement = RetuneMeasurement(
                 frequencyHz = frequencyHz,
                 usableVideo = usable,
+                decodedFrames = video?.decodedFrames ?: 0L,
                 staticNoise = video?.staticNoise ?: 1f,
                 lockFraction = video?.lockFraction ?: 0f,
                 syncSnrDb = video?.syncSnrDb ?: 0f,
