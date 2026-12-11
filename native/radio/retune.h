@@ -1,0 +1,41 @@
+// SDR FPV: deterministic planning and ranking for a one-shot local analog-video retune.
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+#include <optional>
+#include <span>
+#include <vector>
+
+namespace kp {
+
+struct RetuneCandidate {
+  double frequency_hz = 0.0;
+  bool usable_video = false;
+  uint32_t decoded_frames = 0;
+  float static_noise = 1.0f;   // normalized [0,1], lower is cleaner
+  float lock_fraction = 0.0f;  // normalized [0,1]
+  float sync_snr_db = 0.0f;
+  bool colour_valid = false;   // supporting evidence, not a hard gate
+  float burst_error_rad = 0.0f;
+};
+
+struct RetuneRank {
+  std::size_t candidate_index = 0;
+  float score = 0.0f;
+};
+
+// Returns a low-to-high sweep plan, centred on centre_hz and bounded by both
+// centre_hz ± half_range_hz and the receiver's absolute tuning limits.
+// Frequencies are placed on a step grid relative to centre_hz; centre is included once.
+// Invalid/non-finite parameters return an empty plan.
+std::vector<double> local_retune_plan(double centre_hz, double half_range_hz,
+                                      double step_hz, double min_hz,
+                                      double max_hz);
+
+// A candidate must contain decoded video and a usable sync lock. RSSI is intentionally
+// absent: a strong carrier without a stable picture cannot win. Scores are heuristic
+// and intended for deterministic replay tuning, not calibrated RF measurements.
+std::optional<RetuneRank> best_retune_candidate(std::span<const RetuneCandidate> candidates) noexcept;
+
+}  // namespace kp
