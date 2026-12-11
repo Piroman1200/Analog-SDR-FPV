@@ -147,6 +147,38 @@ bool paired_row_correspondence_gates() {
   return check(qa[0].score > qb[0].score, "direct sync was not preferred over holdover");
 }
 
+bool extremes_and_determinism() {
+  std::array<uint32_t, 19> black{}, white{}, textured{};
+  black.fill(rgb(0)); white.fill(rgb(255));
+  for (std::size_t i = 0; i < textured.size(); ++i)
+    textured[i] = rgb(static_cast<uint8_t>((i * 47 + 13) & 255));
+  QualityOptions options{};
+  std::array<RegionQuality, 5> q_black{}, q_white{}, q_first{}, q_again{};
+  if (!check(score_line_regions(black, valid_meta(), options, q_black), "black row rejected") ||
+      !check(score_line_regions(white, valid_meta(), options, q_white), "white row rejected") ||
+      !check(score_line_regions(textured, valid_meta(), options, q_first), "textured row rejected") ||
+      !check(score_line_regions(textured, valid_meta(), options, q_again), "repeat textured row rejected"))
+    return false;
+  for (std::size_t i = 0; i < q_black.size(); ++i) {
+    if (!check(q_black[i].eligible && q_white[i].eligible && q_first[i].eligible,
+               "extreme or textured row marked ineligible") ||
+        !check(q_black[i].score >= 0.0f && q_black[i].score <= 1.0f &&
+               q_white[i].score >= 0.0f && q_white[i].score <= 1.0f &&
+               q_first[i].score >= 0.0f && q_first[i].score <= 1.0f,
+               "extreme or textured score outside [0,1]") ||
+        !check(q_first[i].score == q_again[i].score, "quality scoring is not deterministic"))
+      return false;
+  }
+  std::array<RegionQuality, 4> too_short{};
+  too_short.fill({0.75f, true});
+  if (!check(!score_line_pair_regions(black, valid_meta(), white, valid_meta(), options,
+                                      too_short, too_short),
+             "wrong paired output sizes accepted")) return false;
+  for (const auto &q : too_short)
+    if (!check(q.score == 0.75f && q.eligible, "malformed paired input modified output")) return false;
+  return true;
+}
+
 bool bounds_and_partial_region() {
   std::array<uint32_t, 19> pixels{};
   pixels.fill(rgb(90));
@@ -170,7 +202,8 @@ bool bounds_and_partial_region() {
 int main() {
   if (!clean_edge_beats_snow() || !noise_never_improves_score() ||
       !hard_gates() || !freshness_and_holdover_age_gates() ||
-      !paired_row_correspondence_gates() || !bounds_and_partial_region()) return 1;
+      !paired_row_correspondence_gates() || !extremes_and_determinism() ||
+      !bounds_and_partial_region()) return 1;
   std::cout << "Fusion quality tests passed\n";
   return 0;
 }
