@@ -608,7 +608,7 @@ class MainActivity : Activity(), MenuView.Listener, UsbLink.Events {
                 usableVideo = usable,
                 staticNoise = video?.staticNoise ?: 1f,
                 lockFraction = video?.lockFraction ?: 0f,
-                syncSnrDb = (st.snrDb ?: 0.0).toFloat(),
+                syncSnrDb = video?.syncSnrDb ?: 0f,
                 colourValid = video?.colour == true,
                 burstErrorRad = video?.burstErrorRad ?: 0f,
             )
