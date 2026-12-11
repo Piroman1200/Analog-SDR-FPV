@@ -6,7 +6,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
-#include <vector>
+
 
 namespace kp::fusion {
 namespace {
@@ -195,19 +195,28 @@ bool score_and_fuse_lines(RegionSelector &selector,
                           std::span<const uint32_t> pixels_b,
                           const LineQualityMetadata &metadata_b,
                           const QualityOptions &options,
+                          RegionFusionWorkspace workspace,
                           std::span<uint32_t> output) {
   if (pixels_a.size() < 3 || pixels_a.size() != pixels_b.size() ||
       output.size() != pixels_a.size() || !valid_options(options))
     return false;
 
   const std::size_t count = region_count(pixels_a.size(), options.region_pixels);
-  std::vector<RegionQuality> scores_a(count), scores_b(count);
+  if (workspace.scores_a.size() < count || workspace.scores_b.size() < count ||
+      workspace.quality_a.size() < count || workspace.quality_b.size() < count ||
+      workspace.eligible_a.size() < count || workspace.eligible_b.size() < count)
+    return false;
+
+  const auto scores_a = workspace.scores_a.first(count);
+  const auto scores_b = workspace.scores_b.first(count);
+  const auto quality_a = workspace.quality_a.first(count);
+  const auto quality_b = workspace.quality_b.first(count);
+  const auto eligible_a = workspace.eligible_a.first(count);
+  const auto eligible_b = workspace.eligible_b.first(count);
   if (!score_line_pair_regions(pixels_a, metadata_a, pixels_b, metadata_b,
                                options, scores_a, scores_b))
     return false;
 
-  std::vector<float> quality_a(count), quality_b(count);
-  std::vector<uint8_t> eligible_a(count), eligible_b(count);
   for (std::size_t i = 0; i < count; ++i) {
     quality_a[i] = scores_a[i].score;
     quality_b[i] = scores_b[i].score;

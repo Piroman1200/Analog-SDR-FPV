@@ -217,23 +217,44 @@ bool quality_adapter_drives_region_selector() {
     snow[i] = rgb(static_cast<uint8_t>(i % 2 ? 230 : 26));
   auto ma = valid_meta(), mb = valid_meta();
   kp::fusion::RegionSelector selector({4, 0.0f, 1});
+  std::array<RegionQuality, 8> scores_a{}, scores_b{};
+  std::array<float, 8> quality_a{}, quality_b{};
+  std::array<uint8_t, 8> eligible_a{}, eligible_b{};
+  kp::fusion::RegionFusionWorkspace workspace{scores_a, scores_b, quality_a, quality_b,
+                                               eligible_a, eligible_b};
   if (!check(kp::fusion::score_and_fuse_lines(selector, clean, ma, snow, mb,
-                                               {4, true}, output),
+                                               {4, true}, workspace, output),
              "quality adapter rejected valid registered rows")) return false;
   for (std::size_t i = 0; i < width; ++i)
     if (!check(output[i] == clean[i], "selector did not choose the cleaner source region")) return false;
 
+  for (int short_span = 0; short_span < 6; ++short_span) {
+    auto bad = workspace;
+    if (short_span == 0) bad.scores_a = bad.scores_a.first(7);
+    if (short_span == 1) bad.scores_b = bad.scores_b.first(7);
+    if (short_span == 2) bad.quality_a = bad.quality_a.first(7);
+    if (short_span == 3) bad.quality_b = bad.quality_b.first(7);
+    if (short_span == 4) bad.eligible_a = bad.eligible_a.first(7);
+    if (short_span == 5) bad.eligible_b = bad.eligible_b.first(7);
+    output.fill(0x12345678u);
+    if (!check(!kp::fusion::score_and_fuse_lines(selector, clean, ma, snow, mb,
+                                                  {4, true}, bad, output),
+               "adapter accepted undersized scratch span")) return false;
+    for (uint32_t pixel : output)
+      if (!check(pixel == 0x12345678u, "undersized workspace modified output")) return false;
+  }
+
   mb.picture_row++;
   output.fill(0xffffffffu);
   if (!check(kp::fusion::score_and_fuse_lines(selector, clean, ma, snow, mb,
-                                               {4, true}, output),
+                                               {4, true}, workspace, output),
              "quality adapter rejected a well-formed but ineligible pair")) return false;
   for (uint32_t pixel : output)
     if (!check(pixel == 0xff000000u, "ineligible pair did not produce safe black output")) return false;
 
   output.fill(0x12345678u);
   if (!check(!kp::fusion::score_and_fuse_lines(selector, clean, ma, snow, mb,
-                                                {3, true}, output),
+                                                {3, true}, workspace, output),
              "adapter accepted unsupported region width")) return false;
   for (uint32_t pixel : output)
     if (!check(pixel == 0x12345678u, "malformed adapter input modified output")) return false;
