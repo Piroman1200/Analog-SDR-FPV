@@ -62,8 +62,6 @@ bool score_line_pair_regions(std::span<const uint32_t> pixels_a,
                              std::span<RegionQuality> output_a,
                              std::span<RegionQuality> output_b) noexcept;
 
-// Score two already-registered rows and feed the result into the existing stateful selector.
-// Pairing, source identity and horizontal registration remain caller-owned.
 // Caller-owned scratch for score_and_fuse_lines. All spans need one entry per region.
 // Reuse this workspace for successive rows; the six spans must not overlap.
 struct RegionFusionWorkspace {
@@ -72,6 +70,8 @@ struct RegionFusionWorkspace {
   std::span<uint8_t> eligible_a, eligible_b;
 };
 
+// Score two already-registered rows and feed the result into the existing stateful selector.
+// Pairing, source identity and horizontal registration remain caller-owned.
 // No dynamic allocation. Malformed input or short scratch spans leave output unchanged.
 bool score_and_fuse_lines(RegionSelector &selector,
                           std::span<const uint32_t> pixels_a,

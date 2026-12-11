@@ -228,6 +228,14 @@ bool quality_adapter_drives_region_selector() {
   for (std::size_t i = 0; i < width; ++i)
     if (!check(output[i] == clean[i], "selector did not choose the cleaner source region")) return false;
 
+  // A second valid row reuses the same preallocated workspace without resizing or allocation.
+  output.fill(0);
+  if (!check(kp::fusion::score_and_fuse_lines(selector, clean, ma, snow, mb,
+                                               {4, true}, workspace, output),
+             "workspace could not be reused on a second row")) return false;
+  for (std::size_t i = 0; i < width; ++i)
+    if (!check(output[i] == clean[i], "reused workspace changed the selected source")) return false;
+
   for (int short_span = 0; short_span < 6; ++short_span) {
     auto bad = workspace;
     if (short_span == 0) bad.scores_a = bad.scores_a.first(7);
