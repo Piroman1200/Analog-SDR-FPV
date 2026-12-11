@@ -9,6 +9,7 @@ This register records the source lineage, immutable revisions and redistributed 
 - Fork: https://github.com/Piroman1200/Analog-SDR-FPV
 - Fork point: `565a8b6ad10153a449c812ff7667cf59475958c5` (2026-12-09).
 - Role: inherited Android application, native radio/DSP code and project history.
+- Additional upstream import: `9eb00f84ba5c9800a8462f60b47808493699f4c2` (2026-12-11), imported in the conflict-resolved integration branch. This snapshot supplies HDZero symbol-kind/stream-slip improvements, mode detection updates, expanded synthetic decoder tests, case-parallel CTest support, desktop test-runner changes and adaptive launcher assets. Fork-specific README/development documentation, app versioning, fold DSP and renderer work were retained or reconciled separately. The import is an adaptation of the upstream repository history, not a claim that every resulting file is byte-identical.
 - The fork's root `LICENSE` is the canonical GNU GPL version 2 text. Its blob is identical to kepyur's `LICENSE` blob (`1f963da0d1ca40ea60730c03befcbbc6771740c3`). The README declares the application/project source as `GPL-2.0-only`; the earlier note in this file claiming that the root license was missing is superseded by PR #22.
 - The source lineage is not a blanket license for every separate dependency or asset. Use the component entries below and retain their own notices.
 

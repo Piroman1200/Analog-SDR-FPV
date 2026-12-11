@@ -115,6 +115,13 @@ endif()
 # ---- unit tests (desktop only): ctest --test-dir <build dir> ----
 if(NOT ANDROID)
   enable_testing()
+  # Discover named cases in long-running native suites so ctest -j can schedule them independently.
+  set_property(DIRECTORY APPEND PROPERTY TEST_INCLUDE_FILES ${CMAKE_CURRENT_SOURCE_DIR}/cmake/case_tests.cmake)
+  function(kp_case_tests name target)
+    set(entries ${CMAKE_CURRENT_BINARY_DIR}/${name}_cases.cmake)
+    file(GENERATE OUTPUT ${entries} CONTENT "kp_case_entries(${name} \"$<TARGET_FILE:${target}>\")\n")
+    set_property(DIRECTORY APPEND PROPERTY TEST_INCLUDE_FILES ${entries})
+  endfunction()
   # the radio's rules that need no adapter: the sources themselves, so this builds with FPVDROID_RADIO off too
   add_executable(kp_radio_tests tests/radio_tests.cpp radio/blind_spot_repair.cpp radio/combine.cpp
                  radio/fallback_policy.cpp radio/frame_gate.cpp radio/gain_control.cpp radio/recording.cpp
@@ -162,7 +169,7 @@ if(NOT ANDROID)
   add_executable(kp_weak_signal_tests tests/weak_signal_tests.cpp)
   target_link_libraries(kp_weak_signal_tests PRIVATE fpvdroid_dsp)
   target_compile_options(kp_weak_signal_tests PRIVATE -O2 -Wall -Wextra)
-  add_test(NAME weak_signal COMMAND kp_weak_signal_tests)
+  kp_case_tests(weak_signal kp_weak_signal_tests)
   # the adapter's DC filter undone, on a carrier the test makes itself and puts through a model of the chip
   add_executable(kp_dc_tests tests/dc_restore_tests.cpp)
   target_link_libraries(kp_dc_tests PRIVATE fpvdroid_dsp)
@@ -192,9 +199,16 @@ if(NOT ANDROID)
   target_include_directories(kp_hdz_tests PRIVATE tools radio)
   target_link_libraries(kp_hdz_tests PRIVATE fpvdroid_dsp hdz_dsp)
   target_compile_options(kp_hdz_tests PRIVATE -O2 -Wall -Wextra)
-  add_test(NAME hdz COMMAND kp_hdz_tests)
+  kp_case_tests(hdz kp_hdz_tests)
+  add_executable(kp_hdz_rules_tests tests/hdz_rules_tests.cpp)
+  target_include_directories(kp_hdz_rules_tests PRIVATE tools)
+  target_link_libraries(kp_hdz_rules_tests PRIVATE hdz_dsp)
+  target_compile_options(kp_hdz_rules_tests PRIVATE -O2 -Wall -Wextra)
+  add_test(NAME hdz_rules COMMAND kp_hdz_rules_tests)
   # The synthetic HDZero suite is substantially slower under ASan/UBSan; keep a per-test allowance.
-  set_tests_properties(hdz PROPERTIES TIMEOUT 1200)
+  if(FPVDROID_RADIO)
+    set_tests_properties(hdz_watch PROPERTIES COST 30)
+  endif()
   if(FPVDROID_RADIO)
     # ... and one HDZero watch's decoder as the radio runs it (radio/hdz_watch.h): the adapter's banks in, pictures
     # out of its threads. With the radio: it reads the adapter's words (wifi-sdr)
