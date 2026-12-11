@@ -86,10 +86,12 @@ bool session_selects_best_and_returns_to_it() {
   if (!check(session.submit({300.0, false, 0, 0.0f, 1.0f, 30.0f, true, 0.0f}),
              "session rejected no-video candidate record")) return false;
   action = session.advance();
-  return check(action.tune && action.finished && action.selected_candidate &&
-               action.frequency_hz == 200.0 &&
-               session.state() == kp::RetuneSessionState::Finished,
-               "session did not retune to the best usable candidate");
+  if (!check(action.tune && !action.finished && action.selected_candidate &&
+             action.frequency_hz == 200.0 && session.state() == kp::RetuneSessionState::TuneBest,
+             "session did not request the best usable candidate")) return false;
+  if (!check(session.confirm_final_tune(), "final tune acknowledgement rejected")) return false;
+  return check(session.state() == kp::RetuneSessionState::Finished,
+               "session did not finish after final tune acknowledgement");
 }
 
 bool session_restores_original_without_usable_video() {
@@ -135,13 +137,32 @@ bool session_rejects_malformed_plans() {
                "non-finite original frequency accepted");
 }
 
+
+bool session_can_cancel_pending_final_tune() {
+  kp::RetuneSession session;
+  if (!check(session.start(200.0, {200.0}), "single-frequency session did not start")) return false;
+  if (!check(session.submit({200.0, true, 5, 0.1f, 1.0f, 20.0f, true, 0.0f}),
+             "single-frequency candidate was rejected")) return false;
+  const auto selected = session.advance();
+  if (!check(selected.tune && selected.selected_candidate &&
+             session.state() == kp::RetuneSessionState::TuneBest,
+             "session did not wait for final tune")) return false;
+  const auto cancelled = session.cancel();
+  if (!check(cancelled.tune && cancelled.cancelled && cancelled.frequency_hz == 200.0 &&
+             session.state() == kp::RetuneSessionState::RestoreOriginal,
+             "cancelling pending final tune did not request restoration")) return false;
+  return check(session.confirm_restored() && session.state() == kp::RetuneSessionState::Finished,
+               "pending-final-tune cancellation did not finish after restore");
+}
+
 }  // namespace
 
 int main() {
   if (!bounded_grid_plan() || !clip_to_hardware_limits() || !invalid_plans_are_empty() ||
       !video_quality_beats_rssi_absence() || !reject_invalid_metrics_and_no_signal() ||
       !session_selects_best_and_returns_to_it() || !session_restores_original_without_usable_video() ||
-      !session_cancel_restores_original() || !session_rejects_malformed_plans()) return 1;
+      !session_cancel_restores_original() || !session_rejects_malformed_plans() ||
+      !session_can_cancel_pending_final_tune()) return 1;
   std::cout << "Local retune planning tests passed\n";
   return 0;
 }
