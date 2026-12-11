@@ -79,7 +79,8 @@ std::string Radio::status_json() {
       << ",\"acquisitions\":" << _vstats.acquisitions << ",\"losses\":" << _vstats.losses
       << ",\"rephases\":" << _vstats.rephases << ",\"colour\":" << (_vstats.colour ? "true" : "false")
       << ",\"burst_error_rad\":" << num(_vstats.burst_err)
-      << ",\"sync_snr_db\":" << num(_vstats.sync_snr) << "}";
+      << ",\"sync_snr_db\":" << num(_vstats.sync_snr)
+      << ",\"decoded_frames\":" << _vstats.frames << "}";
     const auto &d = _comb_status.s;
     // "diversity": "off", "combine" or "best"; "active", "switches": in Best, the path in use (0 = A, 1 = B) and the
     // changes of path in the last second
