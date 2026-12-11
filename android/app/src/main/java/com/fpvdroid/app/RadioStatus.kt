@@ -22,6 +22,12 @@ class RadioStatus private constructor(s: JSONObject) {
         val rate = o.num("rate")
         val colour = o.optBoolean("colour")
         val fps = o.num("fps")
+        /** Fraction of recent decoded lines that retained horizontal sync lock. */
+        val lockFraction = o.optDouble("lock", 0.0).toFloat().takeIf { it.isFinite() }?.coerceIn(0f, 1f) ?: 0f
+        /** Mean colour-burst phase error in radians (0 when the decoder reports no estimate). */
+        val burstErrorRad = o.optDouble("burst_error_rad", 0.0).toFloat().takeIf { it.isFinite() } ?: 0f
+        /** Number of valid decoded lines contributing to staticNoise (0: no usable measurement yet). */
+        val staticNoiseLines = o.optLong("static_noise_lines", 0L).coerceAtLeast(0L)
         /** Robust decoded-luma static estimate, normalized [0,1]; invalid or missing values are unusable. */
         val staticNoise = o.optDouble("static_noise", Double.NaN)
             .takeIf { it.isFinite() }

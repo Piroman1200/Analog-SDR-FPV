@@ -84,7 +84,6 @@ class Settings(private val prefs: SharedPreferences) {
     var maxScreenHz by pref("max_screen_hz", true)           // the display asked for its fastest refresh rate
     var vsync by pref("vsync", false)                        // each picture shown whole; off: in strips as it is decoded
     var osd by pref("hdz_osd", true)                         // HDZero: the flight controller's OSD over the picture
-    var appInfoOverlay by pref("app_info_overlay", false)    // receiver frequency, signal and decoded-video status
     // signal
     var rate40 by pref("rate40", true)
     // Diversity was a switch ("diversity", on by default): on is Combine, off is Off
@@ -95,6 +94,8 @@ class Settings(private val prefs: SharedPreferences) {
     var gainDb by pref("gain_db", 30f)                       // when it is not: 0..GAIN_MAX
     // spectrum: whose channels it marks (Plans)
     var spectrumSystem by pref("spectrum_marks", ChannelSystem.ANALOG)
+    /** One-shot local analog retune half-range, MHz. */
+    var retuneRangeMhz by pref("retune_range_mhz", 1.0)
     var djiModel by pref("dji_model", 0)                     // Plans.djiModels
 
     /** The channel picked is [ch]; on none, the frequency [mhz] itself (a transmitter off every channel); as HDZero or not. */

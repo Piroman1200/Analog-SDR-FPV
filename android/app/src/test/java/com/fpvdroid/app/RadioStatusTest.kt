@@ -25,10 +25,16 @@ class RadioStatusTest {
     }
 
     @Test
-    fun measuredStaticNoiseIsParsedAndClamped() {
-        val low = RadioStatus.parse("""{"video":{"static_noise":0.23}}""")
-        val high = RadioStatus.parse("""{"video":{"static_noise":1.7}}""")
+    fun measuredStaticNoiseAndDecoderEvidenceAreParsed() {
+        val low = RadioStatus.parse("""{"video":{"static_noise":0.23,"static_noise_lines":96,"lock":0.82,"fps":59.94,"burst_error_rad":0.22}}""")
+        val high = RadioStatus.parse("""{"video":{"static_noise":1.7,"static_noise_lines":12,"lock":1.2,"burst_error_rad":-0.4}}""")
         assertEquals(0.23f, low.video!!.staticNoise, 0.0001f)
+        assertEquals(96L, low.video!!.staticNoiseLines)
+        assertEquals(0.82f, low.video!!.lockFraction, 0.0001f)
+        assertEquals(0.22f, low.video!!.burstErrorRad, 0.0001f)
+        assertEquals(-0.4f, high.video!!.burstErrorRad, 0.0001f)
         assertEquals(1.0f, high.video!!.staticNoise, 0.0f)
+        assertEquals(12L, high.video!!.staticNoiseLines)
+        assertEquals(1.0f, high.video!!.lockFraction, 0.0f)
     }
 }
