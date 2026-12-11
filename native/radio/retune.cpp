@@ -128,13 +128,19 @@ RetuneSessionAction RetuneSession::advance() noexcept {
 
   const auto best = best_retune_candidate(_candidates);
   if (!best) return restore(false);
-  _state = RetuneSessionState::Finished;
-  return {true, _candidates[best->candidate_index].frequency_hz, true, true, false};
+  _state = RetuneSessionState::TuneBest;
+  return {true, _candidates[best->candidate_index].frequency_hz, false, true, false};
 }
 
 RetuneSessionAction RetuneSession::cancel() noexcept {
-  if (_state != RetuneSessionState::Measuring) return {};
+  if (_state != RetuneSessionState::Measuring && _state != RetuneSessionState::TuneBest) return {};
   return restore(true);
+}
+
+bool RetuneSession::confirm_final_tune() noexcept {
+  if (_state != RetuneSessionState::TuneBest) return false;
+  _state = RetuneSessionState::Finished;
+  return true;
 }
 
 bool RetuneSession::confirm_restored() noexcept {
