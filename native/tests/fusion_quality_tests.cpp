@@ -3,6 +3,7 @@
 #include <array>
 #include <cstdint>
 #include <iostream>
+#include <limits>
 #include <span>
 #include <vector>
 
@@ -18,7 +19,11 @@ bool check(bool ok, const char *message) {
 }
 uint32_t rgb(uint8_t y) { return static_cast<uint32_t>(0xff000000u | (uint32_t(y) << 16) | (uint32_t(y) << 8) | y); }
 LineQualityMetadata valid_meta() {
-  return {true, true, true, true, false, true, false, true};
+  LineQualityMetadata m;
+  m.samples_valid = true; m.identity_valid = true; m.registration_valid = true;
+  m.sync_locked = true; m.colour_valid = true; m.source_line_time_valid = true;
+  m.source_line_time_seconds = 0.0; m.field_parity = 0; m.picture_row = 42;
+  return m;
 }
 
 bool clean_edge_beats_snow() {
@@ -80,6 +85,68 @@ bool hard_gates() {
   return true;
 }
 
+bool freshness_and_holdover_age_gates() {
+  std::array<uint32_t, 16> pixels{};
+  pixels.fill(rgb(120));
+  std::array<RegionQuality, 4> scores{};
+  QualityOptions options{};
+  auto meta = valid_meta();
+
+  meta.source_line_time_seconds = -0.051;
+  if (!check(score_line_regions(pixels, meta, options, scores), "stale row malformed")) return false;
+  for (const auto &s : scores) if (!check(!s.eligible, "stale source line remained eligible")) return false;
+
+  meta = valid_meta(); meta.source_line_time_seconds = 0.001;
+  if (!check(score_line_regions(pixels, meta, options, scores), "future row malformed")) return false;
+  for (const auto &s : scores) if (!check(!s.eligible, "future source timestamp remained eligible")) return false;
+
+  meta = valid_meta(); meta.sync_locked = false; meta.holdover = true;
+  meta.holdover_age_seconds = 0.051;
+  if (!check(score_line_regions(pixels, meta, options, scores), "expired holdover malformed")) return false;
+  for (const auto &s : scores) if (!check(!s.eligible, "expired holdover remained eligible")) return false;
+
+  meta = valid_meta(); meta.source_line_time_seconds = std::numeric_limits<double>::quiet_NaN();
+  if (!check(score_line_regions(pixels, meta, options, scores), "NaN timestamp malformed")) return false;
+  for (const auto &s : scores) if (!check(!s.eligible, "NaN timestamp remained eligible")) return false;
+  return true;
+}
+
+bool paired_row_correspondence_gates() {
+  std::array<uint32_t, 16> a{}, b{};
+  a.fill(rgb(100)); b.fill(rgb(110));
+  std::array<RegionQuality, 4> qa{}, qb{};
+  QualityOptions options{};
+  auto ma = valid_meta(), mb = valid_meta();
+  if (!check(score_line_pair_regions(a, ma, b, mb, options, qa, qb), "valid pair malformed") ||
+      !check(qa[0].eligible && qb[0].eligible, "valid corresponding pair rejected")) return false;
+
+  mb.pal = true;
+  if (!check(score_line_pair_regions(a, ma, b, mb, options, qa, qb), "standard mismatch malformed")) return false;
+  if (!check(!qa[0].eligible && !qb[0].eligible, "PAL/NTSC mismatch passed pair gate")) return false;
+
+  mb = valid_meta(); mb.field_parity = 1;
+  score_line_pair_regions(a, ma, b, mb, options, qa, qb);
+  if (!check(!qa[0].eligible && !qb[0].eligible, "field parity mismatch passed pair gate")) return false;
+
+  mb = valid_meta(); mb.picture_row++;
+  score_line_pair_regions(a, ma, b, mb, options, qa, qb);
+  if (!check(!qa[0].eligible && !qb[0].eligible, "picture row mismatch passed pair gate")) return false;
+
+  ma = valid_meta(); ma.pal = true; ma.pal_v_switched = false;
+  mb = valid_meta(); mb.pal = true; mb.pal_v_switched = true;
+  score_line_pair_regions(a, ma, b, mb, options, qa, qb);
+  if (!check(!qa[0].eligible && !qb[0].eligible, "PAL V-switch mismatch passed pair gate")) return false;
+
+  ma = valid_meta(); mb = valid_meta(); mb.source_line_time_seconds = -0.1;
+  score_line_pair_regions(a, ma, b, mb, options, qa, qb);
+  if (!check(qa[0].eligible && !qb[0].eligible, "stale candidate did not gate independently")) return false;
+
+  ma = valid_meta(); mb = valid_meta(); mb.sync_locked = false; mb.holdover = true;
+  mb.holdover_age_seconds = 0.025;
+  score_line_pair_regions(a, ma, b, mb, options, qa, qb);
+  return check(qa[0].score > qb[0].score, "direct sync was not preferred over holdover");
+}
+
 bool bounds_and_partial_region() {
   std::array<uint32_t, 19> pixels{};
   pixels.fill(rgb(90));
@@ -94,6 +161,7 @@ bool bounds_and_partial_region() {
   std::array<RegionQuality, 4> untouched;
   untouched.fill({0.25f, true});
   if (!check(!score_line_regions(pixels, valid_meta(), {0, true}, untouched), "zero region width accepted")) return false;
+  if (!check(!score_line_regions(pixels, valid_meta(), {3, true}, untouched), "unsupported region width accepted")) return false;
   for (const auto &s : untouched) if (!check(s.score == 0.25f && s.eligible, "malformed input modified output")) return false;
   return true;
 }
@@ -101,7 +169,8 @@ bool bounds_and_partial_region() {
 
 int main() {
   if (!clean_edge_beats_snow() || !noise_never_improves_score() ||
-      !hard_gates() || !bounds_and_partial_region()) return 1;
+      !hard_gates() || !freshness_and_holdover_age_gates() ||
+      !paired_row_correspondence_gates() || !bounds_and_partial_region()) return 1;
   std::cout << "Fusion quality tests passed\n";
   return 0;
 }
