@@ -5,6 +5,8 @@ import android.view.Gravity
 import android.view.View
 import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
+import android.widget.SeekBar
+import kotlin.math.roundToInt
 
 /**
  * The menu's Spectrum tab, in [page]: whose channels are marked along the top (an analog band, a DJI model or
@@ -27,6 +29,8 @@ internal class SpectrumPage(
     private val correctionText: android.widget.TextView
     private val correctionMinus: PillButton
     private val correctionPlus: PillButton
+    private val correctionRangeText: android.widget.TextView
+    private val correctionRange: SeekBar
     private val graph = SpectrumView(ctx).apply { onPick = { pick(it) } }
     private val sweepButton = PillButton(ctx, "Sweep").apply { setOnClickListener { on.onSweep(true) } }
     private val sweepText = label(ctx, "", 12.5f, Skin.TEXT_2)
@@ -77,6 +81,26 @@ internal class SpectrumPage(
         }
         frequencyRow.addView(correctionPlus, LinearLayout.LayoutParams(-2, dpi(36f)))
         page.addView(frequencyRow, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dpi(8f) })
+
+        // The measured carrier is the centre of a bounded ±5 MHz trim window. The slider moves in 0.1 MHz
+        // increments so a pilot can sweep the whole useful offset range quickly, then use the buttons for fine trim.
+        val rangeRow = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        correctionRangeText = label(ctx, "Range −5.0…+5.0 MHz", 10.5f, Skin.TEXT_2)
+        rangeRow.addView(correctionRangeText, LinearLayout.LayoutParams(dpi(132f), -2))
+        correctionRange = SeekBar(ctx).apply {
+            contentDescription = "Frequency fine-tune range"
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                    if (!fromUser || !s.exactFrequencyMode || s.exactFrequencyMhz <= 0) return
+                    val (low, _) = correctionBounds(s.exactFrequencyMhz)
+                    setCorrection(low + progress / 10f)
+                }
+                override fun onStartTrackingTouch(seekBar: SeekBar?) {}
+                override fun onStopTrackingTouch(seekBar: SeekBar?) {}
+            })
+        }
+        rangeRow.addView(correctionRange, LinearLayout.LayoutParams(0, dpi(34f), 1f))
+        page.addView(rangeRow, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dpi(2f) })
         // the graph takes whatever height the card has left (the page fills the card: MenuView.scrolling)
         page.addView(graph, LinearLayout.LayoutParams(-1, 0, 1f).apply { topMargin = dpi(10f) })
         val foot = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
@@ -106,23 +130,48 @@ internal class SpectrumPage(
             if (s.exactFrequencyMode && s.exactFrequencyMhz > 0) s.exactFrequencyMhz else s.channelMhz.toDouble()
         } else 0.0
         frequencyMode.select(if (s.exactFrequencyMode) 1 else 0)
-        correctionText.text = "Correction %+.1f MHz".format(s.frequencyCorrectionMhz)
-        correctionText.visibility = if (s.exactFrequencyMode) View.VISIBLE else View.GONE
-        correctionMinus.visibility = if (s.exactFrequencyMode) View.VISIBLE else View.GONE
-        correctionPlus.visibility = if (s.exactFrequencyMode) View.VISIBLE else View.GONE
+        updateCorrectionControls()
         showChips()
     }
 
-    /** Whose channels are marked changes ([change] keeps it in [Settings]); the listener hears if the span moved. */
-    private fun adjustCorrection(delta: Float) {
+    /** The allowed fine-tune correction around the measured carrier, clipped to the receiver's tuning limits. */
+    private fun correctionBounds(target: Double): Pair<Float, Float> {
+        val low = if (target > 0) maxOf(-Settings.MAX_FREQUENCY_CORRECTION_MHZ,
+            (Settings.MIN_TUNE_MHZ - target).toFloat()) else -Settings.MAX_FREQUENCY_CORRECTION_MHZ
+        val high = if (target > 0) minOf(Settings.MAX_FREQUENCY_CORRECTION_MHZ,
+            (Settings.MAX_TUNE_MHZ - target).toFloat()) else Settings.MAX_FREQUENCY_CORRECTION_MHZ
+        return low to high
+    }
+
+    private fun updateCorrectionControls() {
+        val active = s.exactFrequencyMode
         val target = s.exactFrequencyMhz
-        val low = if (target > 0) maxOf(-Settings.MAX_FREQUENCY_CORRECTION_MHZ, (Settings.MIN_TUNE_MHZ - target).toFloat()) else -Settings.MAX_FREQUENCY_CORRECTION_MHZ
-        val high = if (target > 0) minOf(Settings.MAX_FREQUENCY_CORRECTION_MHZ, (Settings.MAX_TUNE_MHZ - target).toFloat()) else Settings.MAX_FREQUENCY_CORRECTION_MHZ
-        s.frequencyCorrectionMhz = (s.frequencyCorrectionMhz + delta).coerceIn(low, high)
+        val (low, high) = correctionBounds(target)
+        val steps = ((high - low) * 10f).roundToInt().coerceAtLeast(1)
         correctionText.text = "Correction %+.1f MHz".format(s.frequencyCorrectionMhz)
+        correctionRangeText.text = "Range %+.1f…%+.1f MHz".format(low, high)
+        correctionRange.max = steps
+        correctionRange.progress = ((s.frequencyCorrectionMhz - low) * 10f).roundToInt().coerceIn(0, steps)
+        correctionText.visibility = if (active) View.VISIBLE else View.GONE
+        correctionMinus.visibility = if (active) View.VISIBLE else View.GONE
+        correctionPlus.visibility = if (active) View.VISIBLE else View.GONE
+        correctionRangeText.visibility = if (active) View.VISIBLE else View.GONE
+        correctionRange.visibility = if (active) View.VISIBLE else View.GONE
+        correctionRange.isEnabled = active && target > 0
+    }
+
+    private fun setCorrection(value: Float) {
+        val (low, high) = correctionBounds(s.exactFrequencyMhz)
+        s.frequencyCorrectionMhz = value.coerceIn(low, high)
+        updateCorrectionControls()
         if (s.exactFrequencyMode && s.exactFrequencyMhz > 0) on.onTune()
     }
 
+    private fun adjustCorrection(delta: Float) {
+        setCorrection(s.frequencyCorrectionMhz + delta)
+    }
+
+    /** Whose channels are marked changes ([change] keeps it in [Settings]); the listener hears if the span moved. */
     private fun replan(change: () -> Unit) {
         val was = Plans.of(s).span
         change()
@@ -149,6 +198,7 @@ internal class SpectrumPage(
             else -> if (s.exactFrequencyMode) s.chooseExactFrequency(spot.mhz, spot.channel)
                 else s.choose(spot.channel, spot.mhz, hdz = false)
         }
+        updateCorrectionControls()
         syncChannel()
         on.onTune()
     }

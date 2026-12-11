@@ -2,6 +2,7 @@ package com.fpvdroid.app
 
 import com.fpvdroid.app.FakeEngine.Call
 import com.fpvdroid.app.UsbLink.State
+import android.widget.SeekBar
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -199,7 +200,14 @@ class SpectrumScenariosTest : AppHarness() {
         assertEquals(5807.4, savedSettings().exactFrequencyMhz, 0.000001)
         assertTrue(savedSettings().exactFrequencyMode)
 
+        val trim = views(menu).filterIsInstance<SeekBar>().first { it.contentDescription == "Frequency fine-tune range" }
+        assertTrue("trim slider is visible after selecting a spectrum peak", trim.isShown)
+        assertTrue(trim.isEnabled)
+        assertEquals(100, trim.max)   // −5.0 to +5.0 MHz, in 0.1 MHz steps
+        assertEquals(50, trim.progress)
+
         click(pill("+0.1"))
+        assertEquals(51, trim.progress)   // the fine buttons and slider stay in sync
         val positiveWatch = fake.last("watch") ?: throw AssertionError("no watch after positive correction")
         assertEquals(5807.5e6, positiveWatch.args[0] as Double, 2.0) // Float correction is quantized to ~1.5 Hz
         assertEquals(true, positiveWatch.args[1])
@@ -217,6 +225,7 @@ class SpectrumScenariosTest : AppHarness() {
         pick(segmented("Tune"), 0, 2)
         assertEquals(5806, savedSettings().channelMhz)  // Channel mode returns to the snapped R5 centre
         assertEquals(0.0, savedSettings().exactFrequencyMhz, 0.000001)
+        assertFalse(trim.isShown)
     }
 
     @Test
