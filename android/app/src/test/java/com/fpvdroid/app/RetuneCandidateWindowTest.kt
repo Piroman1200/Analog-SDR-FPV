@@ -29,6 +29,15 @@ class RetuneCandidateWindowTest {
         assertEquals(RetuneCandidateProgress.READY, window.update(3_099, true))
     }
 
+    @Test fun finalReacquisitionCanContinueAfterMinimumSettleWindow() {
+        val window = RetuneCandidateWindow(measurementWindowMs = 1_300, tuneTimeoutMs = 4_000)
+        window.start(100)
+        assertEquals(RetuneCandidateProgress.WAITING, window.update(200, true))
+        assertEquals(RetuneCandidateProgress.READY, window.update(1_500, true))
+        assertEquals(1_300L, window.matchedElapsedMs(1_500))
+        assertEquals(3_900L, window.matchedElapsedMs(4_100))
+    }
+
     @Test fun zeroBasedMonotonicClockIsSupported() {
         val window = RetuneCandidateWindow(measurementWindowMs = 100, tuneTimeoutMs = 400)
         window.start(0)

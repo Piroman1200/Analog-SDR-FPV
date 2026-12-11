@@ -18,6 +18,9 @@ internal class RetuneCandidateWindow(
         matchedAtMs = -1L
     }
 
+    fun matchedElapsedMs(nowMs: Long): Long =
+        if (matchedAtMs < 0L || nowMs < matchedAtMs) -1L else nowMs - matchedAtMs
+
     fun update(nowMs: Long, frequencyMatches: Boolean): RetuneCandidateProgress {
         if (startedAtMs < 0L || nowMs < startedAtMs) start(nowMs)
         if (!frequencyMatches) {
