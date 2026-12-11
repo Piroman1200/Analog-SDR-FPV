@@ -70,10 +70,10 @@ std::string Radio::status_json() {
       << ",\"lock\":" << num(_vstats.lock_recent) << ",\"std\":" << jstr(_vstats.std_name)
       << ",\"rate\":" << num(_vstats.std_field_hz) << ",\"fps\":" << num(_fps)
       << ",\"static_noise\":";
-    {
-      std::lock_guard<std::mutex> quality_lock(_quality_m);
-      o << (_static_noise_lines ? _static_noise_sum / static_cast<double>(_static_noise_lines) : 1.0);
-    }
+    const auto quality_stats = std::atomic_load_explicit(&_static_noise_stats, std::memory_order_acquire);
+    const uint64_t quality_lines = quality_stats->lines.load(std::memory_order_relaxed);
+    const double quality_sum = quality_stats->sum.load(std::memory_order_relaxed);
+    o << (quality_lines ? quality_sum / static_cast<double>(quality_lines) : 1.0);
     o
       << ",\"acquisitions\":" << _vstats.acquisitions << ",\"losses\":" << _vstats.losses
       << ",\"rephases\":" << _vstats.rephases << ",\"colour\":" << (_vstats.colour ? "true" : "false") << "}";
