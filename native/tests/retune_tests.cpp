@@ -68,7 +68,7 @@ bool reject_invalid_metrics_and_no_signal() {
 
 int main() {
   if (!bounded_grid_plan() || !clip_to_hardware_limits() || !invalid_plans_are_empty() ||
-      !video_quality_beats_rssi_absence() || !reject_invalid_metrics_and_no_signal()) return 1;
+      !video_quality_beats_rssi_absence() || !reject_invalid_metrics_and_no_signal() ||\n      !session_selects_best_and_returns_to_it() || !session_restores_original_without_usable_video() ||\n      !session_cancel_restores_original() || !session_rejects_malformed_plans()) return 1;
   std::cout << "Local retune planning tests passed\n";
   return 0;
 }
