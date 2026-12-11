@@ -1,4 +1,4 @@
-// SDR FPV: deterministic planning and ranking for a one-shot local analog-video retune.
+// SDR FPV: deterministic planning, ranking and lifecycle for a one-shot local analog-video retune.
 #pragma once
 
 #include <cstddef>
@@ -37,5 +37,44 @@ std::vector<double> local_retune_plan(double centre_hz, double half_range_hz,
 // absent: a strong carrier without a stable picture cannot win. Scores are heuristic
 // and intended for deterministic replay tuning, not calibrated RF measurements.
 std::optional<RetuneRank> best_retune_candidate(std::span<const RetuneCandidate> candidates) noexcept;
+
+enum class RetuneSessionState { Idle, Measuring, RestoreOriginal, Finished };
+
+struct RetuneSessionAction {
+  bool tune = false;             // false means no frequency change is requested
+  double frequency_hz = 0.0;     // target when tune is true
+  bool finished = false;         // session has selected a result or completed restoration
+  bool selected_candidate = false;
+  bool cancelled = false;
+};
+
+// DSP-independent lifecycle for the one-shot sweep. The caller tunes to current_frequency(),
+// waits for a bounded decoder measurement window, submits exactly one result, then calls
+// advance(). A missing usable candidate or cancellation explicitly requests restoration.
+class RetuneSession {
+public:
+  bool start(double original_hz, std::vector<double> plan);
+  std::optional<double> current_frequency() const noexcept;
+  bool submit(const RetuneCandidate &candidate) noexcept;
+  RetuneSessionAction advance() noexcept;
+  RetuneSessionAction cancel() noexcept;
+  bool confirm_restored() noexcept;
+
+  RetuneSessionState state() const noexcept { return _state; }
+  double original_frequency() const noexcept { return _original_hz; }
+  bool cancelled() const noexcept { return _cancelled; }
+  const std::vector<RetuneCandidate> &candidates() const noexcept { return _candidates; }
+
+private:
+  RetuneSessionAction restore(bool cancelled) noexcept;
+
+  RetuneSessionState _state = RetuneSessionState::Idle;
+  double _original_hz = 0.0;
+  std::vector<double> _plan;
+  std::vector<RetuneCandidate> _candidates;
+  std::size_t _at = 0;
+  bool _submitted = false;
+  bool _cancelled = false;
+};
 
 }  // namespace kp
