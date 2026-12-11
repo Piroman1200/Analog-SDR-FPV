@@ -9,7 +9,7 @@ set(FPVDROID_ROOT ${CMAKE_CURRENT_SOURCE_DIR}/..)
 option(FPVDROID_RADIO "Build the radio (wifi-sdr + devourer + libusb)" ON)
 
 # ---- DSP: no hardware, shared by the app and the desktop tools ----
-add_library(fpvdroid_fusion STATIC dsp/fusion.cpp)
+add_library(fpvdroid_fusion STATIC dsp/fusion.cpp dsp/fusion_quality.cpp)
 target_include_directories(fpvdroid_fusion PUBLIC dsp)
 target_compile_options(fpvdroid_fusion PRIVATE -O2 -Wall -Wextra)
 
@@ -135,6 +135,11 @@ if(NOT ANDROID)
   target_link_libraries(kp_fusion_tests PRIVATE fpvdroid_fusion)
   target_compile_options(kp_fusion_tests PRIVATE -O2 -Wall -Wextra)
   add_test(NAME fusion COMMAND kp_fusion_tests)
+  # decoded RGBX line quality estimates used by the post-decoder selector
+  add_executable(kp_fusion_quality_tests tests/fusion_quality_tests.cpp)
+  target_link_libraries(kp_fusion_quality_tests PRIVATE fpvdroid_fusion)
+  target_compile_options(kp_fusion_quality_tests PRIVATE -O2 -Wall -Wextra)
+  add_test(NAME fusion_quality COMMAND kp_fusion_quality_tests)
   # the decoder's sync tracking, on a signal the test makes itself
   add_executable(kp_decoder_tests tests/decoder_tests.cpp)
   target_link_libraries(kp_decoder_tests PRIVATE fpvdroid_dsp)
