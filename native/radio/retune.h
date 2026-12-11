@@ -55,7 +55,7 @@ class RetuneSession {
 public:
   bool start(double original_hz, std::vector<double> plan);
   std::optional<double> current_frequency() const noexcept;
-  bool submit(const RetuneCandidate &candidate) noexcept;
+  bool submit(const RetuneCandidate &candidate);
   RetuneSessionAction advance() noexcept;
   RetuneSessionAction cancel() noexcept;
   bool confirm_restored() noexcept;
