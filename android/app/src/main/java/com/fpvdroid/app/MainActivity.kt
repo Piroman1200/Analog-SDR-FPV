@@ -48,6 +48,8 @@ internal fun Context.dataDir(): File = getExternalFilesDir(null) ?: filesDir
 private const val RETUNE_FINAL_ACQUIRE_MS = 1_300L
 private const val RETUNE_FINAL_RESTORE_MS = 500L
 private const val RETUNE_FINAL_TIMEOUT_MS = 4_000L
+private const val RETUNE_CANDIDATE_TIMEOUT_MS = 4_000L
+private const val RETUNE_CANDIDATE_WINDOW_MS = 1_300L
 private const val RETUNE_MIN_LOCK_FRACTION = 0.50f
 private const val RETUNE_MIN_FPS = 20.0
 private const val RETUNE_MIN_STATIC_LINES = 20L
@@ -119,6 +121,10 @@ class MainActivity : Activity(), MenuView.Listener, UsbLink.Events {
     // One-shot analog retune. The decoder is given an acquisition window and a measurement window at each step.
     private var retuneSweep: RetuneSweep? = null
     private var retuneCandidateStartedAt = 0L
+    private val retuneCandidateWindow = RetuneCandidateWindow(
+        measurementWindowMs = RETUNE_CANDIDATE_WINDOW_MS,
+        tuneTimeoutMs = RETUNE_CANDIDATE_TIMEOUT_MS,
+    )
     private var retuneTerminalPending = false
     private var retuneFinalBestFailed = false
 
@@ -591,6 +597,7 @@ class MainActivity : Activity(), MenuView.Listener, UsbLink.Events {
         engine.watch(frequencyHz, fresh = true, hdzero = false)
         mode = Mode.WATCH
         retuneCandidateStartedAt = android.os.SystemClock.elapsedRealtime()
+        retuneCandidateWindow.start(retuneCandidateStartedAt)
         menu.setRetuneStatus("Checking %.2f MHz".format(frequencyHz / 1e6), true)
     }
 
@@ -602,12 +609,11 @@ class MainActivity : Activity(), MenuView.Listener, UsbLink.Events {
             // A failed tune must not leave the one-shot action busy indefinitely. Wait for the requested
             // frequency, then give the decoder its full acquisition/measurement window; if the tune never
             // appears in status, record this candidate as unusable and continue within a fixed bound.
-            val elapsed = now - retuneCandidateStartedAt
             val matchesCandidate = st.mode == Mode.WATCH && !st.hdzero &&
                 kotlin.math.abs(st.watchHz - frequencyHz) <= 1.0
-            if (!matchesCandidate && elapsed < RETUNE_CANDIDATE_TIMEOUT_MS) return
-            if (elapsed < RETUNE_CANDIDATE_WINDOW_MS) return
-            val video = st.video.takeIf { matchesCandidate }
+            val progress = retuneCandidateWindow.update(now, matchesCandidate)
+            if (progress == RetuneCandidateProgress.WAITING) return
+            val video = st.video.takeIf { matchesCandidate && progress == RetuneCandidateProgress.READY }
             val usable = video != null && video.locked && video.decodedFrames > 0L &&
                 video.lockFraction >= RETUNE_MIN_LOCK_FRACTION && video.fps >= RETUNE_MIN_FPS &&
                 video.staticNoiseLines >= RETUNE_MIN_STATIC_LINES
@@ -642,12 +648,16 @@ class MainActivity : Activity(), MenuView.Listener, UsbLink.Events {
         }
         val matchesTerminal = st.mode == Mode.WATCH && !st.hdzero &&
             kotlin.math.abs(st.watchHz - terminalHz) <= 1.0
+        val progress = retuneCandidateWindow.update(now, matchesTerminal)
         when (run.phase) {
             RetunePhase.TUNE_BEST -> {
                 // The selected candidate is not final until a fresh decoder generation has reacquired
                 // usable video. If it cannot reacquire, restore the user's selected centre instead.
-                if (elapsed < RETUNE_FINAL_ACQUIRE_MS) return
-                val video = st.video.takeIf { matchesTerminal }
+                if (progress == RetuneCandidateProgress.WAITING) return
+                val video = st.video.takeIf {
+                    matchesTerminal && progress == RetuneCandidateProgress.READY &&
+                        retuneCandidateWindow.matchedElapsedMs(now) >= RETUNE_FINAL_ACQUIRE_MS
+                }
                 val usable = video != null && video.locked && video.decodedFrames > 0L &&
                     video.lockFraction >= RETUNE_MIN_LOCK_FRACTION && video.fps >= RETUNE_MIN_FPS &&
                     video.staticNoiseLines >= RETUNE_MIN_STATIC_LINES
@@ -675,12 +685,11 @@ class MainActivity : Activity(), MenuView.Listener, UsbLink.Events {
                 return
             }
             RetunePhase.RESTORE_ORIGINAL -> {
-                if (elapsed < RETUNE_FINAL_RESTORE_MS) return
-                if (!matchesTerminal) {
-                    if (elapsed < RETUNE_FINAL_TIMEOUT_MS) return
+                if (progress == RetuneCandidateProgress.TIMED_OUT) {
                     menu.setRetuneStatus("Restore not confirmed; check receiver at %.2f MHz".format(terminalHz / 1e6),
                         false)
                 } else {
+                    if (!matchesTerminal || retuneCandidateWindow.matchedElapsedMs(now) < RETUNE_FINAL_RESTORE_MS) return
                     run.confirmRestored()
                     val originalMhz = run.originalHz / 1e6
                     val message = if (retuneFinalBestFailed)
