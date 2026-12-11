@@ -10,6 +10,7 @@ import android.hardware.display.DisplayManager
 import android.hardware.usb.UsbManager
 import android.os.Build
 import android.os.Bundle
+import android.os.Debug
 import android.os.Handler
 import android.os.Looper
 import android.view.Display
@@ -60,6 +61,12 @@ class MainActivity : Activity(), MenuView.Listener, UsbLink.Events {
     private lateinit var video: SurfaceView
     private lateinit var menu: MenuView
     private lateinit var hint: MenuHint
+    private lateinit var appOverlay: AppInfoOverlay
+    private var lastCpuSampleMs = 0L
+    private var lastCpuWallMs = 0L
+    private var lastMemorySampleMs = 0L
+    private var memoryPssMb: Double? = null
+    private var latestPictureDelayMs: Double? = null
     /**
      * The menu opened itself, because there was no picture to show and a reason to give (the adapter gone, a
      * radio being started again): it closes itself when the picture is back, unless it has been touched since.
@@ -773,6 +780,8 @@ class MainActivity : Activity(), MenuView.Listener, UsbLink.Events {
                 }
             }
         }
+        updateAppOverlay(st, watchHz)
+
         val base = MenuState(radioReady = !testRunning, scanning = mode == Mode.SCAN, scanStep = st.scanStep,
             scanSteps = st.scanSteps, found = found, scanFoundNothing = noVideoFound, stats = stats,
             locked = mode == Mode.WATCH && locked, sweeping = mode == Mode.SWEEP)
@@ -808,6 +817,80 @@ class MainActivity : Activity(), MenuView.Listener, UsbLink.Events {
     }
 
     /** The radio is on [mhz] by its own choice (after a scan), as HDZero or not: the picker and the saved channel follow. */
+    /** Process CPU as a share of the phone's total available CPU capacity (0..100%). */
+    private fun processCpuPercent(): Double? {
+        val nowWall = android.os.SystemClock.elapsedRealtime()
+        val nowCpu = android.os.Process.getElapsedCpuTime()
+        if (lastCpuWallMs == 0L) {
+            lastCpuWallMs = nowWall
+            lastCpuSampleMs = nowCpu
+            return null
+        }
+        val elapsedWall = nowWall - lastCpuWallMs
+        val elapsedCpu = nowCpu - lastCpuSampleMs
+        lastCpuWallMs = nowWall
+        lastCpuSampleMs = nowCpu
+        if (elapsedWall <= 0L || elapsedCpu < 0L || elapsedWall < 250L) return null
+        val cores = Runtime.getRuntime().availableProcessors().coerceAtLeast(1)
+        return (elapsedCpu.toDouble() / (elapsedWall * cores) * 100.0).coerceIn(0.0, 100.0)
+    }
+
+    /** PSS includes the app's private and proportional shared resident memory. Sample at 1 Hz, not every poll. */
+    private fun processMemoryMb(): Double? {
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (memoryPssMb == null || now - lastMemorySampleMs >= 1000L) {
+            val info = Debug.MemoryInfo()
+            Debug.getMemoryInfo(info)
+            memoryPssMb = info.totalPss / 1024.0
+            lastMemorySampleMs = now
+        }
+        return memoryPssMb
+    }
+
+    private fun updateAppOverlay(st: RadioStatus, watchHz: Double) {
+        if (!::appOverlay.isInitialized) return
+        if (!settings.appInfoOverlay || menu.isOpen || mode != Mode.WATCH) {
+            appOverlay.showInfo(null)
+            return
+        }
+
+        val mhz = watchHz.takeIf { it.isFinite() && it > 0.0 }?.div(1e6)
+        val channel = mhz?.let { channelAt(it) }
+        val channelLabel = when {
+            channel != null -> (if (st.hdzero) "HDZero " else "") + channel.name
+            mhz != null -> "Exact"
+            else -> "No channel"
+        }
+        val frequency = mhz?.let { "%.2f MHz".format(java.util.Locale.US, it) } ?: "frequency unavailable"
+        val receiver = st.antennas?.let { antennas ->
+            when (antennas.diversity) {
+                Diversity.OFF -> "A"
+                Diversity.BEST -> if (antennas.active == 1) "B" else "A"
+                Diversity.COMBINE -> "Fusion"
+            }
+        } ?: "RX ?"
+        val lines = mutableListOf("RX $receiver  ·  $channelLabel  ·  $frequency")
+
+        val video = st.video
+        val signal = st.snrDb?.takeIf { it.isFinite() }?.let { "SNR %.0f dB".format(java.util.Locale.US, it) }
+        val standard = video?.std?.takeIf { it.isNotBlank() }
+        val fps = video?.fps?.takeIf { it.isFinite() && it > 0.0 }
+            ?.let { "%.1f fps".format(java.util.Locale.US, it) }
+        val videoInfo = listOfNotNull(signal, standard, fps).joinToString("  ·  ")
+        if (videoInfo.isNotEmpty()) lines += videoInfo
+
+        val cpu = processCpuPercent()?.let { "CPU %.0f%%".format(java.util.Locale.US, it) } ?: "CPU --"
+        val memory = processMemoryMb()?.let { "RAM %.0f MB".format(java.util.Locale.US, it) } ?: "RAM --"
+        lines += "$cpu  ·  $memory"
+
+        val delay = if (video?.locked == true) latestPictureDelayMs
+            ?.takeIf { it.isFinite() && it > 0.0 }
+            ?.let { "delay ~%.0f ms".format(java.util.Locale.US, it) } else null
+        val lock = if (video?.locked == true) "VIDEO LOCKED" else "SEARCHING FOR VIDEO"
+        lines += listOfNotNull(delay, lock).joinToString("  ·  ")
+        appOverlay.showInfo(lines.joinToString("\n"))
+    }
+
     private fun adoptChannel(mhz: Double, hdz: Boolean) {
         if (!mhz.isFinite() || mhz <= 0) return
         // a transmitter further than that from a channel is not on it: it is kept by its own frequency
@@ -923,7 +1006,8 @@ class MainActivity : Activity(), MenuView.Listener, UsbLink.Events {
         val (ends, how) = d.shown?.let { it to "" }
             ?: d.expected?.let { it to if (d.front) ", drawn straight to the screen" else "" }
             ?: d.queued?.let { it to ", before the display" }
-            ?: return null
+            ?: run { latestPictureDelayMs = null; return null }
+        latestPictureDelayMs = ends.topMs.takeIf { it.isFinite() && it > 0.0 }
         val hz = if (d.refreshHz > 0) " · %.0f Hz display".format(d.refreshHz) else ""
         return "Picture delay %.0f ms at the top, %.0f at the bottom".format(ends.topMs, ends.bottomMs) + how + hz
     }
@@ -952,6 +1036,10 @@ class MainActivity : Activity(), MenuView.Listener, UsbLink.Events {
             }
         })
         root.addView(video, FrameLayout.LayoutParams(-1, -1))
+
+        appOverlay = AppInfoOverlay(this)
+        root.addView(appOverlay, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.START)
+            .apply { leftMargin = video.dpi(16f); topMargin = video.dpi(16f) })
 
         hint = MenuHint(this).apply {
             alpha = 0f
