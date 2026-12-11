@@ -38,7 +38,7 @@ std::vector<double> local_retune_plan(double centre_hz, double half_range_hz,
 // and intended for deterministic replay tuning, not calibrated RF measurements.
 std::optional<RetuneRank> best_retune_candidate(std::span<const RetuneCandidate> candidates) noexcept;
 
-enum class RetuneSessionState { Idle, Measuring, RestoreOriginal, Finished };
+enum class RetuneSessionState { Idle, Measuring, TuneBest, RestoreOriginal, Finished };
 
 struct RetuneSessionAction {
   bool tune = false;             // false means no frequency change is requested
@@ -58,6 +58,7 @@ public:
   bool submit(const RetuneCandidate &candidate);
   RetuneSessionAction advance() noexcept;
   RetuneSessionAction cancel() noexcept;
+  bool confirm_final_tune() noexcept;
   bool confirm_restored() noexcept;
 
   RetuneSessionState state() const noexcept { return _state; }
