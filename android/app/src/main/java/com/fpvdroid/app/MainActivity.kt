@@ -46,7 +46,10 @@ import kotlin.math.roundToInt
 internal fun Context.dataDir(): File = getExternalFilesDir(null) ?: filesDir
 
 private const val RETUNE_CANDIDATE_WINDOW_MS = 1_300L
-private const val RETUNE_FINAL_LOCK_MS = 500L
+private const val RETUNE_CANDIDATE_TIMEOUT_MS = 4_000L
+private const val RETUNE_FINAL_ACQUIRE_MS = 1_300L
+private const val RETUNE_FINAL_RESTORE_MS = 500L
+private const val RETUNE_FINAL_TIMEOUT_MS = 4_000L
 private const val RETUNE_MIN_LOCK_FRACTION = 0.50f
 private const val RETUNE_MIN_FPS = 20.0
 private const val RETUNE_MIN_STATIC_LINES = 20L
@@ -119,6 +122,7 @@ class MainActivity : Activity(), MenuView.Listener, UsbLink.Events {
     private var retuneSweep: RetuneSweep? = null
     private var retuneCandidateStartedAt = 0L
     private var retuneTerminalPending = false
+    private var retuneFinalBestFailed = false
 
     // USB stream test
     private val testPlan = ArrayDeque<Pair<Int, Double>>()
@@ -580,6 +584,7 @@ class MainActivity : Activity(), MenuView.Listener, UsbLink.Events {
         showChannel()
         sweepOn = false
         retuneSweep = run
+        retuneFinalBestFailed = false
         menu.setRetuneStatus("Preparing local analog retune…", true)
         run.currentHz?.let { tuneRetuneCandidate(it) }
     }
@@ -596,13 +601,18 @@ class MainActivity : Activity(), MenuView.Listener, UsbLink.Events {
         val now = android.os.SystemClock.elapsedRealtime()
         if (run.phase == RetunePhase.MEASURING) {
             val frequencyHz = run.currentHz ?: return
-            // The new front end resets its decoder counters on every watch. Do not score a stale status from
-            // the previous carrier, and allow time for decoder acquisition before judging the picture.
-            if (st.mode != Mode.WATCH || st.hdzero || kotlin.math.abs(st.watchHz - frequencyHz) > 1.0 ||
-                now - retuneCandidateStartedAt < RETUNE_CANDIDATE_WINDOW_MS) return
-            val video = st.video
-            val usable = video != null && video.locked && video.lockFraction >= RETUNE_MIN_LOCK_FRACTION &&
-                video.fps >= RETUNE_MIN_FPS && video.staticNoiseLines >= RETUNE_MIN_STATIC_LINES
+            // A failed tune must not leave the one-shot action busy indefinitely. Wait for the requested
+            // frequency, then give the decoder its full acquisition/measurement window; if the tune never
+            // appears in status, record this candidate as unusable and continue within a fixed bound.
+            val elapsed = now - retuneCandidateStartedAt
+            val matchesCandidate = st.mode == Mode.WATCH && !st.hdzero &&
+                kotlin.math.abs(st.watchHz - frequencyHz) <= 1.0
+            if (!matchesCandidate && elapsed < RETUNE_CANDIDATE_TIMEOUT_MS) return
+            if (elapsed < RETUNE_CANDIDATE_WINDOW_MS) return
+            val video = st.video.takeIf { matchesCandidate }
+            val usable = video != null && video.locked && video.decodedFrames > 0L &&
+                video.lockFraction >= RETUNE_MIN_LOCK_FRACTION && video.fps >= RETUNE_MIN_FPS &&
+                video.staticNoiseLines >= RETUNE_MIN_STATIC_LINES
             val measurement = RetuneMeasurement(
                 frequencyHz = frequencyHz,
                 usableVideo = usable,
@@ -618,38 +628,70 @@ class MainActivity : Activity(), MenuView.Listener, UsbLink.Events {
             if (run.phase == RetunePhase.MEASURING) {
                 tuneRetuneCandidate(target)
             } else {
-                // Both the best candidate and the no-signal fallback are explicitly tuned and allowed to settle.
+                // Explicitly retune the final choice or the original centre before reporting completion.
                 retuneTerminalPending = true
+                retuneFinalBestFailed = false
                 tuneRetuneCandidate(target)
             }
             return
         }
-        if (!retuneTerminalPending || now - retuneCandidateStartedAt < RETUNE_FINAL_LOCK_MS) return
+        if (!retuneTerminalPending) return
+        val elapsed = now - retuneCandidateStartedAt
         val terminalHz = when (run.phase) {
             RetunePhase.TUNE_BEST -> run.decision?.frequencyHz ?: run.originalHz
             RetunePhase.RESTORE_ORIGINAL -> run.originalHz
             else -> return
         }
-        // Do not report completion from a stale status belonging to the preceding candidate.
-        if (st.mode != Mode.WATCH || st.hdzero || kotlin.math.abs(st.watchHz - terminalHz) > 1.0) return
+        val matchesTerminal = st.mode == Mode.WATCH && !st.hdzero &&
+            kotlin.math.abs(st.watchHz - terminalHz) <= 1.0
         when (run.phase) {
             RetunePhase.TUNE_BEST -> {
-                val bestMhz = (run.decision?.frequencyHz ?: run.originalHz) / 1e6
-                run.confirmFinalTune()
-                settings.chooseExactFrequency(bestMhz, channelAt(bestMhz))
-                menu.syncChannel()
-                showChannel()
-                menu.setRetuneStatus("Best picture: %.2f MHz".format(bestMhz), false, bestMhz)
+                // The selected candidate is not final until a fresh decoder generation has reacquired
+                // usable video. If it cannot reacquire, restore the user's selected centre instead.
+                if (elapsed < RETUNE_FINAL_ACQUIRE_MS) return
+                val video = st.video.takeIf { matchesTerminal }
+                val usable = video != null && video.locked && video.decodedFrames > 0L &&
+                    video.lockFraction >= RETUNE_MIN_LOCK_FRACTION && video.fps >= RETUNE_MIN_FPS &&
+                    video.staticNoiseLines >= RETUNE_MIN_STATIC_LINES
+                if (usable) {
+                    val bestMhz = terminalHz / 1e6
+                    run.confirmFinalTune()
+                    settings.chooseExactFrequency(bestMhz, channelAt(bestMhz))
+                    menu.syncChannel()
+                    showChannel()
+                    menu.setRetuneStatus("Best picture: %.2f MHz".format(bestMhz), false, bestMhz)
+                    retuneSweep = null
+                    retuneTerminalPending = false
+                    retuneFinalBestFailed = false
+                    return
+                }
+                if (elapsed < RETUNE_FINAL_TIMEOUT_MS) return
+                val originalHz = run.cancel() ?: return
+                retuneFinalBestFailed = true
+                tuneRetuneCandidate(originalHz)
+                retuneTerminalPending = true
+                return
             }
             RetunePhase.RESTORE_ORIGINAL -> {
-                run.confirmRestored()
-                val originalMhz = run.originalHz / 1e6
-                menu.setRetuneStatus("No usable video; restored %.2f MHz".format(originalMhz), false, originalMhz)
+                if (elapsed < RETUNE_FINAL_RESTORE_MS) return
+                if (!matchesTerminal) {
+                    if (elapsed < RETUNE_FINAL_TIMEOUT_MS) return
+                    menu.setRetuneStatus("Restore not confirmed; check receiver at %.2f MHz".format(terminalHz / 1e6),
+                        false)
+                } else {
+                    run.confirmRestored()
+                    val originalMhz = run.originalHz / 1e6
+                    val message = if (retuneFinalBestFailed)
+                        "Best candidate did not reacquire; restored %.2f MHz".format(originalMhz)
+                    else "No usable video; restored %.2f MHz".format(originalMhz)
+                    menu.setRetuneStatus(message, false, originalMhz)
+                }
+                retuneSweep = null
+                retuneTerminalPending = false
+                retuneFinalBestFailed = false
             }
             else -> return
         }
-        retuneSweep = null
-        retuneTerminalPending = false
     }
 
     /** Cancel safely; when the receiver is available, restore the selected centre before leaving the workflow. */
@@ -667,6 +709,7 @@ class MainActivity : Activity(), MenuView.Listener, UsbLink.Events {
         }
         retuneSweep = null
         retuneTerminalPending = false
+        retuneFinalBestFailed = false
     }
 
     // ---------------------------------------------------------------------------------------- status

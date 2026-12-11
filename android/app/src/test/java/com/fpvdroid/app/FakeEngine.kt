@@ -81,6 +81,9 @@ class FakeEngine : Engine {
     var rxState: String? = null
     var rxError = ""
     var locked = false
+    /** Optional per-frequency/watch-generation lock override for final-retune reacquisition scenarios. */
+    var watchLockOverride: ((Double, Int) -> Boolean)? = null
+    private val watchCountByHz = HashMap<Double, Int>()
     /** Synthetic decoded-video quality for deterministic retune scenarios. */
     var staticNoise = 0.15
     var videoLockFraction = 0.95
@@ -215,6 +218,7 @@ class FakeEngine : Engine {
 
     @Synchronized override fun watch(hz: Double, fresh: Boolean, hdzero: Boolean) {
         if (hdzero) rec("watch", hz, fresh, "hdzero") else rec("watch", hz, fresh)
+        watchCountByHz[hz] = (watchCountByHz[hz] ?: 0) + 1
         if (!isOpen) return
         watchHz = hz
         watchHdz = hdzero
@@ -372,7 +376,8 @@ class FakeEngine : Engine {
         if (mode == "watch" && locked) o.put("snr_db", 27.0)
         if (mode == "scan") { o.put("scan_step", 3); o.put("scan_steps", 29) }
         val undecoded = hdzUndecoded.takeIf { watchHdz }
-        val pic = locked && undecoded == null
+        val pic = (watchLockOverride?.invoke(watchHz, watchCountByHz[watchHz] ?: 0) ?: locked) &&
+            undecoded == null
         o.put("video", JSONObject().apply {
             put("locked", pic); put("lock", if (pic) videoLockFraction else 0.0)
             put("static_noise", if (pic) staticNoise else 1.0)

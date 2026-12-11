@@ -192,6 +192,27 @@ class SpectrumScenariosTest : AppHarness() {
     }
 
     @Test
+    fun finalRetuneMustReacquireVideoOrRestoreTheSelectedCentre() {
+        running()
+        fake.carriers += Carrier(5769.2, 12.0, 31f)
+        showTab("Spectrum")
+        advance(300)
+        click(usedChip("R4"))
+        fake.watchLockOverride = { hz, count ->
+            !(kotlin.math.abs(hz - 5768.2e6) < 1.0 && count >= 2)
+        }
+        click(pill("Retune"))
+        advanceUntil("failed final reacquisition restores selected centre", 30_000) {
+            views(menu).any { it is android.widget.TextView && it.isShown &&
+                it.text.toString().contains("Best candidate did not reacquire; restored") }
+        }
+        assertEquals(call("watch", 5769.2e6, true), fake.last("watch"))
+        assertEquals(5769.2, savedSettings().exactFrequencyMhz, 0.000001)
+        assertFalse(views(menu).any { it is android.widget.TextView && it.isShown &&
+            it.text.toString().contains("Best picture:") })
+    }
+
+    @Test
     fun retuneWithNoUsableVideoRestoresTheSelectedCentre() {
         running()
         fake.carriers += Carrier(5769.2, 12.0, 31f)
