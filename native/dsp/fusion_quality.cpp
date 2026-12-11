@@ -38,10 +38,17 @@ QualityLine score_line(const CompletedLine &line, std::span<const uint32_t> pixe
         const int prev = static_cast<int>(lumas[static_cast<std::size_t>(x - 1)]);
         const int next = static_cast<int>(lumas[static_cast<std::size_t>(x + 1)]);
         const int left = static_cast<int>(y) - prev, right = next - static_cast<int>(y);
-        const unsigned gradient = static_cast<unsigned>((std::abs(left) + std::abs(right)) / 2);
-        detail_sum += std::min(gradient, 32u);
+        const int abs_left = std::abs(left), abs_right = std::abs(right);
+        const bool coherent = left == 0 || right == 0 || ((left < 0) == (right < 0));
+        // Count coherent ramps and one-sided edge transitions; alternating snow is not useful detail.
+        if (coherent) {
+          const unsigned gradient = static_cast<unsigned>((abs_left + abs_right) / 2);
+          detail_sum += std::min(gradient, 32u);
+        } else if ((abs_left >= 40) != (abs_right >= 40)) {
+          detail_sum += std::min(static_cast<unsigned>(std::max(abs_left, abs_right)), 64u);
+        }
         // Smooth-run second differences estimate noise without charging strong edges as noise.
-        if (std::abs(left) < 40 && std::abs(right) < 40) {
+        if (abs_left < 40 && abs_right < 40) {
           noise_sum += static_cast<unsigned>(std::abs(2 * static_cast<int>(y) - prev - next));
           ++noise_samples;
         }
