@@ -13,6 +13,7 @@ import kotlin.math.floor
 internal data class RetuneMeasurement(
     val frequencyHz: Double,
     val usableVideo: Boolean,
+    val decodedFrames: Long,
     val staticNoise: Float,
     val lockFraction: Float,
     val syncSnrDb: Float,
@@ -138,7 +139,7 @@ internal class RetuneSweep(
             var bestSync = Float.NEGATIVE_INFINITY
             for (candidate in candidates) {
                 if (!candidate.frequencyHz.isFinite() || candidate.frequencyHz <= 0.0 ||
-                    !candidate.usableVideo ||
+                    !candidate.usableVideo || candidate.decodedFrames <= 0L ||
                     !candidate.staticNoise.isFinite() || candidate.staticNoise !in 0f..1f ||
                     !candidate.lockFraction.isFinite() || candidate.lockFraction !in 0f..1f ||
                     !candidate.syncSnrDb.isFinite() || !candidate.burstErrorRad.isFinite()) continue
