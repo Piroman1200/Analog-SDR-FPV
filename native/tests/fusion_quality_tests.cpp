@@ -37,7 +37,7 @@ int main() {
         !check(std::isfinite(pair.a.score[i]) && pair.a.score[i] >= 0 && pair.a.score[i] <= 1,
                "score outside finite [0,1]")) return 1;
   }
-  if (!check(pair.a.score[0] > pair.b.score[0], "clean region did not beat random snow")) return 1;
+  if (!check(pair.a.score[4] > pair.b.score[4], "clean edge region did not beat random snow") ||\n      !check(pair.a.score[0] > pair.b.score[0], "clean flat region did not beat random snow")) return 1;
 
   // More noise on a flat scene must not improve the score.
   auto flat_meta = metadata(flat.data());
