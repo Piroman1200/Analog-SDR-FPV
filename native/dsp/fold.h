@@ -52,6 +52,8 @@ public:
 
 private:
   static constexpr float kMinDepth = 0.02f;  // MHz
+  // Do bins [a, b) lie in the fold? A wrapping fold spans the line boundary.
+  bool has(int a, int b) const { return _wraps || (a >= 0 && b <= static_cast<int>(v.size())); }
   // Prefix-sum offsets are relative to bin zero. Wrapping folds permit negative offsets (the
   // preceding lap) as well as offsets beyond the line end (the following lap); non-wrapping
   // folds permit neither. Keep the checks signed so valid negative wrapping offsets are retained.
@@ -76,6 +78,8 @@ private:
   // stretches its edge is measured over (edge_of): in bins
   int _front[2] = {}, _tip[2] = {}, _back[2] = {};
   int _e_half = 1, _e_from = 0, _e_to = 0, _e_before = 0, _e_low = 0;
+  // Porch and edge-search reach for a pulse beginning at bin zero.
+  int _lead = 0, _trail = 0;
 };
 
 }  // namespace kp
