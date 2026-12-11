@@ -149,11 +149,13 @@ internal class SpectrumPage(
             (spot.kind == null && spot.digital && s.spectrumSystem == ChannelSystem.HDZERO)
         // A found analog chip selects a candidate without interrupting the spectrum sweep. Graph taps remain
         // manual frequency/channel tuning, as before.
-        if (selectOnly && !spot.digital && spot.kind == null) {
+        if (selectOnly && spot.kind == null && !hdz) {
             selectedRetuneMhz = spot.mhz
-            // Keep the visual marker on the nearest analog channel, while retaining the exact carrier
-            // frequency separately for the bounded retune sweep.
-            graph.chosenMhz = spot.channel?.mhz?.toDouble() ?: spot.mhz
+            // Digital channel plans can place an unclassified analog carrier on a digital marker
+            // (which has no analog Channel attached). Snap the marker independently to the nearest
+            // analog channel, but retain the exact carrier as the bounded sweep centre.
+            val analogChannel = spot.channel ?: Channels.nearest(spot.mhz, s.band, Channels.SAME_CHANNEL_MHZ)
+            graph.chosenMhz = analogChannel?.mhz?.toDouble() ?: spot.mhz
             retuneStatus = "Selected %.2f MHz".format(spot.mhz)
             retuneBusy = false
             updateRetuneControls()
