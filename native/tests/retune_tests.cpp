@@ -64,6 +64,77 @@ bool reject_invalid_metrics_and_no_signal() {
   }};
   return check(!kp::best_retune_candidate(invalid), "invalid/no-video candidates produced a winner");
 }
+
+bool session_selects_best_and_returns_to_it() {
+  kp::RetuneSession session;
+  if (!check(session.start(200.0, {100.0, 200.0, 300.0}), "valid session did not start")) return false;
+  if (!check(session.current_frequency() == 100.0, "session did not start at first plan frequency")) return false;
+  if (!check(!session.submit({200.0, true, 10, 0.1f, 1.0f, 20.0f, true, 0.0f}),
+             "session accepted a measurement for the wrong frequency")) return false;
+  if (!check(session.submit({100.0, true, 10, 0.35f, 0.9f, 15.0f, true, 0.1f}),
+             "session rejected current candidate")) return false;
+  if (!check(!session.submit({100.0, true, 10, 0.1f, 1.0f, 20.0f, true, 0.0f}),
+             "session accepted duplicate measurement")) return false;
+  auto action = session.advance();
+  if (!check(action.tune && action.frequency_hz == 200.0 && !action.finished,
+             "session did not advance to second frequency")) return false;
+  if (!check(session.submit({200.0, true, 10, 0.08f, 0.95f, 18.0f, true, 0.05f}),
+             "session rejected second candidate")) return false;
+  action = session.advance();
+  if (!check(action.tune && action.frequency_hz == 300.0 && !action.finished,
+             "session did not advance to third frequency")) return false;
+  if (!check(session.submit({300.0, false, 0, 0.0f, 1.0f, 30.0f, true, 0.0f}),
+             "session rejected no-video candidate record")) return false;
+  action = session.advance();
+  return check(action.tune && action.finished && action.selected_candidate &&
+               action.frequency_hz == 200.0 &&
+               session.state() == kp::RetuneSessionState::Finished,
+               "session did not retune to the best usable candidate");
+}
+
+bool session_restores_original_without_usable_video() {
+  kp::RetuneSession session;
+  if (!check(session.start(200.0, {100.0, 200.0, 300.0}), "no-video session did not start")) return false;
+  if (!check(session.submit({100.0, false, 0, 0.0f, 0.0f, 0.0f, false, 0.0f}),
+             "no-video candidate was not recorded")) return false;
+  session.advance();
+  if (!check(session.submit({200.0, true, 0, 0.1f, 1.0f, 20.0f, true, 0.0f}),
+             "zero-frame candidate was not recorded")) return false;
+  session.advance();
+  if (!check(session.submit({300.0, false, 0, 0.0f, 0.0f, 0.0f, false, 0.0f}),
+             "final no-video candidate was not recorded")) return false;
+  const auto action = session.advance();
+  if (!check(action.tune && !action.finished && !action.selected_candidate &&
+             action.frequency_hz == 200.0 &&
+             session.state() == kp::RetuneSessionState::RestoreOriginal,
+             "session did not request original-frequency restoration")) return false;
+  if (!check(session.confirm_restored(), "restoration confirmation rejected")) return false;
+  return check(session.state() == kp::RetuneSessionState::Finished,
+               "session did not finish after restoration");
+}
+
+bool session_cancel_restores_original() {
+  kp::RetuneSession session;
+  if (!check(session.start(200.0, {100.0, 200.0, 300.0}), "cancel session did not start")) return false;
+  const auto action = session.cancel();
+  if (!check(action.tune && action.frequency_hz == 200.0 && action.cancelled &&
+             !action.finished && session.cancelled(),
+             "cancellation did not request original-frequency restoration")) return false;
+  if (!check(!session.cancel().tune, "repeated cancellation issued another tune")) return false;
+  return check(session.confirm_restored() && session.state() == kp::RetuneSessionState::Finished,
+               "cancelled session did not finish after restoration");
+}
+
+bool session_rejects_malformed_plans() {
+  kp::RetuneSession session;
+  return check(!session.start(200.0, {}), "empty session plan accepted") &&
+         check(!session.start(200.0, {100.0, 300.0}), "plan without selected centre accepted") &&
+         check(!session.start(200.0, {100.0, 200.0, 200.0}), "duplicate plan frequency accepted") &&
+         check(!session.start(200.0, {200.0, 100.0, 300.0}), "unordered plan accepted") &&
+         check(!session.start(std::numeric_limits<double>::quiet_NaN(), {100.0, 200.0}),
+               "non-finite original frequency accepted");
+}
+
 }  // namespace
 
 int main() {
