@@ -674,6 +674,7 @@ class MainActivity : Activity(), MenuView.Listener, UsbLink.Events {
         if (!::menu.isInitialized) return
         val running = link.state == UsbLink.State.RUNNING
         val st = if (running) radioState() else linkState()
+        if (!running && ::appOverlay.isInitialized) appOverlay.showInfo(null)
         applyView()   // the picture's shape, as the status just said it, on the system picked
         // closed, the menu still shows its status line over the picture
         menu.render(if (running && menu.showsSpectrum) st.copy(spectrum = spectrum()) else st)
@@ -713,11 +714,15 @@ class MainActivity : Activity(), MenuView.Listener, UsbLink.Events {
         } catch (e: org.json.JSONException) {
             if (!statusBroken) engine.log("status: unreadable ($e)")
             statusBroken = true
+            if (::appOverlay.isInitialized) appOverlay.showInfo(null)
             return MenuState(Tone.BUSY, "Working", radioReady = !testRunning, found = found)
         }
         statusBroken = false
         link.check(st)
-        if (link.state != UsbLink.State.RUNNING) return linkState()
+        if (link.state != UsbLink.State.RUNNING) {
+            if (::appOverlay.isInitialized) appOverlay.showInfo(null)
+            return linkState()
+        }
         val before = mode
         mode = st.mode   // what the radio says it is doing; `mode` may move on below (the end of a stream test tunes)
         val v = st.video
