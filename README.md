@@ -1,8 +1,8 @@
 # SDR FPV
 
-**SDR FPV is an open-source project for building a low-latency, software-defined analog FPV video receiver.** The current Android application is branded **fpvDROID**. This repository is the development home for extending that receiver, measuring its performance, and investigating multi-receiver video fusion.
+> **Origin and development method:** This project is based on **FPVdroid**. It is not a receiver implementation written from scratch. Development is **purely vibe-coded**: the code is created and iterated through natural-language direction to AI coding agents. Treat the implementation as experimental; verify functionality, security, licensing, provenance and performance rather than assuming the code has been professionally engineered or independently validated.
 
-The immediate engineering priority is a dependable single-receiver path. Multi-dongle fusion is a research objective, not a feature claimed to be complete.
+**SDR FPV is an experimental, open-source project for extending and investigating a low-latency, software-defined analog FPV video receiver based on FPVdroid.** The current Android application is branded **fpvDROID**. This repository is the development home for modifications, performance measurements and multi-receiver video-fusion experiments.
 
 ## Project goals
 
