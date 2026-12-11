@@ -653,7 +653,8 @@ class MainActivity : Activity(), MenuView.Listener, UsbLink.Events {
                     video.staticNoiseLines >= RETUNE_MIN_STATIC_LINES
                 // Once the requested frequency is confirmed, allow the decoder up to four seconds
                 // to produce a fresh usable picture; the initial 1.3 s is only the minimum settle time.
-                if (!usable && retuneCandidateWindow.matchedElapsedMs(now) < RETUNE_FINAL_TIMEOUT_MS) return
+                if (!usable && progress != RetuneCandidateProgress.TIMED_OUT &&
+                    retuneCandidateWindow.matchedElapsedMs(now) < RETUNE_FINAL_TIMEOUT_MS) return
                 if (usable) {
                     val bestMhz = terminalHz / 1e6
                     run.confirmFinalTune()
