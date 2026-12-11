@@ -26,6 +26,13 @@ class RetuneCandidateWindowTest {
         assertEquals(RetuneCandidateProgress.TIMED_OUT, window.update(4_001, true))
     }
 
+    @Test fun frequencyLossAfterTuneDeadlineTimesOutImmediately() {
+        val window = RetuneCandidateWindow(measurementWindowMs = 1_300, tuneTimeoutMs = 4_000)
+        window.start(0)
+        assertEquals(RetuneCandidateProgress.WAITING, window.update(100, true))
+        assertEquals(RetuneCandidateProgress.TIMED_OUT, window.update(4_100, false))
+    }
+
     @Test fun interruptedFrequencyMatchRestartsMeasurementWindow() {
         val window = RetuneCandidateWindow(measurementWindowMs = 1_300, tuneTimeoutMs = 4_000)
         window.start(0)

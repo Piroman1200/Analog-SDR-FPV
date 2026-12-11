@@ -23,12 +23,13 @@ internal class RetuneCandidateWindow(
 
     fun update(nowMs: Long, frequencyMatches: Boolean): RetuneCandidateProgress {
         if (startedAtMs < 0L || nowMs < startedAtMs) start(nowMs)
-        if (matchedAtMs < 0L && nowMs - startedAtMs >= tuneTimeoutMs)
-            return RetuneCandidateProgress.TIMED_OUT
         if (!frequencyMatches) {
             matchedAtMs = -1L
-            return RetuneCandidateProgress.WAITING
+            return if (nowMs - startedAtMs >= tuneTimeoutMs)
+                RetuneCandidateProgress.TIMED_OUT else RetuneCandidateProgress.WAITING
         }
+        if (matchedAtMs < 0L && nowMs - startedAtMs >= tuneTimeoutMs)
+            return RetuneCandidateProgress.TIMED_OUT
         if (matchedAtMs < 0L) matchedAtMs = nowMs
         return if (nowMs - matchedAtMs >= measurementWindowMs)
             RetuneCandidateProgress.READY else RetuneCandidateProgress.WAITING
