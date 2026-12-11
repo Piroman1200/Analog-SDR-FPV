@@ -1,0 +1,117 @@
+#include "fusion_line_runtime.h"
+
+#include <array>
+#include <cmath>
+#include <cstdint>
+#include <iostream>
+
+namespace {
+bool check(bool value, const char *message) {
+  if (!value) std::cerr << "FAIL: " << message << '\n';
+  return value;
+}
+
+kp::CompletedLine line(std::array<uint32_t, 720> &pixels, double source_time,
+                       double completion_time, int row, uint64_t input_generation = 1) {
+  kp::CompletedLine out{};
+  out.pixels = pixels.data();
+  out.width = static_cast<int>(pixels.size());
+  out.pal = false;
+  out.field_parity = 0;
+  out.picture_row = row;
+  out.identity_valid = true;
+  out.input_stream_generation = input_generation;
+  out.decoder_instance_generation = 1;
+  out.source_line_time_estimate = source_time;
+  out.row_completion_time_estimate = completion_time;
+  out.source_line_time_valid = true;
+  out.row_completion_time_valid = true;
+  out.samples_valid = true;
+  out.hsync_locked = true;
+  return out;
+}
+
+bool test_wait_then_single_source_fallback() {
+  kp::fusion::FusionLineRuntime runtime({0.001, 0.0, 0.0, 0.0001, true});
+  std::array<uint32_t, 720> pixels{};
+  pixels.fill(0x00112233u);
+  std::array<uint32_t, 720> output{};
+  if (!check(runtime.push_b(line(pixels, 10.0, 10.0002, 1)), "enqueue B line")) return false;
+
+  auto early = runtime.process(10.001, output);
+  if (!check(early.output == kp::fusion::FusionRuntimeOutput::None,
+             "wait briefly for the other channel")) return false;
+
+  auto late = runtime.process(10.005, output);
+  if (!check(late.output == kp::fusion::FusionRuntimeOutput::SingleB,
+             "fallback to B after bounded pairing wait")) return false;
+  if (!check(late.width == 720 && output[0] == pixels[0],
+             "fallback copies complete source row")) return false;
+  const auto &diag = runtime.diagnostics();
+  if (!check(diag.fallback_b_rows == 1, "B fallback is counted")) return false;
+  if (!check(diag.fallback_wait_expiries == 1, "bounded wait expiry is counted")) return false;
+  if (!check(std::abs(diag.last_clock_offset_s - 0.001) < 1e-12 &&
+             std::abs(diag.last_clock_uncertainty_s - 0.0001) < 1e-12,
+             "active clock calibration is exposed")) return false;
+  return true;
+}
+
+bool test_pair_registration_rejection_falls_back_to_freshest_source() {
+  kp::fusion::FusionLineRuntime runtime({0.0001, 0.0, 0.0, 0.0001, true});
+  std::array<uint32_t, 720> a{}, b{}, output{};
+  // Flat rows deliberately make horizontal registration ambiguous; the runtime must not
+  // publish a fused row and must instead preserve the freshest eligible source unchanged.
+  a.fill(0x00707070u);
+  b.fill(0x00909090u);
+  if (!check(runtime.push_a(line(a, 20.0, 20.0002, 3)), "enqueue A row")) return false;
+  if (!check(runtime.push_b(line(b, 20.0001, 20.0004, 3)), "enqueue B row")) return false;
+  const auto result = runtime.process(20.002, output);
+  if (!check(result.output == kp::fusion::FusionRuntimeOutput::SingleB,
+             "registration rejection selects freshest valid row")) return false;
+  if (!check(result.width == 720 && output[0] == b[0],
+             "fallback row is copied without blending")) return false;
+  const auto &diag = runtime.diagnostics();
+  if (!check(diag.registration_rejections == 1 && diag.registration_fallbacks == 1,
+             "registration rejection and fallback are diagnosed")) return false;
+  if (!check(std::abs(diag.last_pair_skew_s) < 1e-12 &&
+             std::abs(diag.last_pair_age_a_s - 0.0019) < 1e-9 &&
+             std::abs(diag.last_pair_age_b_s - 0.0019) < 1e-9,
+             "pair skew and both completion ages are retained")) return false;
+  return true;
+}
+
+bool test_stale_and_future_rows_never_fallback() {
+  kp::fusion::FusionLineRuntime runtime({0.001, 0.0, 0.0, 0.0001, true});
+  std::array<uint32_t, 720> pixels{}, output{};
+  pixels.fill(0x00445566u);
+  if (!check(runtime.push_b(line(pixels, 30.0, 30.0002, 0)), "enqueue stale test row")) return false;
+  const auto stale = runtime.process(31.0, output);
+  if (!check(stale.output == kp::fusion::FusionRuntimeOutput::None,
+             "stale row is rejected")) return false;
+  if (!check(runtime.queue_depth_b() == 0,
+             "expired row is evicted so it cannot pin newer rows")) return false;
+  if (!check(runtime.push_b(line(pixels, 32.0, 32.0002, 1)), "enqueue future test row")) return false;
+  const auto future = runtime.process(31.0, output);
+  return check(future.output == kp::fusion::FusionRuntimeOutput::None,
+               "future row is rejected");
+}
+
+bool test_a_fallback_requires_clock_mapping() {
+  kp::fusion::FusionLineRuntime runtime({0.0, 0.0, 0.0, 0.0, false});
+  std::array<uint32_t, 720> pixels{}, output{};
+  pixels.fill(0x00010203u);
+  if (!check(runtime.push_a(line(pixels, 40.0, 40.0002, 0)), "enqueue A row")) return false;
+  const auto result = runtime.process(40.010, output);
+  return check(result.output == kp::fusion::FusionRuntimeOutput::None,
+               "uncalibrated A timestamp is not compared with B clock");
+}
+}  // namespace
+
+int main() {
+  if (!test_wait_then_single_source_fallback() ||
+      !test_pair_registration_rejection_falls_back_to_freshest_source() ||
+      !test_stale_and_future_rows_never_fallback() ||
+      !test_a_fallback_requires_clock_mapping()) return 1;
+  std::cout << "Fusion line runtime tests passed\n";
+  return 0;
+}

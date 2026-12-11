@@ -14,6 +14,15 @@ RegionSelector::RegionSelector(SelectorOptions options) : _options(options) {
   if (_options.switch_dwell_lines == 0) _options.switch_dwell_lines = 1;
 }
 
+void RegionSelector::prepare(std::size_t width) {
+  if (width == 0) { reset(); return; }
+  const std::size_t count = 1 + (width - 1) / static_cast<std::size_t>(_options.region_pixels);
+  if (_width != width || _regions.size() != count) {
+    _width = width;
+    _regions.assign(count, RegionState{});
+  }
+}
+
 void RegionSelector::reset() {
   _width = 0;
   _regions.clear();

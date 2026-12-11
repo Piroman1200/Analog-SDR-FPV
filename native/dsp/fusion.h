@@ -34,6 +34,8 @@ public:
   // Output may alias either source pixel span, including partial overlap.
   bool fuse(const SourceLine &a, const SourceLine &b, std::span<uint32_t> output);
 
+  // Call once during runtime setup for the output width to avoid vector allocation on the first live line.
+  void prepare(std::size_t width);
   void reset();
 
 private:
