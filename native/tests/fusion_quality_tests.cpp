@@ -45,6 +45,16 @@ int main() {
   auto flat_pair = kp::fusion::estimate_quality_pair(flat_meta, flat, b, noisy, options);
   if (!check(flat_pair.a.score[0] > flat_pair.b.score[0], "noise improved quality over a flat source")) return 1;
 
+  // Rail extremes and holdover remain finite; direct lock is preferred.
+  std::vector<uint32_t> black(width, 0xff000000u), white(width, 0xffffffffu);
+  auto black_pair = kp::fusion::estimate_quality_pair(metadata(black.data()), black,
+                                                        metadata(white.data()), white, options);
+  for (float s : black_pair.a.score) if (!check(std::isfinite(s) && s >= 0 && s <= 1, "black score invalid")) return 1;
+  for (float s : black_pair.b.score) if (!check(std::isfinite(s) && s >= 0 && s <= 1, "white score invalid")) return 1;
+  auto held = metadata(noisy.data()); held.hsync_locked = false; held.holdover = true;
+  auto hold_pair = kp::fusion::estimate_quality_pair(a, clean, held, noisy, options);
+  if (!check(hold_pair.a.score[0] > hold_pair.b.score[0], "direct lock was not preferred over holdover")) return 1;
+
   // Invalid sync/sample/colour and stale source metadata are hard per-source gates.
   b.hsync_locked = false; b.holdover = false;
   pair = kp::fusion::estimate_quality_pair(a, clean, b, noisy, options);
