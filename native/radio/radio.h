@@ -169,6 +169,10 @@ public:
   std::string spectrum_json(double lo_hz, double hi_hz);
 
 private:
+  struct StaticNoiseStats {
+    std::atomic<double> sum{0.0};
+    std::atomic<uint64_t> lines{0};
+  };
   enum class Mode { Idle, Scan, Watch, Test, Sweep };
   struct Bank {
     std::vector<uint8_t> data;
@@ -336,12 +340,7 @@ private:
   uint64_t _status_ticks = 0;
   // video stats for status
   DecoderStats _vstats;
-  // Each front end owns its accumulator. Late callbacks retain the old accumulator, so retunes
-  // cannot mix generations and the decoder hot path needs no shared mutex.
-  struct StaticNoiseStats {
-    std::atomic<double> sum{0.0};
-    std::atomic<uint64_t> lines{0};
-  };
+  // The current front end's lock-free quality accumulator; older callbacks retain their own.
   std::shared_ptr<StaticNoiseStats> _static_noise_stats = std::make_shared<StaticNoiseStats>();
   uint64_t _frames_at_last = 0;
   int64_t _fps_t0_ms = 0;
