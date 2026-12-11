@@ -10,6 +10,7 @@
 
 #include "log.h"
 #include "receiver.h"
+#include "retune.h"
 #include "spectrum.h"
 #include "stream88xx.h"
 #include "thread_placement.h"
@@ -517,11 +518,31 @@ void Radio::note_faults(const wsdr::RxStatus &st) {
 void Radio::new_front_end(const Bank &b) {
   DecoderOpts o;
   _helps.fill(o);
-  _fe = std::make_shared<FrontEnd>(b.fs, b.shift_hz, _gate.sink(), o, _picture.load());
+  uint64_t quality_generation;
+  {
+    std::lock_guard<std::mutex> l(_quality_m);
+    quality_generation = ++_quality_generation;
+    _static_noise_sum = 0.0;
+    _static_noise_lines = 0;
+  }
+  _fe = std::make_shared<FrontEnd>(b.fs, b.shift_hz, _gate.sink(), o, _picture.load(),
+      [this, quality_generation](const CompletedLine &line) { observe_video_line(line, quality_generation); });
   _fe_fs = b.fs;
   _fe_shift = b.shift_hz;
   _combiner.reset(b.fs);
   _repair.new_stream();
+}
+
+void Radio::observe_video_line(const CompletedLine &line, uint64_t generation) {
+  if (!line.pixels || line.width < 3 || !line.samples_valid || !line.hsync_locked || line.holdover) return;
+  const float noise = decoded_line_static_noise(std::span<const uint32_t>(line.pixels,
+                                                                          static_cast<std::size_t>(line.width)));
+  std::lock_guard<std::mutex> l(_quality_m);
+  // A previous FrontEnd may still have queued lines after a retune. Never mix them into
+  // the new carrier's quality window, including the reset/increment boundary itself.
+  if (generation != _quality_generation) return;
+  _static_noise_sum += noise;
+  ++_static_noise_lines;
 }
 
 // The stream restarted with the same settings: the decoder is kept, and re-phases onto the new stream within a
@@ -699,6 +720,13 @@ void Radio::decode_loop() {
       cur = blk.fe;
       _frames_at_last = 0;
       _fps_t0_ms = now_ms();
+      // A new frequency has a new decoder: never let the previous carrier's lock/fps
+      // satisfy the next candidate's acquisition window.
+      {
+        std::lock_guard<std::mutex> l(_m);
+        _vstats = DecoderStats{};
+        _fps = 0;
+      }
     }
     if (blk.gap) _gate.gap(now_ms());  // the frame this block is in is torn, and the next while the decoder re-phases
     cur->decode(blk.d, blk.t_sampled);

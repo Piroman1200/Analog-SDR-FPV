@@ -195,6 +195,7 @@ private:
   // a watched bank of an analog watch, step by step (handle_watch)
   void handle_watch(Bank &b);
   void new_front_end(const Bank &b);
+  void observe_video_line(const CompletedLine &line, uint64_t generation);
   bool stream_restarted(const Bank &b, int64_t t_ms);
   bool blocks_lost(const Bank &b, int64_t t_ms);
   void fall_back(double hz);
@@ -335,6 +336,12 @@ private:
   uint64_t _status_ticks = 0;
   // video stats for status
   DecoderStats _vstats;
+  // Mean robust luma second-difference over valid decoded lines since the current front end was made.
+  // A dedicated lock makes generation changes and counter resets atomic with respect to late decoder callbacks.
+  std::mutex _quality_m;
+  double _static_noise_sum = 0.0;
+  uint64_t _static_noise_lines = 0;
+  uint64_t _quality_generation = 0;
   uint64_t _frames_at_last = 0;
   int64_t _fps_t0_ms = 0;
   float _fps = 0;

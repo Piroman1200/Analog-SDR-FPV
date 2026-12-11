@@ -1,6 +1,7 @@
 #include "retune.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <limits>
 #include <utility>
@@ -38,6 +39,35 @@ std::vector<double> local_retune_plan(double centre_hz, double half_range_hz,
       plan.push_back(static_cast<double>(hz));
   }
   return plan;
+}
+
+float decoded_line_static_noise(std::span<const uint32_t> pixels) noexcept {
+  if (pixels.size() < 3) return 1.0f;
+  // RGBX is four bytes R,G,B,X (0xXXBBGGRR on the little-endian decoder targets). A compact
+  // histogram avoids sorting or allocating on the decoder thread; every second pixel is sampled.
+  std::array<uint32_t, 511> histogram{};
+  uint32_t count = 0;
+  const auto luma = [](uint32_t p) noexcept {
+    // pixels.h stores RGBX as the bytes R, G, B, X; on the little-endian
+    // targets used by the decoder that is 0xXXBBGGRR in a uint32_t.
+    const int r = static_cast<int>(p & 0xffu);
+    const int g = static_cast<int>((p >> 8) & 0xffu);
+    const int b = static_cast<int>((p >> 16) & 0xffu);
+    return (77 * r + 150 * g + 29 * b) >> 8;
+  };
+  for (std::size_t x = 1; x + 1 < pixels.size(); x += 2) {
+    const int curvature = std::abs(luma(pixels[x - 1]) - 2 * luma(pixels[x]) + luma(pixels[x + 1]));
+    ++histogram[static_cast<std::size_t>(curvature)];
+    ++count;
+  }
+  if (count == 0) return 1.0f;
+  const uint32_t middle = count / 2;
+  uint32_t seen = 0;
+  for (std::size_t value = 0; value < histogram.size(); ++value) {
+    seen += histogram[value];
+    if (seen > middle) return clamp01(static_cast<float>(value) / 128.0f);
+  }
+  return 1.0f;
 }
 
 std::optional<RetuneRank> best_retune_candidate(std::span<const RetuneCandidate> candidates) noexcept {

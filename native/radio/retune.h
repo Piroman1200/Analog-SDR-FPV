@@ -33,6 +33,10 @@ std::vector<double> local_retune_plan(double centre_hz, double half_range_hz,
                                       double step_hz, double min_hz,
                                       double max_hz);
 
+// Robust per-line estimate of high-frequency luma static from decoded RGBX pixels.
+// Returns normalized [0,1], where lower is cleaner. Invalid/short lines return 1.
+float decoded_line_static_noise(std::span<const uint32_t> pixels) noexcept;
+
 // A candidate must contain decoded video and a usable sync lock. RSSI is intentionally
 // absent: a strong carrier without a stable picture cannot win. Scores are heuristic
 // and intended for deterministic replay tuning, not calibrated RF measurements.

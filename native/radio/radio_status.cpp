@@ -69,6 +69,12 @@ std::string Radio::status_json() {
       << ",\"holding\":" << (_vstats.holding ? "true" : "false")
       << ",\"lock\":" << num(_vstats.lock_recent) << ",\"std\":" << jstr(_vstats.std_name)
       << ",\"rate\":" << num(_vstats.std_field_hz) << ",\"fps\":" << num(_fps)
+      << ",\"static_noise\":";
+    {
+      std::lock_guard<std::mutex> quality_lock(_quality_m);
+      o << (_static_noise_lines ? _static_noise_sum / static_cast<double>(_static_noise_lines) : 1.0);
+    }
+    o
       << ",\"acquisitions\":" << _vstats.acquisitions << ",\"losses\":" << _vstats.losses
       << ",\"rephases\":" << _vstats.rephases << ",\"colour\":" << (_vstats.colour ? "true" : "false") << "}";
     const auto &d = _comb_status.s;

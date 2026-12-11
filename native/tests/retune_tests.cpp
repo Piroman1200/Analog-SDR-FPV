@@ -14,6 +14,28 @@ bool check(bool ok, const char *message) {
 }
 using kp::RetuneCandidate;
 
+bool decoded_line_noise_metric() {
+  std::array<uint32_t, 128> clean{}, snow{}, red_edges{}, blue_edges{};
+  for (std::size_t i = 0; i < clean.size(); ++i) {
+    const uint32_t y = static_cast<uint32_t>(40 + i / 2);
+    clean[i] = 0xff000000u | (y << 16) | (y << 8) | y;
+    const uint32_t n = ((i * 73 + 19) % 2) ? 230u : 25u;
+    snow[i] = 0xff000000u | (n << 16) | (n << 8) | n;
+    const uint32_t edge = (i % 2) ? 255u : 0u;
+    // Decoder RGBX bytes are stored in a uint32_t as 0xXXBBGGRR.
+    red_edges[i] = 0xff000000u | edge;
+    blue_edges[i] = 0xff000000u | (edge << 16);
+  }
+  const float clean_noise = kp::decoded_line_static_noise(clean);
+  const float snow_noise = kp::decoded_line_static_noise(snow);
+  const float red_noise = kp::decoded_line_static_noise(red_edges);
+  const float blue_noise = kp::decoded_line_static_noise(blue_edges);
+  return check(clean_noise < snow_noise, "decoded static estimator did not distinguish clean line from snow") &&
+         check(clean_noise >= 0.0f && snow_noise <= 1.0f, "decoded static estimate outside [0,1]") &&
+         check(red_noise > blue_noise, "decoded static estimator interpreted RGBX red and blue bytes in reverse") &&
+         check(kp::decoded_line_static_noise({}) == 1.0f, "empty line was not rejected conservatively");
+}
+
 bool bounded_grid_plan() {
   const auto p = kp::local_retune_plan(5'800'000'000.0, 1'000'000.0, 250'000.0,
                                        5'300'000'000.0, 6'000'000'000.0);
@@ -158,7 +180,7 @@ bool session_can_cancel_pending_final_tune() {
 }  // namespace
 
 int main() {
-  if (!bounded_grid_plan() || !clip_to_hardware_limits() || !invalid_plans_are_empty() ||
+  if (!decoded_line_noise_metric() || !bounded_grid_plan() || !clip_to_hardware_limits() || !invalid_plans_are_empty() ||
       !video_quality_beats_rssi_absence() || !reject_invalid_metrics_and_no_signal() ||
       !session_selects_best_and_returns_to_it() || !session_restores_original_without_usable_video() ||
       !session_cancel_restores_original() || !session_rejects_malformed_plans() ||
