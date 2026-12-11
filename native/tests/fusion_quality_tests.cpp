@@ -1,4 +1,5 @@
 #include "fusion_quality.h"
+#include "fusion.h"
 
 #include <array>
 #include <cstdint>
@@ -208,13 +209,44 @@ bool bounds_and_partial_region() {
   for (const auto &s : untouched) if (!check(s.score == 0.25f && s.eligible, "malformed input modified output")) return false;
   return true;
 }
+bool quality_adapter_drives_region_selector() {
+  constexpr std::size_t width = 32;
+  std::array<uint32_t, width> clean{}, snow{}, output{};
+  clean.fill(rgb(128));
+  for (std::size_t i = 0; i < width; ++i)
+    snow[i] = rgb(static_cast<uint8_t>(i % 2 ? 230 : 26));
+  auto ma = valid_meta(), mb = valid_meta();
+  kp::fusion::RegionSelector selector({4, 0.0f, 1});
+  if (!check(kp::fusion::score_and_fuse_lines(selector, clean, ma, snow, mb,
+                                               {4, true}, output),
+             "quality adapter rejected valid registered rows")) return false;
+  for (std::size_t i = 0; i < width; ++i)
+    if (!check(output[i] == clean[i], "selector did not choose the cleaner source region")) return false;
+
+  mb.picture_row++;
+  output.fill(0xffffffffu);
+  if (!check(kp::fusion::score_and_fuse_lines(selector, clean, ma, snow, mb,
+                                               {4, true}, output),
+             "quality adapter rejected a well-formed but ineligible pair")) return false;
+  for (uint32_t pixel : output)
+    if (!check(pixel == 0xff000000u, "ineligible pair did not produce safe black output")) return false;
+
+  output.fill(0x12345678u);
+  if (!check(!kp::fusion::score_and_fuse_lines(selector, clean, ma, snow, mb,
+                                                {3, true}, output),
+             "adapter accepted unsupported region width")) return false;
+  for (uint32_t pixel : output)
+    if (!check(pixel == 0x12345678u, "malformed adapter input modified output")) return false;
+  return true;
+}
+
 }  // namespace
 
 int main() {
   if (!clean_edge_beats_snow() || !noise_never_improves_score() ||
       !hard_gates() || !freshness_and_holdover_age_gates() ||
       !paired_row_correspondence_gates() || !extremes_and_determinism() ||
-      !bounds_and_partial_region()) return 1;
+      !bounds_and_partial_region() || !quality_adapter_drives_region_selector()) return 1;
   std::cout << "Fusion quality tests passed\n";
   return 0;
 }

@@ -6,6 +6,8 @@
 #include <cstdint>
 #include <span>
 
+namespace kp::fusion { class RegionSelector; }
+
 namespace kp::fusion {
 
 struct LineQualityMetadata {
@@ -59,5 +61,15 @@ bool score_line_pair_regions(std::span<const uint32_t> pixels_a,
                              const QualityOptions &options,
                              std::span<RegionQuality> output_a,
                              std::span<RegionQuality> output_b) noexcept;
+
+// Score two already-registered rows and feed the result into the existing stateful selector.
+// Pairing, source identity and horizontal registration remain caller-owned.
+bool score_and_fuse_lines(RegionSelector &selector,
+                          std::span<const uint32_t> pixels_a,
+                          const LineQualityMetadata &metadata_a,
+                          std::span<const uint32_t> pixels_b,
+                          const LineQualityMetadata &metadata_b,
+                          const QualityOptions &options,
+                          std::span<uint32_t> output);
 
 }  // namespace kp::fusion

@@ -1,10 +1,12 @@
 #include "fusion_quality.h"
+#include "fusion.h"
 
 #include <algorithm>
 #include <bit>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <vector>
 
 namespace kp::fusion {
 namespace {
@@ -185,6 +187,35 @@ bool score_line_pair_regions(std::span<const uint32_t> pixels_a,
 
   return score_line_regions(pixels_a, metadata_a, options, output_a) &&
          score_line_regions(pixels_b, metadata_b, options, output_b);
+}
+
+bool score_and_fuse_lines(RegionSelector &selector,
+                          std::span<const uint32_t> pixels_a,
+                          const LineQualityMetadata &metadata_a,
+                          std::span<const uint32_t> pixels_b,
+                          const LineQualityMetadata &metadata_b,
+                          const QualityOptions &options,
+                          std::span<uint32_t> output) {
+  if (pixels_a.size() < 3 || pixels_a.size() != pixels_b.size() ||
+      output.size() != pixels_a.size() || !valid_options(options))
+    return false;
+
+  const std::size_t count = region_count(pixels_a.size(), options.region_pixels);
+  std::vector<RegionQuality> scores_a(count), scores_b(count);
+  if (!score_line_pair_regions(pixels_a, metadata_a, pixels_b, metadata_b,
+                               options, scores_a, scores_b))
+    return false;
+
+  std::vector<float> quality_a(count), quality_b(count);
+  std::vector<uint8_t> eligible_a(count), eligible_b(count);
+  for (std::size_t i = 0; i < count; ++i) {
+    quality_a[i] = scores_a[i].score;
+    quality_b[i] = scores_b[i].score;
+    eligible_a[i] = scores_a[i].eligible ? 1u : 0u;
+    eligible_b[i] = scores_b[i].eligible ? 1u : 0u;
+  }
+  return selector.fuse(SourceLine{pixels_a, quality_a, eligible_a},
+                       SourceLine{pixels_b, quality_b, eligible_b}, output);
 }
 
 }  // namespace kp::fusion
