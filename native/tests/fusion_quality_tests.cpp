@@ -31,7 +31,7 @@ int main() {
   kp::fusion::QualityOptions options{}; options.region_pixels = 8; options.now_seconds = 10.0;
   auto pair = kp::fusion::estimate_quality_pair(a, clean, b, noisy, options);
   if (!check(pair.compatible, "valid NTSC pair rejected") ||
-      !check(pair.a.score.size() == 9 && pair.a.eligible.size() == 8, "wrong region count")) return 1;
+      !check(pair.a.score.size() == 9 && pair.a.eligible.size() == 9, "wrong region count")) return 1;
   for (std::size_t i = 0; i < pair.a.score.size(); ++i) {
     if (!check(pair.a.eligible[i] && pair.b.eligible[i], "valid candidate marked ineligible") ||
         !check(std::isfinite(pair.a.score[i]) && pair.a.score[i] >= 0 && pair.a.score[i] <= 1,
