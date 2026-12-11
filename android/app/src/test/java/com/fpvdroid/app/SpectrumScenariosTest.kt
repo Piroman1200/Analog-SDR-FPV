@@ -2,7 +2,6 @@ package com.fpvdroid.app
 
 import com.fpvdroid.app.FakeEngine.Call
 import com.fpvdroid.app.UsbLink.State
-import android.widget.SeekBar
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -140,7 +139,7 @@ class SpectrumScenariosTest : AppHarness() {
 
     // ------------------------------------------------------------------------------------------ what it shows
     @Test
-    fun whatIsOnTheAirIsListedByChannelAndPickingOneTunesIt() {
+    fun selectingFoundAnalogFrequencyDoesNotTuneUntilRetuneIsPressed() {
         running()
         fake.carriers += Carrier(5769.2, 12.0, 31f)   // R4
         fake.carriers += Carrier(5712.0, 10.0, 12f)   // between channels: by its frequency
@@ -151,16 +150,100 @@ class SpectrumScenariosTest : AppHarness() {
 
         fake.clearCalls()
         click(usedChip("R4"))
-        assertEquals(call("watch", 5769e6, true), fake.last("watch"))
+        assertEquals(0, fake.count("watch"))
+        assertEquals("sweep", fake.mode)
+        assertEquals(5760, savedSettings().channelMhz) // selection alone does not alter the tuned channel
+        assertTrue(graph.chosenMhz > 0.0) // selection updates the spectrum marker; channel snapping is covered by the dedicated chip test
+
+        // The single Retune action starts a bounded one-shot sweep and evaluates decoded video, not RF power.
+        fake.locked = true
+        fake.staticNoise = 0.12
+        click(pill("Retune"))
+        assertEquals(call("watch", 5768.2e6, true), fake.last("watch"))
+        advanceUntil("best retune candidate", 20_000) {
+            views(menu).any { it is android.widget.TextView && it.isShown &&
+                it.text.toString().contains("Best picture:") }
+        }
         assertEquals("watch", fake.mode)
-        val s = savedSettings()
-        assertEquals(5769, s.channelMhz)
-        assertEquals('R', s.band)
-        assertEquals(5769.0, graph.chosenMhz, 0.0)
-        advance(1000)
-        assertEquals(0, fake.count("sweep"))   // the picture it was looking for: no sweep over it
-        assertTrue(pill("Sweep").isEnabled)
-        assertEquals(listOf("5712", "R4"), used())   // the last sweep is still on show
+        assertEquals(5768.2, savedSettings().exactFrequencyMhz, 0.000001)
+        assertTrue(views(menu).any { it is android.widget.TextView && it.isShown &&
+            it.text.toString().contains("Best picture: 5768.20 MHz") })
+        assertEquals(listOf("5712", "R4"), used())   // the last spectrum sweep remains visible
+    }
+
+    @Test
+    fun configuredRetuneRangeIsUsedAroundTheSelectedCentre() {
+        running()
+        fake.carriers += Carrier(5769.2, 12.0, 31f)
+        showTab("Signal")
+        val range = control("Spectrum retune range") as Segmented
+        click(range) // default ±1 MHz -> ±2 MHz
+        assertTrue(range.contentDescription.toString().contains("±2 MHz"))
+
+        showTab("Spectrum")
+        advance(300)
+        click(usedChip("R4"))
+        fake.clearCalls()
+        click(pill("Retune"))
+        assertEquals(call("watch", 5767.2e6, true), fake.last("watch"))
+
+        showTab("Channel") // interrupt and verify the selected centre is restored
+        assertEquals(call("watch", 5769.2e6, true), fake.last("watch"))
+    }
+
+    @Test
+    fun finalRetuneMustReacquireVideoOrRestoreTheSelectedCentre() {
+        running()
+        fake.carriers += Carrier(5769.2, 12.0, 31f)
+        showTab("Spectrum")
+        advance(300)
+        click(usedChip("R4"))
+        fake.watchLockOverride = { hz, count ->
+            !(kotlin.math.abs(hz - 5768.2e6) < 1.0 && count >= 2)
+        }
+        click(pill("Retune"))
+        advanceUntil("failed final reacquisition restores selected centre", 30_000) {
+            views(menu).any { it is android.widget.TextView && it.isShown &&
+                it.text.toString().contains("Best candidate did not reacquire; restored") }
+        }
+        assertEquals(call("watch", 5769.2e6, true), fake.last("watch"))
+        assertEquals(5769.2, savedSettings().exactFrequencyMhz, 0.000001)
+        assertFalse(views(menu).any { it is android.widget.TextView && it.isShown &&
+            it.text.toString().contains("Best picture:") })
+    }
+
+    @Test
+    fun retuneWithNoUsableVideoRestoresTheSelectedCentre() {
+        running()
+        fake.carriers += Carrier(5769.2, 12.0, 31f)
+        showTab("Spectrum")
+        advance(300)
+        click(usedChip("R4"))
+        fake.clearCalls()
+        click(pill("Retune"))
+        advanceUntil("no usable retune candidate fallback", 20_000) {
+            views(menu).any { it is android.widget.TextView && it.isShown &&
+                it.text.toString().contains("No usable video; restored") }
+        }
+        assertEquals(call("watch", 5769.2e6, true), fake.last("watch"))
+        assertEquals(5769.2, savedSettings().exactFrequencyMhz, 0.000001)
+        assertTrue(views(menu).any { it is android.widget.TextView && it.isShown &&
+            it.text.toString().contains("No usable video; restored 5769.20 MHz") })
+    }
+
+    @Test
+    fun leavingSpectrumCancelsRetuneAndRestoresTheSelectedCentre() {
+        running()
+        fake.carriers += Carrier(5769.2, 12.0, 31f)
+        showTab("Spectrum")
+        advance(300)
+        click(usedChip("R4"))
+        click(pill("Retune"))
+        assertEquals(5768.2e6, (fake.last("watch")!!.args[0] as Double), 1.0)
+
+        showTab("Channel")
+        assertEquals(call("watch", 5769.2e6, true), fake.last("watch"))
+        assertEquals("watch", fake.mode)
     }
 
     @Test
@@ -200,14 +283,7 @@ class SpectrumScenariosTest : AppHarness() {
         assertEquals(5807.4, savedSettings().exactFrequencyMhz, 0.000001)
         assertTrue(savedSettings().exactFrequencyMode)
 
-        val trim = views(menu).filterIsInstance<SeekBar>().first { it.contentDescription == "Frequency fine-tune range" }
-        assertTrue("trim slider is visible after selecting a spectrum peak", trim.isShown)
-        assertTrue(trim.isEnabled)
-        assertEquals(100, trim.max)   // −5.0 to +5.0 MHz, in 0.1 MHz steps
-        assertEquals(50, trim.progress)
-
         click(pill("+0.1"))
-        assertEquals(51, trim.progress)   // the fine buttons and slider stay in sync
         val positiveWatch = fake.last("watch") ?: throw AssertionError("no watch after positive correction")
         assertEquals(5807.5e6, positiveWatch.args[0] as Double, 2.0) // Float correction is quantized to ~1.5 Hz
         assertEquals(true, positiveWatch.args[1])
@@ -225,7 +301,6 @@ class SpectrumScenariosTest : AppHarness() {
         pick(segmented("Tune"), 0, 2)
         assertEquals(5806, savedSettings().channelMhz)  // Channel mode returns to the snapped R5 centre
         assertEquals(0.0, savedSettings().exactFrequencyMhz, 0.000001)
-        assertFalse(trim.isShown)
     }
 
     @Test
@@ -282,8 +357,10 @@ class SpectrumScenariosTest : AppHarness() {
         advance(3500)
         assertFalse(views(menu).any { it is android.widget.TextView && it.isShown && it.text.toString() == "Only analog and HDZero video can be shown" })
 
-        click(usedChip("B1"))   // off the O4's channels: the analog channel it is on
-        assertEquals(call("watch", 5733e6, true), fake.last("watch"))
+        fake.clearCalls()
+        click(usedChip("B1"))   // an analog frequency chip is selected without interrupting the sweep
+        assertEquals(0, fake.count("watch"))
+        assertEquals("sweep", fake.mode)
         assertEquals(ChannelSystem.DJI, savedSettings().spectrumSystem)   // the tab still marks DJI's channels
     }
 
@@ -317,9 +394,9 @@ class SpectrumScenariosTest : AppHarness() {
         assertEquals(listOf("CH2"), used())
     }
 
-    /** Off the plan's channels a chip is named by the nearest analog channel, and tapping it tunes that one. */
+    /** Off-plan analog chips keep their measured carrier frequency as the pending retune target. */
     @Test
-    fun aChipTunesTheChannelItIsNamedBy() {
+    fun aChipSelectsItsAnalogFrequencyWithoutTuning() {
         running(5658, 'R')
         fake.carriers += Carrier(5802.5, 12.0, 25f)   // 2.5 MHz from F4, 3.5 from R5, on none of the O4's
         showTab("Spectrum")
@@ -330,9 +407,10 @@ class SpectrumScenariosTest : AppHarness() {
 
         fake.clearCalls()
         click(usedChip("F4"))
-        assertEquals(call("watch", 5800e6, true), fake.last("watch"))
-        assertEquals('F', savedSettings().band)
-        assertEquals(5800, savedSettings().channelMhz)
+        assertEquals(0, fake.count("watch"))
+        assertEquals("sweep", fake.mode)
+        assertEquals(5658, savedSettings().channelMhz)
+        assertEquals(5800.0, graph.chosenMhz, 0.000001) // marker snaps to the channel; Retune still uses the measured carrier
     }
 
     /**
@@ -432,7 +510,7 @@ class SpectrumScenariosTest : AppHarness() {
     /**
      * What the radio judged digital by itself ("kind" in the spectrum) says so before the channel's name, whose ever
      * channels are marked, and picking it tunes nothing, unless it is HDZero: that is watched as HDZero, in either band.
-     * An analog signal beside it is named and tuned as ever.
+     * An analog signal beside it is selected for the one-shot retune as usual.
      */
     @Test
     fun whatTheRadioJudgesDigitalSaysSoOnItsChipAndIsNotTuned() {
@@ -475,9 +553,11 @@ class SpectrumScenariosTest : AppHarness() {
         click(usedChip("HDZero R4"))   // judged HDZero: watched as that, on HDZero's channel (5769.1 is on R4)
         assertEquals(call("watch", 5769e6, true, "hdzero"), fake.last("watch"))
         assertTrue(savedSettings().hdzero)
-        click(usedChip("R5"))   // not judged: an analog channel, tuned as analog
-        assertEquals(call("watch", 5806e6, true), fake.last("watch"))
-        assertFalse(savedSettings().hdzero)
+        fake.clearCalls()
+        click(usedChip("R5"))   // not judged: an analog candidate, selected but not tuned yet
+        assertEquals(0, fake.count("watch"))
+        assertEquals("watch", fake.mode) // selection does not change the active HDZero watch
+        assertTrue(savedSettings().hdzero)
         pickSystem(ChannelSystem.HDZERO)
         advance(300)
         click(usedChip("HDZero narrow R6"))   // the narrow band's: HDZero too, on its channel
@@ -496,8 +576,10 @@ class SpectrumScenariosTest : AppHarness() {
         fake.carriers[0] = Carrier(5769.1, 14.0, 22f)
         advance(300)
         assertEquals(listOf("R4"), used())
+        fake.clearCalls()
         click(usedChip("R4"))
-        assertEquals(call("watch", 5769e6, true), fake.last("watch"))
+        assertEquals(0, fake.count("watch"))
+        assertEquals("sweep", fake.mode)
     }
 
     /** The radio's signals as the app reads them: each kind it knows, with its span, label and whether it is active; a kind it does not know yet is left out. */

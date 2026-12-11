@@ -101,6 +101,8 @@ class MenuView(ctx: Context, private val s: Settings, private val on: Listener) 
          * does (another tab was opened). Picking a channel on it comes as [onTune], and ends the sweep too.
          */
         fun onSweep(on: Boolean) {}
+        /** One-shot local analog-video retune for the selected spectrum frequency (MHz). */
+        fun onRetune(frequencyMhz: Double) {}
         /** The Spectrum tab now shows another span (another band or system: [Plans.of] says which). */
         fun onSpectrumSpan() {}
         /** A finger has come down somewhere on the menu. */
@@ -762,6 +764,15 @@ class MenuView(ctx: Context, private val s: Settings, private val on: Listener) 
         p.addView(gainRow)
         showGainRow()
         p.addView(divider(context))
+        val retuneRanges = listOf(0.5, 1.0, 2.0)
+        val selectedRetuneRange = retuneRanges.indexOfFirst { kotlin.math.abs(it - s.retuneRangeMhz) < 0.001 }
+            .takeIf { it >= 0 } ?: 1
+        p.addView(SettingRow(context, "Spectrum retune range",
+            "One-shot analog search around the selected frequency; 250 kHz steps",
+            Segmented(context, listOf("±0.5 MHz", "±1 MHz", "±2 MHz"), selectedRetuneRange) { i ->
+                s.retuneRangeMhz = retuneRanges[i]
+            }.sized(dpi(216f))))
+        p.addView(divider(context))
         stats.setLineSpacing(dp(3f), 1f)
         p.addView(stats, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dpi(12f) })
         return p
@@ -816,6 +827,11 @@ class MenuView(ctx: Context, private val s: Settings, private val on: Listener) 
     }
 
     // ------------------------------------------------------------------------------------------ state
+    fun setRetuneStatus(message: String, busy: Boolean, selectedFrequencyMhz: Double? = null) =
+        spectrumPage.setRetuneStatus(message, busy, selectedFrequencyMhz)
+
+    fun clearRetuneSelection() = spectrumPage.clearRetuneSelection()
+
     fun render(new: MenuState) {
         state = new.copy(found = new.found.filter { it.mhz.isFinite() && it.mhz > 0 })   // nothing to tune otherwise
         statusLine.render(state, isOpen)

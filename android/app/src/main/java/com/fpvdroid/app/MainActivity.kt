@@ -45,6 +45,15 @@ import kotlin.math.roundToInt
  */
 internal fun Context.dataDir(): File = getExternalFilesDir(null) ?: filesDir
 
+private const val RETUNE_FINAL_ACQUIRE_MS = 1_300L
+private const val RETUNE_FINAL_RESTORE_MS = 500L
+private const val RETUNE_FINAL_TIMEOUT_MS = 4_000L
+private const val RETUNE_CANDIDATE_TIMEOUT_MS = 4_000L
+private const val RETUNE_CANDIDATE_WINDOW_MS = 1_300L
+private const val RETUNE_MIN_LOCK_FRACTION = 0.50f
+private const val RETUNE_MIN_FPS = 20.0
+private const val RETUNE_MIN_STATIC_LINES = 20L
+
 class MainActivity : Activity(), MenuView.Listener, UsbLink.Events {
     private val ui = Handler(Looper.getMainLooper())
     private val engine = Engine.get()
@@ -108,6 +117,16 @@ class MainActivity : Activity(), MenuView.Listener, UsbLink.Events {
      * picked, another tab is opened or the menu is closed. Opening the menu again does not start it by itself.
      */
     private var sweepOn = false
+
+    // One-shot analog retune. The decoder is given an acquisition window and a measurement window at each step.
+    private var retuneSweep: RetuneSweep? = null
+    private var retuneCandidateStartedAt = 0L
+    private val retuneCandidateWindow = RetuneCandidateWindow(
+        measurementWindowMs = RETUNE_CANDIDATE_WINDOW_MS,
+        tuneTimeoutMs = RETUNE_CANDIDATE_TIMEOUT_MS,
+    )
+    private var retuneTerminalPending = false
+    private var retuneFinalBestFailed = false
 
     // USB stream test
     private val testPlan = ArrayDeque<Pair<Int, Double>>()
@@ -230,6 +249,7 @@ class MainActivity : Activity(), MenuView.Listener, UsbLink.Events {
 
     override fun onStop() {
         foreground = false
+        cancelRetune(restoreOriginal = true)
         ui.removeCallbacks(poll)
         getSystemService(DisplayManager::class.java)?.unregisterDisplayListener(displayWatch)
         // nobody is watching: no reason to keep two cores decoding
@@ -414,15 +434,23 @@ class MainActivity : Activity(), MenuView.Listener, UsbLink.Events {
 
     // ---------------------------------------------------------------------------------------- MenuView.Listener
     override fun onTune() {
-        sweepOn = false   // a channel picked on the Spectrum tab: the picture it was looking for
+        // A manual channel choice takes precedence over an in-progress local retune.
+        menu.clearRetuneSelection()
+        cancelRetune(restoreOriginal = false)
+        sweepOn = false
         showChannel()
         tune(fresh = true)
     }
 
     override fun onSweep(on: Boolean) {
         sweepOn = on && menu.isOpen
+        if (!sweepOn) cancelRetune(restoreOriginal = true)
         syncSweep()
         refresh()
+    }
+
+    override fun onRetune(frequencyMhz: Double) {
+        startRetune(frequencyMhz)
     }
 
     override fun onSpectrumSpan() {
@@ -431,6 +459,8 @@ class MainActivity : Activity(), MenuView.Listener, UsbLink.Events {
 
     override fun onScan() {
         if (link.state != UsbLink.State.RUNNING || testRunning) return
+        menu.clearRetuneSelection()
+        cancelRetune(restoreOriginal = false)
         scanOnReturn = false
         settings.clearExactFrequency()
         noVideoFound = false
@@ -472,6 +502,7 @@ class MainActivity : Activity(), MenuView.Listener, UsbLink.Events {
     override fun onLinkChanged() {
         val running = link.state == UsbLink.State.RUNNING
         if (!running) {
+            cancelRetune(restoreOriginal = false)
             mode = null
             testRunning = false
             // the picture has just gone, with nothing on screen to say why: the menu does (and steps aside
@@ -535,6 +566,159 @@ class MainActivity : Activity(), MenuView.Listener, UsbLink.Events {
         engine.log("usbtest: rate_sel ${t.first} for ${t.second} s")
         engine.streamTest(t.first, t.second)
         mode = Mode.TEST
+    }
+
+
+    // ---------------------------------------------------------------------------------------- one-shot local retune
+    private fun startRetune(centreMhz: Double) {
+        if (link.state != UsbLink.State.RUNNING || testRunning || !centreMhz.isFinite() ||
+            centreMhz !in (RetuneSweep.MIN_TUNE_HZ / 1e6)..(RetuneSweep.MAX_TUNE_HZ / 1e6)) return
+        cancelRetune(restoreOriginal = false)
+        val centreHz = centreMhz * 1e6
+        val run = RetuneSweep(halfRangeHz = settings.retuneRangeMhz * 1e6)
+        if (!run.start(centreHz)) {
+            menu.setRetuneStatus("Cannot plan a bounded sweep at this frequency", false)
+            return
+        }
+        // Persist the selected centre, but do not tune to it merely because it was selected in the graph.
+        settings.exactFrequencyMode = true
+        settings.frequencyCorrectionMhz = 0f // a fine correction belongs to the previously selected carrier
+        settings.chooseExactFrequency(centreMhz, channelAt(centreMhz))
+        menu.syncChannel()
+        showChannel()
+        sweepOn = false
+        retuneSweep = run
+        retuneFinalBestFailed = false
+        menu.setRetuneStatus("Preparing local analog retune…", true)
+        run.currentHz?.let { tuneRetuneCandidate(it) }
+    }
+
+    private fun tuneRetuneCandidate(frequencyHz: Double) {
+        engine.watch(frequencyHz, fresh = true, hdzero = false)
+        mode = Mode.WATCH
+        retuneCandidateStartedAt = android.os.SystemClock.elapsedRealtime()
+        retuneCandidateWindow.start(retuneCandidateStartedAt)
+        menu.setRetuneStatus("Checking %.2f MHz".format(frequencyHz / 1e6), true)
+    }
+
+    private fun processRetune(st: RadioStatus) {
+        val run = retuneSweep ?: return
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (run.phase == RetunePhase.MEASURING) {
+            val frequencyHz = run.currentHz ?: return
+            // A failed tune must not leave the one-shot action busy indefinitely. Wait for the requested
+            // frequency, then give the decoder its full acquisition/measurement window; if the tune never
+            // appears in status, record this candidate as unusable and continue within a fixed bound.
+            val matchesCandidate = st.mode == Mode.WATCH && !st.hdzero &&
+                kotlin.math.abs(st.watchHz - frequencyHz) <= 1.0
+            val progress = retuneCandidateWindow.update(now, matchesCandidate)
+            if (progress == RetuneCandidateProgress.WAITING) return
+            val video = st.video.takeIf { matchesCandidate && progress == RetuneCandidateProgress.READY }
+            val usable = video != null && video.locked && video.decodedFrames > 0L &&
+                video.lockFraction >= RETUNE_MIN_LOCK_FRACTION && video.fps >= RETUNE_MIN_FPS &&
+                video.staticNoiseLines >= RETUNE_MIN_STATIC_LINES
+            val measurement = RetuneMeasurement(
+                frequencyHz = frequencyHz,
+                usableVideo = usable,
+                decodedFrames = video?.decodedFrames ?: 0L,
+                staticNoise = video?.staticNoise ?: 1f,
+                lockFraction = video?.lockFraction ?: 0f,
+                syncSnrDb = video?.syncSnrDb ?: 0f,
+                colourValid = video?.colour == true,
+                burstErrorRad = video?.burstErrorRad ?: 0f,
+            )
+            if (!run.submit(measurement)) return
+            val target = run.advance() ?: return
+            if (run.phase == RetunePhase.MEASURING) {
+                tuneRetuneCandidate(target)
+            } else {
+                // Explicitly retune the final choice or the original centre before reporting completion.
+                retuneTerminalPending = true
+                retuneFinalBestFailed = false
+                tuneRetuneCandidate(target)
+            }
+            return
+        }
+        if (!retuneTerminalPending) return
+        val terminalHz = when (run.phase) {
+            RetunePhase.TUNE_BEST -> run.decision?.frequencyHz ?: run.originalHz
+            RetunePhase.RESTORE_ORIGINAL -> run.originalHz
+            else -> return
+        }
+        val matchesTerminal = st.mode == Mode.WATCH && !st.hdzero &&
+            kotlin.math.abs(st.watchHz - terminalHz) <= 1.0
+        val progress = retuneCandidateWindow.update(now, matchesTerminal)
+        when (run.phase) {
+            RetunePhase.TUNE_BEST -> {
+                // The selected candidate is not final until a fresh decoder generation has reacquired
+                // usable video. If it cannot reacquire, restore the user's selected centre instead.
+                if (progress == RetuneCandidateProgress.WAITING) return
+                val video = st.video.takeIf {
+                    matchesTerminal && progress == RetuneCandidateProgress.READY &&
+                        retuneCandidateWindow.matchedElapsedMs(now) >= RETUNE_FINAL_ACQUIRE_MS
+                }
+                val usable = video != null && video.locked && video.decodedFrames > 0L &&
+                    video.lockFraction >= RETUNE_MIN_LOCK_FRACTION && video.fps >= RETUNE_MIN_FPS &&
+                    video.staticNoiseLines >= RETUNE_MIN_STATIC_LINES
+                // Once the requested frequency is confirmed, allow the decoder up to four seconds
+                // to produce a fresh usable picture; the initial 1.3 s is only the minimum settle time.
+                if (!usable && progress != RetuneCandidateProgress.TIMED_OUT &&
+                    retuneCandidateWindow.matchedElapsedMs(now) < RETUNE_FINAL_TIMEOUT_MS) return
+                if (usable) {
+                    val bestMhz = terminalHz / 1e6
+                    run.confirmFinalTune()
+                    settings.chooseExactFrequency(bestMhz, channelAt(bestMhz))
+                    menu.syncChannel()
+                    showChannel()
+                    menu.setRetuneStatus("Best picture: %.2f MHz".format(bestMhz), false, bestMhz)
+                    retuneSweep = null
+                    retuneTerminalPending = false
+                    retuneFinalBestFailed = false
+                    return
+                }
+                val originalHz = run.cancel() ?: return
+                retuneFinalBestFailed = true
+                tuneRetuneCandidate(originalHz)
+                retuneTerminalPending = true
+                return
+            }
+            RetunePhase.RESTORE_ORIGINAL -> {
+                if (progress == RetuneCandidateProgress.TIMED_OUT) {
+                    menu.setRetuneStatus("Restore not confirmed; check receiver at %.2f MHz".format(terminalHz / 1e6),
+                        false)
+                } else {
+                    if (!matchesTerminal || retuneCandidateWindow.matchedElapsedMs(now) < RETUNE_FINAL_RESTORE_MS) return
+                    run.confirmRestored()
+                    val originalMhz = run.originalHz / 1e6
+                    val message = if (retuneFinalBestFailed)
+                        "Best candidate did not reacquire; restored %.2f MHz".format(originalMhz)
+                    else "No usable video; restored %.2f MHz".format(originalMhz)
+                    menu.setRetuneStatus(message, false, originalMhz)
+                }
+                retuneSweep = null
+                retuneTerminalPending = false
+                retuneFinalBestFailed = false
+            }
+            else -> return
+        }
+    }
+
+    /** Cancel safely; when the receiver is available, restore the selected centre before leaving the workflow. */
+    private fun cancelRetune(restoreOriginal: Boolean) {
+        val run = retuneSweep ?: return
+        val originalHz = if (restoreOriginal) run.cancel() else null
+        if (originalHz != null && link.state == UsbLink.State.RUNNING && !testRunning) {
+            engine.watch(originalHz, fresh = true, hdzero = false)
+            mode = Mode.WATCH
+            run.confirmRestored()
+            menu.setRetuneStatus("Retune cancelled; restored %.2f MHz".format(originalHz / 1e6), false,
+                originalHz / 1e6)
+        } else {
+            menu.setRetuneStatus("Retune cancelled", false)
+        }
+        retuneSweep = null
+        retuneTerminalPending = false
+        retuneFinalBestFailed = false
     }
 
     // ---------------------------------------------------------------------------------------- status
@@ -603,6 +787,7 @@ class MainActivity : Activity(), MenuView.Listener, UsbLink.Events {
         val v = st.video
         val locked = v?.locked ?: false
         val watchHz = st.watchHz
+
         // What the menu shows as found is what the last scan saw (a transmitter that has since landed is not
         // "found", and its old frequency is no guide to tuning). The radio lists only its last scan's pilots too, but
         // it empties the list when its own thread takes a scan up, and before this activity's first scan the list
@@ -628,6 +813,8 @@ class MainActivity : Activity(), MenuView.Listener, UsbLink.Events {
             // an HDZero VTX says what shape its picture is: kept for its next watch too, and the view follows (refresh)
             v?.wide?.let { if (it != settings.hdzWide) settings.hdzWide = it }
         }
+
+        processRetune(st)
 
         val overloaded = keepingUp.update(st, mode == Mode.WATCH, android.os.SystemClock.elapsedRealtime())
         val dropped = st.streamDropped + st.queueDropped + st.decodeDropped   // lost anywhere on the way, for the Signal tab
@@ -694,10 +881,6 @@ class MainActivity : Activity(), MenuView.Listener, UsbLink.Events {
     }
 
     /** The radio is on [mhz] by its own choice (after a scan), as HDZero or not: the picker and the saved channel follow. */
-    /**
-     * App information is a separate, optional Android overlay; it is deliberately not drawn into decoded frames.
-     * The existing 4 Hz radio-status poll is sufficient for these slowly changing values.
-     */
     /** Process CPU as a share of the phone's total available CPU capacity (0..100%). */
     private fun processCpuPercent(): Double? {
         val nowWall = android.os.SystemClock.elapsedRealtime()
@@ -973,6 +1156,7 @@ class MainActivity : Activity(), MenuView.Listener, UsbLink.Events {
     private fun closeMenu() {
         if (!menu.isOpen) return
         menu.close()   // all but its status line, which stays over the picture while it has something to say
+        cancelRetune(restoreOriginal = true)
         tellRefresh()   // from here on the screen's rate is the one it flies at
         menuAuto = false
         sweepOn = false
