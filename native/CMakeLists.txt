@@ -206,7 +206,6 @@ if(NOT ANDROID)
   target_compile_options(kp_hdz_rules_tests PRIVATE -O2 -Wall -Wextra)
   add_test(NAME hdz_rules COMMAND kp_hdz_rules_tests)
   # The synthetic HDZero suite is substantially slower under ASan/UBSan; keep a per-test allowance.
-  set_tests_properties(hdz PROPERTIES TIMEOUT 1200)
   if(FPVDROID_RADIO)
     set_tests_properties(hdz_watch PROPERTIES COST 30)
   endif()
