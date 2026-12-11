@@ -119,7 +119,7 @@ if(NOT ANDROID)
   set_property(DIRECTORY APPEND PROPERTY TEST_INCLUDE_FILES ${CMAKE_CURRENT_SOURCE_DIR}/cmake/case_tests.cmake)
   function(kp_case_tests name target)
     set(entries ${CMAKE_CURRENT_BINARY_DIR}/${name}_cases.cmake)
-    file(GENERATE OUTPUT ${entries} CONTENT "kp_case_entries(${name} \\\"$<TARGET_FILE:${target}>\\\")\\n")
+    file(GENERATE OUTPUT \${entries} CONTENT "kp_case_entries(\${name} \"$<TARGET_FILE:\${target}>\")\n")
     set_property(DIRECTORY APPEND PROPERTY TEST_INCLUDE_FILES ${entries})
   endfunction()
   # the radio's rules that need no adapter: the sources themselves, so this builds with FPVDROID_RADIO off too
