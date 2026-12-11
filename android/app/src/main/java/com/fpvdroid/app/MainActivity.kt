@@ -640,7 +640,6 @@ class MainActivity : Activity(), MenuView.Listener, UsbLink.Events {
             return
         }
         if (!retuneTerminalPending) return
-        val elapsed = now - retuneCandidateStartedAt
         val terminalHz = when (run.phase) {
             RetunePhase.TUNE_BEST -> run.decision?.frequencyHz ?: run.originalHz
             RetunePhase.RESTORE_ORIGINAL -> run.originalHz
@@ -677,7 +676,6 @@ class MainActivity : Activity(), MenuView.Listener, UsbLink.Events {
                     retuneFinalBestFailed = false
                     return
                 }
-                if (elapsed < RETUNE_FINAL_TIMEOUT_MS) return
                 val originalHz = run.cancel() ?: return
                 retuneFinalBestFailed = true
                 tuneRetuneCandidate(originalHz)
