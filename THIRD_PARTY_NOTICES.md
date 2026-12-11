@@ -46,7 +46,7 @@ independent third-party components. Exact pins and source-path provenance are tr
 
 ## Other third-party components
 
-**Reproducibility correction (2026-12-10):** the earlier failed lookup used a malformed SHA (one missing `d` in `...d0e4dbea...`). The exact gitlink resolves from the advertised upstream repository and the OpenIPC fork. The Kestrel source inventory below was re-fetched at that immutable commit; the recursive header closure remains open.
+**Reproducibility and license-closure update (2026-12-11):** the exact gitlink resolves at the immutable commit above. The compiler-resolved include closure was completed and recorded below; see the dated CI evidence and provenance report.
 
 - **Realtek Kestrel HAL files in nested devourer** — the pinned nested submodule
   `snokvist/devourer` at `80f0284f5916e0945c3d0e4dbea77c25d699ab0f` builds the common
@@ -109,12 +109,14 @@ independent third-party components. Exact pins and source-path provenance are tr
 
 - **libusb** — submodule `third_party/libusb`, pinned at
   `15a7ebb4d426c5ce196684347d2b7cafad862626` (version 1.0.29), under GNU LGPL version 2.1.
-  The upstream `COPYING` file is retained in the submodule. The Android build now compiles libusb
-  as a separate `libusb-1.0.so` shared library and packages it beside `libfpvdroid.so`; the app
-  library records a dynamic dependency on it. Android CI verifies both conditions. Recipients
-  can modify the interface-compatible libusb source and rebuild/re-sign the app using the
-  documented toolchain. This is the intended LGPL-2.1 §6(b) shared-library mechanism, subject
-  to successful CI and verification of a fork-built release APK.
+  The upstream `COPYING` file is retained in the submodule. The Android build compiles libusb as a separate `libusb-1.0.so` shared library and packages it beside
+  `libfpvdroid.so`; the app library records a dynamic dependency on it. CI checks the matching
+  shared object for every packaged app ABI. Debug distribution artifacts include this notice register
+  and the full LGPL-2.1 text. Because Android package-private native-library loading has not yet been
+  demonstrated to accept a user-substituted library on a non-rooted device, this project does not
+  claim that §6(b)'s runtime substitution test has passed. The supported verification/relink path is
+  to modify the pinned libusb source, rebuild the APK, and re-sign it; see `docs/development.md`.
+  A device/emulator substitution test remains a release-readiness item.
 - **HDZero OSD font** — `android/app/src/main/assets/osd/BTFL_000.bmp`, the Betaflight OSD font
   from [hdzero-goggle](https://github.com/hd-zero/hdzero-goggle)
   (`mkapp/app/resource/OSD/FC/BTFL_000.bmp`), unmodified. Its blob matches the upstream file;

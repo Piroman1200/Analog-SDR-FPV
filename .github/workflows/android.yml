@@ -11,9 +11,9 @@ on:
 permissions:
   contents: read
 
-# a newer push cancels the run before it; the newer run then drafts any version the cancelled one would have
+# Isolate runs by PR/ref: unrelated pull requests must never cancel one another.
 concurrency:
-  group: main-apk
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -49,13 +49,35 @@ jobs:
       - name: Build debug APK
         run: nix-shell --run "cd android && gradle --no-daemon assembleDebug"
 
-      - name: Upload debug-signed APK
+      - name: Assemble debug distribution notices
+        run: |
+          set -euo pipefail
+          mkdir -p dist/notices
+          cp LICENSE THIRD_PARTY_NOTICES.md dist/notices/
+          cp licenses/LGPL-2.1.txt dist/notices/
+          cp web/site/coi-serviceworker.LICENSE dist/notices/
+          cp "${APK_DIR}/app-debug.apk" dist/
+          cat > dist/README.txt <<'EOF'
+          fpvDROID debug build distribution
+
+          app-debug.apk is an automatically debug-signed test build, not a production release.
+          The notices directory accompanies the APK and contains the project license, third-party
+          attribution register, full LGPL-2.1 text for libusb, and the coi-serviceworker MIT notice.
+          See THIRD_PARTY_NOTICES.md and docs/development.md for source pins and build instructions.
+          EOF
+          (cd dist && zip -qr fpvdroid-debug-distribution.zip README.txt app-debug.apk notices)
+
+      - name: Upload debug distribution with notices
         uses: actions/upload-artifact@v4
         with:
-          name: fpvdroid-debug-apk
-          path: ${{ env.APK_DIR }}/app-debug.apk
+          name: fpvdroid-debug-distribution
+          path: |
+            dist/fpvdroid-debug-distribution.zip
+            dist/app-debug.apk
+            dist/README.txt
+            dist/notices/**
           if-no-files-found: error
-          retention-days: 14
+          retention-days: 30
 
   test:
     name: Android unit tests and debug APK
@@ -104,9 +126,34 @@ jobs:
           test "${#usb_libs[@]}" -gt 0
           test "${#app_libs[@]}" -gt 0
           for app_lib in "${app_libs[@]}"; do
+            abi=$(basename "$(dirname "$app_lib")")
+            usb_lib="$tmp/lib/$abi/libusb-1.0.so"
+            test -f "$usb_lib" || { echo "Missing libusb for ABI $abi" >&2; exit 1; }
             readelf -d "$app_lib" | grep -F 'Shared library: [libusb-1.0.so]'
           done
-          echo "Verified: APK contains libusb-1.0.so separately and libfpvdroid.so depends on it."
+          echo "Verified: every app ABI has a matching dynamically linked libusb shared object."
+
+  source-bundle:
+    name: Reproducible source bundle with pinned submodules
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - name: Create corresponding-source archive
+        run: |
+          set -euo pipefail
+          scripts/create-source-bundle.sh dist/fpvdroid-source.tar.gz
+          sha256sum dist/fpvdroid-source.tar.gz > dist/fpvdroid-source.tar.gz.sha256
+      - name: Upload corresponding-source bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: fpvdroid-corresponding-source
+          path: |
+            dist/fpvdroid-source.tar.gz
+            dist/fpvdroid-source.tar.gz.sha256
+          if-no-files-found: error
+          retention-days: 90
 
   licensing-audit:
     name: Compiler-resolved Kestrel license include closure
