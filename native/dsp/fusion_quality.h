@@ -6,6 +6,8 @@
 #include <cstdint>
 #include <span>
 
+namespace kp::fusion { class RegionSelector; }
+
 namespace kp::fusion {
 
 struct LineQualityMetadata {
@@ -59,5 +61,25 @@ bool score_line_pair_regions(std::span<const uint32_t> pixels_a,
                              const QualityOptions &options,
                              std::span<RegionQuality> output_a,
                              std::span<RegionQuality> output_b) noexcept;
+
+// Caller-owned scratch for score_and_fuse_lines. All spans need one entry per region.
+// Reuse this workspace for successive rows; the six spans must not overlap.
+struct RegionFusionWorkspace {
+  std::span<RegionQuality> scores_a, scores_b;
+  std::span<float> quality_a, quality_b;
+  std::span<uint8_t> eligible_a, eligible_b;
+};
+
+// Score two already-registered rows and feed the result into the existing stateful selector.
+// Pairing, source identity and horizontal registration remain caller-owned.
+// No dynamic allocation. Malformed input or short scratch spans leave output unchanged.
+bool score_and_fuse_lines(RegionSelector &selector,
+                          std::span<const uint32_t> pixels_a,
+                          const LineQualityMetadata &metadata_a,
+                          std::span<const uint32_t> pixels_b,
+                          const LineQualityMetadata &metadata_b,
+                          const QualityOptions &options,
+                          RegionFusionWorkspace workspace,
+                          std::span<uint32_t> output);
 
 }  // namespace kp::fusion
