@@ -15,11 +15,41 @@ Smooth lines, two-antenna diversity, tuning beside the channel and the sturdier 
 The TP-Link Archer T3U (`2357:012d`) and T3U Plus (`2357:0138`) carry the same chip and should work the same
 way, but are untested so far: reports welcome.
 
-CI (`.github/workflows/android.yml`) puts two kinds of APK on the releases page, both release builds signed with
-the project's key ([Releases](#releases)): a release for each version, and the rolling **main** pre-release (tag
-`main-latest`), rebuilt on every push to `main`. A locally built fpvDROID is signed with your own debug key: to
-put one of those over it, or it over one of those, uninstall first (`adb uninstall com.fpvdroid.app`). Builds
-from before the rename are `com.kepyur.app`, a separate app that stays installed beside it until uninstalled.
+CI (`.github/workflows/android.yml`) currently produces an automatically debug-signed APK as a
+workflow artifact, not a GitHub Release and not a production-signed build. The artifact includes the APK and
+its accompanying license/attribution notices; a separate workflow artifact contains a corresponding-source
+archive with the exact recursively checked-out submodule contents and recorded gitlink commits. No release
+publishing or project signing key is configured by this workflow. A locally built fpvDROID is signed with your
+own debug key: to put one of those over it, or it over one of those, uninstall first
+(`adb uninstall com.fpvdroid.app`). Builds from before the rename are `com.kepyur.app`, a separate app
+that stays installed beside it until uninstalled.
+
+## Building and LGPL relinking
+
+The Android workflow uses the Nix toolchain pinned by `shell.nix` and the Gradle project under
+`android/`. For a local build:
+
+```sh
+nix-shell --run "cd android && gradle --no-daemon testDebugUnitTest assembleDebug"
+```
+
+The debug APK is written to `android/app/build/outputs/apk/debug/app-debug.apk`. It is debug-signed
+and is intended for testing.
+
+### libusb and LGPL-2.1
+
+The APK contains `libusb-1.0.so` separately from `libfpvdroid.so`. The latter has a dynamic
+dependency on the former, but Android's package-private native-library directory means this fact
+alone does not establish that a recipient can replace the library at runtime. No non-rooted
+device/emulator substitution test is currently claimed.
+
+The reproducible modification path is to change the pinned `third_party/libusb` source, rebuild
+the app with the same toolchain, and sign the resulting APK with a key controlled by the builder.
+The corresponding-source workflow artifact includes the recursively checked-out libusb and app
+sources, nested submodules, local patches, and a manifest of exact repository/submodule commits.
+The APK artifact is distributed with `THIRD_PARTY_NOTICES.md`, the full LGPL-2.1 text, and the
+project/third-party notices. This documents the source-and-relink route; it is not a legal opinion
+or a claim that runtime substitution has been proven on Android.
 
 ## The app
 
