@@ -75,4 +75,71 @@ std::optional<RetuneRank> best_retune_candidate(std::span<const RetuneCandidate>
   return best;
 }
 
+bool RetuneSession::start(double original_hz, std::vector<double> plan) {
+  if ((_state != RetuneSessionState::Idle && _state != RetuneSessionState::Finished) ||
+      !finite(original_hz) || original_hz <= 0.0 || plan.empty())
+    return false;
+
+  bool centre_found = false;
+  double previous = 0.0;
+  for (double hz : plan) {
+    if (!finite(hz) || hz <= 0.0 || (previous > 0.0 && hz <= previous)) return false;
+    if (std::abs(hz - original_hz) <= 1.0) centre_found = true;
+    previous = hz;
+  }
+  if (!centre_found) return false;
+
+  _original_hz = original_hz;
+  _plan = std::move(plan);
+  _candidates.clear();
+  _at = 0;
+  _submitted = false;
+  _cancelled = false;
+  _state = RetuneSessionState::Measuring;
+  return true;
+}
+
+std::optional<double> RetuneSession::current_frequency() const noexcept {
+  if (_state != RetuneSessionState::Measuring || _at >= _plan.size()) return std::nullopt;
+  return _plan[_at];
+}
+
+bool RetuneSession::submit(const RetuneCandidate &candidate) {
+  const auto current = current_frequency();
+  if (!current || _submitted || !finite(candidate.frequency_hz) ||
+      std::abs(candidate.frequency_hz - *current) > 1.0)
+    return false;
+  _candidates.push_back(candidate);
+  _submitted = true;
+  return true;
+}
+
+RetuneSessionAction RetuneSession::restore(bool was_cancelled) noexcept {
+  _state = RetuneSessionState::RestoreOriginal;
+  _cancelled = was_cancelled;
+  return {true, _original_hz, false, false, was_cancelled};
+}
+
+RetuneSessionAction RetuneSession::advance() noexcept {
+  if (_state != RetuneSessionState::Measuring || !_submitted) return {};
+  _submitted = false;
+  if (++_at < _plan.size()) return {true, _plan[_at], false, false, false};
+
+  const auto best = best_retune_candidate(_candidates);
+  if (!best) return restore(false);
+  _state = RetuneSessionState::Finished;
+  return {true, _candidates[best->candidate_index].frequency_hz, true, true, false};
+}
+
+RetuneSessionAction RetuneSession::cancel() noexcept {
+  if (_state != RetuneSessionState::Measuring) return {};
+  return restore(true);
+}
+
+bool RetuneSession::confirm_restored() noexcept {
+  if (_state != RetuneSessionState::RestoreOriginal) return false;
+  _state = RetuneSessionState::Finished;
+  return true;
+}
+
 }  // namespace kp
