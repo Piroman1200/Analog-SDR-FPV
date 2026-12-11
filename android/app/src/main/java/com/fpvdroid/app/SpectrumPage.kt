@@ -149,7 +149,11 @@ internal class SpectrumPage(
             (spot.kind == null && spot.digital && s.spectrumSystem == ChannelSystem.HDZERO)
         // A found analog chip selects a candidate without interrupting the spectrum sweep. Graph taps remain
         // manual frequency/channel tuning, as before.
-        if (selectOnly && spot.kind == null && !hdz) {
+        // A genuine digital-plan hit is not an analog retune candidate. An unclassified carrier
+        // well away from that plan's marker can still be analog (the marker is only its nearest label).
+        val digitalPlanHit = spot.digital && spot.marker != null &&
+            kotlin.math.abs(spot.mhz - spot.marker.mhz) < Channels.SAME_CHANNEL_MHZ / 2.0
+        if (selectOnly && spot.kind == null && !hdz && !digitalPlanHit) {
             selectedRetuneMhz = spot.mhz
             // Digital channel plans can place an unclassified analog carrier on a digital marker
             // (which has no analog Channel attached). Snap the marker independently to the nearest
