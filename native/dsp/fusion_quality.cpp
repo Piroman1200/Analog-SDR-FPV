@@ -24,17 +24,19 @@ QualityLine score_line(const CompletedLine &line, std::span<const uint32_t> pixe
   QualityLine out{std::vector<float>(count, 0.0f), std::vector<uint8_t>(count, 0)};
   if (!fresh_and_usable(line, pixels, o, line.width)) return out;
   const int width = line.width, region = o.region_pixels;
+  std::vector<uint8_t> lumas(static_cast<std::size_t>(width));
+  for (int x = 0; x < width; ++x) lumas[static_cast<std::size_t>(x)] = static_cast<uint8_t>(luma(pixels[static_cast<std::size_t>(x)]));
   const double lock_factor = line.hsync_locked ? 1.0 : 0.72; // Holdover is usable but scores lower.
   for (std::size_t r = 0; r < count; ++r) {
     const int first = static_cast<int>(r) * region, last = std::min(width, first + region);
     uint64_t noise_sum = 0, detail_sum = 0, clipped = 0, samples = 0, noise_samples = 0;
     for (int x = first; x < last; ++x) {
-      const unsigned y = luma(pixels[static_cast<std::size_t>(x)]);
+      const unsigned y = lumas[static_cast<std::size_t>(x)];
       ++samples;
       if (y <= 4 || y >= 251) ++clipped;
       if (x > 0 && x + 1 < width) {
-        const int prev = static_cast<int>(luma(pixels[static_cast<std::size_t>(x - 1)]));
-        const int next = static_cast<int>(luma(pixels[static_cast<std::size_t>(x + 1)]));
+        const int prev = static_cast<int>(lumas[static_cast<std::size_t>(x - 1)]);
+        const int next = static_cast<int>(lumas[static_cast<std::size_t>(x + 1)]);
         const int left = static_cast<int>(y) - prev, right = next - static_cast<int>(y);
         const unsigned gradient = static_cast<unsigned>((std::abs(left) + std::abs(right)) / 2);
         detail_sum += std::min(gradient, 32u);
