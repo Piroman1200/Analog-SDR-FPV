@@ -15,6 +15,15 @@ class RadioStatusTest {
         assertEquals(1.0f, status.video!!.staticNoise, 0.0f)
     }
 
+
+    @Test
+    fun nonFiniteStaticNoiseIsConservativelyTreatedAsUnusable() {
+        val nan = RadioStatus.parse("""{"video":{"static_noise":"NaN"}}""")
+        val positiveInfinity = RadioStatus.parse("""{"video":{"static_noise":"Infinity"}}""")
+        assertEquals(1.0f, nan.video!!.staticNoise, 0.0f)
+        assertEquals(1.0f, positiveInfinity.video!!.staticNoise, 0.0f)
+    }
+
     @Test
     fun measuredStaticNoiseIsParsedAndClamped() {
         val low = RadioStatus.parse("""{"video":{"static_noise":0.23}}""")
