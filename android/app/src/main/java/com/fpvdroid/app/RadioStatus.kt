@@ -22,6 +22,11 @@ class RadioStatus private constructor(s: JSONObject) {
         val rate = o.num("rate")
         val colour = o.optBoolean("colour")
         val fps = o.num("fps")
+        /** Robust decoded-luma static estimate, normalized [0,1]; invalid or missing values are unusable. */
+        val staticNoise = o.optDouble("static_noise", Double.NaN)
+            .takeIf { it.isFinite() }
+            ?.toFloat()
+            ?.coerceIn(0f, 1f) ?: 1f
         /**
          * The picture is to be shown at 16:9 (false: at 4:3), where the radio knows its shape: an HDZero VTX's, as the
          * goggles would show it ("aspect": native/dsp/hdz/mode.h picture_aspect). null: not known, or analog (its View

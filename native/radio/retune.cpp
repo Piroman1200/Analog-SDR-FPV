@@ -1,6 +1,7 @@
 #include "retune.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <limits>
 #include <utility>
@@ -38,6 +39,47 @@ std::vector<double> local_retune_plan(double centre_hz, double half_range_hz,
       plan.push_back(static_cast<double>(hz));
   }
   return plan;
+}
+
+float decoded_line_static_noise(std::span<const uint32_t> pixels) noexcept {
+  if (pixels.size() < 3) return 1.0f;
+
+  // RGBX is R,G,B,X bytes (0xXXBBGGRR on the little-endian decoder targets).
+  // Curvature is in [0,510]; two-value bins retain useful resolution while halving
+  // the histogram footprint and the work needed to find its median.
+  std::array<uint32_t, 256> histogram{};
+  const auto luma = [](uint32_t p) noexcept {
+    const int r = static_cast<int>(p & 0xffu);
+    const int g = static_cast<int>((p >> 8) & 0xffu);
+    const int b = static_cast<int>((p >> 16) & 0xffu);
+    return (77 * r + 150 * g + 29 * b) >> 8;
+  };
+
+  // Sample every other centre pixel. Reuse the previous triplet's final luma
+  // instead of recalculating all three lumas for every curvature measurement.
+  int y0 = luma(pixels[0]);
+  int y1 = luma(pixels[1]);
+  int y2 = luma(pixels[2]);
+  uint32_t count = 0;
+  for (std::size_t x = 1; x + 1 < pixels.size(); x += 2) {
+    const int curvature = std::abs(y0 - 2 * y1 + y2);
+    ++histogram[static_cast<std::size_t>(curvature >> 1)];
+    ++count;
+
+    if (x + 3 < pixels.size()) {
+      y0 = y2;
+      y1 = luma(pixels[x + 2]);
+      y2 = luma(pixels[x + 3]);
+    }
+  }
+
+  const uint32_t middle = count / 2;
+  uint32_t seen = 0;
+  for (std::size_t bucket = 0; bucket < histogram.size(); ++bucket) {
+    seen += histogram[bucket];
+    if (seen > middle) return clamp01(static_cast<float>(bucket * 2) / 128.0f);
+  }
+  return 1.0f;
 }
 
 std::optional<RetuneRank> best_retune_candidate(std::span<const RetuneCandidate> candidates) noexcept {
