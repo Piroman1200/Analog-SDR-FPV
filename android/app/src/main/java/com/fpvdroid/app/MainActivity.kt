@@ -624,6 +624,13 @@ class MainActivity : Activity(), MenuView.Listener, UsbLink.Events {
             return
         }
         if (!retuneTerminalPending || now - retuneCandidateStartedAt < RETUNE_FINAL_LOCK_MS) return
+        val terminalHz = when (run.phase) {
+            RetunePhase.TUNE_BEST -> run.decision?.frequencyHz ?: run.originalHz
+            RetunePhase.RESTORE_ORIGINAL -> run.originalHz
+            else -> return
+        }
+        // Do not report completion from a stale status belonging to the preceding candidate.
+        if (st.mode != Mode.WATCH || st.hdzero || kotlin.math.abs(st.watchHz - terminalHz) > 1.0) return
         when (run.phase) {
             RetunePhase.TUNE_BEST -> {
                 val bestMhz = (run.decision?.frequencyHz ?: run.originalHz) / 1e6
