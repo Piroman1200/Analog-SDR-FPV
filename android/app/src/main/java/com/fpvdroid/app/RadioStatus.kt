@@ -28,6 +28,8 @@ class RadioStatus private constructor(s: JSONObject) {
         val burstErrorRad = o.optDouble("burst_error_rad", 0.0).toFloat().takeIf { it.isFinite() } ?: 0f
         /** Decoder horizontal-sync SNR in dB (not RF/carrier SNR). */
         val syncSnrDb = o.optDouble("sync_snr_db", 0.0).toFloat().takeIf { it.isFinite() } ?: 0f
+        /** Actual decoded-frame count from this front-end generation. */
+        val decodedFrames = o.optLong("decoded_frames", 0L).coerceAtLeast(0L)
         /** Number of valid decoded lines contributing to staticNoise (0: no usable measurement yet). */
         val staticNoiseLines = o.optLong("static_noise_lines", 0L).coerceAtLeast(0L)
         /** Robust decoded-luma static estimate, normalized [0,1]; invalid or missing values are unusable. */
