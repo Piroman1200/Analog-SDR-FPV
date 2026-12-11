@@ -45,8 +45,6 @@ import kotlin.math.roundToInt
  */
 internal fun Context.dataDir(): File = getExternalFilesDir(null) ?: filesDir
 
-private const val RETUNE_CANDIDATE_WINDOW_MS = 1_300L
-private const val RETUNE_CANDIDATE_TIMEOUT_MS = 4_000L
 private const val RETUNE_FINAL_ACQUIRE_MS = 1_300L
 private const val RETUNE_FINAL_RESTORE_MS = 500L
 private const val RETUNE_FINAL_TIMEOUT_MS = 4_000L
