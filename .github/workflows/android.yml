@@ -11,9 +11,10 @@ on:
 permissions:
   contents: read
 
-# a newer push cancels the run before it; the newer run then drafts any version the cancelled one would have
+# Keep runs isolated per PR/ref. A repository-wide group cancels unrelated PR builds,
+# which made Android validation flaky whenever multiple PRs were updated together.
 concurrency:
-  group: main-apk
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 jobs:
