@@ -1,5 +1,6 @@
 #include "retune.h"
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <iostream>
