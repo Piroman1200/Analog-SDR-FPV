@@ -10,14 +10,14 @@
 namespace {
 bool check(bool ok, const char *why) { if (!ok) std::cerr << "FAIL: " << why << '\n'; return ok; }
 kp::CompletedLine metadata(const uint32_t *p, bool pal = false) {
-  kp::CompletedLine m{}; m.pixels = p; m.width = 64; m.pal = pal; m.field_parity = 0;
+  kp::CompletedLine m{}; m.pixels = p; m.width = 67; m.pal = pal; m.field_parity = 0;
   m.picture_row = 42; m.identity_valid = true; m.samples_valid = true; m.hsync_locked = true;
   m.colour_valid = true; m.source_line_time_valid = true; m.source_line_time_estimate = 9.99;
   return m;
 }
 }
 int main() {
-  constexpr int width = 64;
+  constexpr int width = 67;
   std::vector<uint32_t> clean(width), noisy(width), flat(width, 0xff808080u);
   for (int x = 0; x < width; ++x) {
     const int y = x < width / 2 ? 48 : 208;
@@ -31,7 +31,7 @@ int main() {
   kp::fusion::QualityOptions options{}; options.region_pixels = 8; options.now_seconds = 10.0;
   auto pair = kp::fusion::estimate_quality_pair(a, clean, b, noisy, options);
   if (!check(pair.compatible, "valid NTSC pair rejected") ||
-      !check(pair.a.score.size() == 8 && pair.a.eligible.size() == 8, "wrong region count")) return 1;
+      !check(pair.a.score.size() == 9 && pair.a.eligible.size() == 8, "wrong region count")) return 1;
   for (std::size_t i = 0; i < pair.a.score.size(); ++i) {
     if (!check(pair.a.eligible[i] && pair.b.eligible[i], "valid candidate marked ineligible") ||
         !check(std::isfinite(pair.a.score[i]) && pair.a.score[i] >= 0 && pair.a.score[i] <= 1,
