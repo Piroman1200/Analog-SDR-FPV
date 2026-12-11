@@ -1,216 +1,94 @@
-# fpvDROID
+# SDR FPV
 
-fpvDROID turns an Android phone into an FPV video receiver for spectating, analog and HDZero. Plug a cheap USB
-Wi-Fi adapter with the RTL8812BU chip into the phone, pick a 5.8 GHz channel or let the app scan for one, and watch
-the camera's picture: analog in colour (NTSC and PAL), HDZero at 960 × 720 (or its 90 fps, narrow-band and 1080p30 modes) with the
-pilot's OSD.
+> **Origin and development method:** This project is based on **FPVdroid**. It is not a receiver implementation written from scratch. Development is **purely vibe-coded**: the code is created and iterated through natural-language direction to AI coding agents. Treat the implementation as experimental; verify functionality, security, licensing, provenance and performance rather than assuming the code has been professionally engineered or independently validated.
 
-It is a fork of [kepyur](https://github.com/gilankpam/kepyur) with its own menu, a spectrum analyser, a goggles mode
-and more HDZero modes. [What changed since kepyur](#what-changed-since-kepyur) lists all of it.
+**SDR FPV is an experimental, open-source fork and extension of [Auburn/fpvDROID](https://github.com/Auburn/fpvDROID), retaining its Android receiver and native DSP lineage while investigating a low-latency, software-defined analog FPV receiver and multi-receiver fusion.** The current Android application is branded **fpvDROID**. This repository is the development home for modifications, performance measurements and multi-receiver video-fusion experiments.
 
-![The Channel tab, with the live picture in the preview at the bottom left](https://github.com/user-attachments/assets/12f6ec39-aa7e-4cf1-b296-7af7aaf47928)
+## Project goals
 
-## What you need
+- Receive and decode 5.8 GHz analog FPV video using accessible USB SDR/Wi-Fi hardware.
+- Keep end-to-end video latency and processing overhead low.
+- Make signal quality, decoder state, USB throughput, dropped data, CPU load and memory use observable.
+- Improve acquisition and recovery in weak or changing RF conditions.
+- Establish repeatable recordings, synthetic fixtures and regression tests before tuning algorithms against live hardware.
+- Investigate two- and four-receiver diversity and video-domain fusion only when measurements justify the added complexity.
 
-- A phone with Android 10 or later and a USB-C port that does USB 3.
-- A USB 3 Wi-Fi adapter with the Realtek RTL8812BU chip. A cheap generic one works: fpvDROID is developed with
-  [this Comfast one from AliExpress](https://www.aliexpress.com/item/1005007123363018.html) (antenna version).
-- A USB 3 OTG adapter or cable between the two. Video needs USB 3, and the app tells you when the link is only USB 2.
+## Current baseline
 
-The app accepts an adapter that reports Realtek's own USB ID for the chip (`0bda:b812`), as the Comfast does, or
-one of TP-Link's Archer T4U v3, T3U and T3U Plus. The two T3U models are untested so far. Reports are welcome.
+The repository contains a working Android receiver inherited from the fpvDROID/kepyur project lineage. It is being used as the baseline for the SDR FPV development work.
 
-fpvDROID has been tested on a Pixel 8 Pro, a Pixel 7a and an LG G7+. The adapter takes the phone's USB-C port, so the
-phone cannot charge by cable while you watch.
-
-It shows analog video and HDZero. HDZero support is new: it is kepyur's decoder, and in fpvDROID it has so far been
-tried on one phone (a Pixel 8 Pro) with a real VTX. DJI and Walksnail signals appear on the Spectrum tab, but the app
-cannot decode them.
-
-## Install
-
-Download [`fpvdroid.apk`](https://github.com/Auburn/fpvDROID/releases/latest/download/fpvdroid.apk) from the
-[latest release](https://github.com/Auburn/fpvDROID/releases/latest) and open it on the phone. A newer release
-installs over it and keeps your settings.
-
-For changes that are not in a release yet, the [main pre-release](https://github.com/Auburn/fpvDROID/releases/tag/main-latest)
-has `fpvdroid-main.apk`, rebuilt on every change to `main`. It is signed with the same key as the releases, so you
-can move between the two and keep your settings.
-
-APKs from before version 0.1.0 were each signed with a different key. If one of those is on the phone, or a
-fpvDROID you built yourself, uninstall it first (its settings go with it). An older kepyur build is a separate app
-and stays installed until you remove it.
-
-## Watching
-
-1. Plug the adapter into the phone and open fpvDROID. When Android asks whether the app may use the adapter,
-   allow it.
-2. Give it a few seconds: the adapter switches to USB 3 and the radio starts. The line at the top of the menu
-   says what is going on.
-3. On the Channel tab, pick a band and a channel, or press Scan to look for video on every channel. For an HDZero
-   VTX, set System to HDZero first (a scan finds HDZero by itself, and switches to it).
-4. Tap the small picture at the bottom left. The menu closes and the picture fills the screen.
-
-To get the menu back, press Back, or tap the picture and then the MENU button that shows for three seconds.
-The app remembers your channel for next time.
-
-![The picture full screen, with the menu closed](https://github.com/user-attachments/assets/99bc9308-f722-4517-8e93-835b44e3eaa4)
-
-## Features
-
-### Spectrum
-
-![The Spectrum tab during a sweep, with a DJI signal, an analog one and two Wi-Fi networks](https://github.com/user-attachments/assets/75744b8d-fa79-4152-b092-8f783b886e94)
-
-- A spectrum analyser that sweeps 5635 to 5955 MHz (5340 to 5640 MHz for Lowband) about every two seconds.
-- The channels of the chosen band sit under the graph. Those with a signal are lit and listed, and tapping an
-  analog or HDZero one watches it.
-- The marks can switch from the analog bands to the channels of DJI (V1/V2, O3, O4) or HDZero (its Raceband or
-  Lowband). Walksnail Avatar uses the DJI V1/V2 channels.
-- The sweep recognises DJI, HDZero and other digital signals and names them, whichever channels are marked.
-- It marks 5 GHz Wi-Fi networks, the most common thing in the way at 5.8 GHz, and says whether each is in use
-  or idle.
-
-### HDZero
-
-- Set System on the Channel tab to HDZero to watch an HDZero VTX. The tab then shows HDZero's own two bands, as
-  its goggles do: Raceband (R1-R8, E1, F1, F2 and F4) and Lowband (L1-L8, for a VTX with its low band unlocked).
-  Scan finds HDZero on those channels by itself, and its chips say "HDZ".
-- The picture is 960 × 720 at 60 frames a second, 720 × 536 at 90 with the VTX set to 540p90 or its crop, 720 × 536
-  at 60 in the narrow band (540p60), or 1440 × 1080 at 30 with it set to 1080p30. The app tells which by itself and
-  says it on the status line. 960x720p60, 540p90 and 540p60 (a Nano 90's settings) are kepyur's work and have not
-  been tried here on a real VTX. The VTX's other modes (720p30 and 50, 1080p24) are not decoded yet: the app shows
-  no picture then, and the status line says which mode the VTX is in.
-- The picture is shown at the aspect ratio the VTX says its camera has, as the goggles show it: 4:3, or 16:9 for a
-  widescreen camera (1080p30 always is). The View tab's aspect ratio is for analog cameras.
-- The flight controller's OSD is drawn over the picture as the HDZero goggles lay it out (the Picture tab's HDZero
-  OSD turns it off). Over a 4:3 picture its characters are narrower than on the goggles, which draw it across their
-  whole 16:9 screen.
-- On a weak signal the picture keeps coming, more and more speckled, until the signal is really gone. Before
-  kepyur's weak-signal fix the decoder froze about 8 dB earlier. Parts that are noise alone are left out, so the
-  last good picture stays there.
-- With Vsync off the picture is drawn in strips as it is decoded, as analog's is: on kepyur's phone that brought the
-  picture about 10 ms sooner (not measured with this app yet).
-- Diversity works with HDZero too: Combine joins the two antennas carrier by carrier, Best uses the stronger one
-  while the one in use is weak.
-- Gain on automatic follows the signal's level, as the HDZero decoder wants.
-- The decoder is kepyur's, which runs on five threads and needs a fast phone: the app says so if it cannot keep up.
-- On the Spectrum tab, tapping a signal recognised as HDZero, or an HDZero channel with HDZero's channels marked,
-  watches it.
-
-### View
-
-![Goggles mode: the picture twice, side by side](https://github.com/user-attachments/assets/271eca40-abcb-48d1-b227-01e407a1060c)
-
-- Aspect ratio: an analog camera's, 4:3 or 16:9 for a widescreen one. HDZero takes the VTX's.
-- Scaling: fit the whole picture with black bars, stretch it to the screen, or crop it to fill the screen.
-- Goggles: two pictures side by side, one for each eye in goggles that hold a phone. Sliders for size, eye
-  spacing and horizontal and vertical offset line the two pictures up with the lenses.
-
-While you drag a slider on the View tab, the menu steps aside so you can judge the change on the picture.
-
-### Picture
-
-![The Picture tab](https://github.com/user-attachments/assets/26a2fcf5-d05a-4bcb-aae9-d4200a8b6b19)
-
-| Setting | What it does | Default |
-|---|---|---|
-| Comb filter | A sharper picture with no rainbow fringes on text and fine detail. Off saves processing | On |
-| Smooth lines | A steady picture with clean diagonals instead of stair steps | On |
-| Max screen Hz | Holds the screen at its fastest refresh rate | On |
-| Vsync | Shows only complete pictures. Off, each part of the picture is drawn as soon as it is decoded | Off |
-| HDZero OSD | The flight controller's OSD over an HDZero picture | On |
-
-Neither of the first two adds delay.
-
-The decoder shows NTSC and PAL in colour, and drops to black and white when the colour signal is too weak. It
-holds the picture on a signal too weak for its sync pulses to be found, and on a transmitter whose sync levels
-jump when a light flashes in the picture.
-
-Max screen Hz and Vsync are about delay. With Vsync off, on phones whose graphics allow it, the app draws
-straight into the buffer the screen is showing.
-
-#### Measured latency
-
-On a Pixel 8 Pro with its screen at 120 Hz and the default settings (Max screen Hz on, Vsync off)
-Tested using a 240fps recording, glass to screen latency using a flashing LED
-
-| Measured | Result |
+| Area | Current state |
 |---|---|
-| The picture starts to change | 13 ms |
-| Half the picture has changed | 22 ms |
+| Analog video | Existing NTSC/PAL receive and decode path |
+| RF hardware | RTL8812BU USB adapter path |
+| Android application | Existing fpvDROID application and native DSP/radio core |
+| Spectrum analysis | Existing band sweep and signal display |
+| HDZero | Existing experimental/inherited support; not the focus of this project |
+| Local noise-based retuning | In development |
+| Multi-receiver fusion | Research and prototyping; not yet a supported capability |
+| Desktop/host portability | Under investigation |
 
-### Signal
+Do not interpret a roadmap item as a released feature. Hardware support and performance depend on the exact adapter, phone, USB connection and RF environment.
 
-![The Signal tab, with Diversity on Combine](https://github.com/user-attachments/assets/0b162e6a-8b9e-4702-8bb0-486e0bf9b335)
+## Hardware starting point
 
-- Sample rate: 40 MS/s hears more of the channel, 20 MS/s is easier on the USB link. The app switches to 20 by
-  itself when 40 keeps dropping out.
-- Diversity uses both of the adapter's antennas. Combine adds them together, so a fade on one is covered by the
-  other. Best uses whichever antenna is cleaner at the moment, for less processing, and switches between
-  them without a jump in the picture. Off uses one antenna.
-- Tune beside the channel keeps the chip's blind spot out of the picture, where it would show as stripes at the
-  left edge and ghost outlines. It needs 40 MS/s.
-- Blind spot repair clears those stripes and outlines on a strong signal, at 20 MS/s or when not tuned beside the
-  channel.
-- Gain is automatic (it turns itself down while a close transmitter overloads the adapter), or set by hand.
-- A line of numbers under the settings gives the USB speed, processing load, dropped blocks, restarts and the
-  picture's delay.
+The established baseline is an Android phone connected over USB 3 to an RTL8812BU-based adapter, with a suitable OTG connection.
 
-### When something goes wrong
+- The adapter must expose a supported USB identity and work with the project's driver/streaming path.
+- USB 3 bandwidth and stability matter; a USB 2 connection can constrain or interrupt reception.
+- Adapter board revisions, antenna paths and USB IDs should be recorded when reporting results.
+- The current implementation is not a generic receiver for arbitrary Wi-Fi adapters or SDR devices.
 
-The line at the top of the menu says what the adapter is doing. With the menu closed it shows over the picture
-when there is something to report. Nothing in it needs your attention unless it says so.
+See [development notes](docs/development.md) for the currently documented setup and build requirements.
 
-- If the radio does not start, or stops sending data, the app starts it again on the channel it was on.
-- Some phones lock up the adapter's USB 3 link every few seconds to minutes. The adapter frees itself, and if
-  it keeps happening the app says that another phone or adapter may do better.
-- A frame torn by a stream restart is not shown. The one before it stays up.
-- When the phone cannot keep up, the app says so and names the settings to turn off.
-- If the picture goes away while the menu is closed (the adapter unplugged, for one), the menu opens to say
-  why, and closes again when the picture is back.
-- After 30 seconds in the background the app lets go of the adapter, and opens it again when you return.
+## Development roadmap
 
-## What changed since kepyur
+### 1. Establish a measurable single-receiver baseline
 
-When fpvDROID forked from it, kepyur's Android app scanned the band, listed the transmitters it found and showed
-the one you tapped. fpvDROID builds on its radio and decoder and adds:
+Trace the complete path from USB IQ acquisition through demodulation, synchronization, video decoding and display. Record dropped blocks, restarts, CPU and memory use, decoder lock/recovery and end-to-end latency.
 
-- Handles errors in the USB 3 link on some phones, which lock-ups the feed. Certain phones go from unusable to working.
-- Improved decoder: vastly improved image quality and sync lock through low signal strength.
-- A faster decoder: its filters were reworked for about 40 % less processor time on a phone, helps slower
-  phones keep up with decoding.
-- A menu with five tabs in place of the transmitter list. Any band and channel can be picked directly, scanning
-  is optional, and the channel is remembered.
-- The Spectrum tab, with its recognition of DJI, HDZero and Wi-Fi.
-- Picture processing: a comb filter over whole lines, for NTSC and PAL, and smooth lines.
-- Two-antenna diversity and tuning beside the channel
-- Blind spot repair, for the stripes the adapter leaves at the left edge.
-- At 20 MS/s the adapter's own 20 MHz filter is on, for about 2 dB less noise.
-- HDZero, with the OSD, ported back from kepyur, which added it after the fork. fpvDROID also decodes its 1080p30
-  mode and 540p90 crop, has its Lowband, shows the picture at the VTX's aspect ratio and draws the bottom row whole.
-- View settings: aspect ratio, scaling and goggles mode.
-- Lower latency ([measured](#measured-latency)). The picture is drawn in strips as it is decoded, straight to
-  the screen where the phone allows, with the screen held at its fastest refresh rate.
+### 2. Improve analog acquisition and picture quality
 
-kepyur has since taken fpvDROID's analog decoder and its low-latency drawing, so both apps now have those.
+Build deterministic tests for video quality and synchronization. Improve frequency selection and recovery without hiding loss of lock or reporting invalid measurements as good reception.
 
-## Credits
+### 3. Explore multiple receivers
 
-- [kepyur](https://github.com/gilankpam/kepyur) is the app fpvDROID is forked from, and the source of its HDZero
-  decoder.
-- [hdzero-goggle](https://github.com/hd-zero/hdzero-goggle) is the source of the OSD font (MIT:
-  [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)) and of the OSD's layout.
-- [Play RX](https://github.com/scerstt/PlayRX), a Windows receiver built on kepyur, is the source of Smooth
-  lines, combining the two antennas, tuning beside the channel and sturdier USB streaming.
-- [wifi-sdr](https://github.com/snokvist/wifi-sdr) and [devourer](https://github.com/OpenIPC/devourer) make the
-  adapter deliver raw radio samples.
-- [FPVDesktopWiFiReceiver](https://github.com/Pwn3dP4nd4/FPVDesktopWiFiReceiver) is the source of the digital
-  signal detector and of the idea for the Wi-Fi marks.
+Start with independent receivers and measurable antenna selection/diversity. Then assess decoded-line or pixel-domain fusion. Compare picture quality, alignment, drift, USB load, compute cost and added latency.
 
-## Building and details
+**Important RF constraint:** ordinary USB receiver dongles are not inherently phase-coherent. Their RF oscillators, sample clocks, tuning offsets, gain paths and USB buffering differ. Coherent IQ combining must not be assumed. Any fusion approach must demonstrate synchronization and measurable benefit.
 
-[docs/development.md](docs/development.md) has the build steps, the phone and desktop test tools, and the exact
-rules behind the scan and the Spectrum tab.
+The detailed priorities, milestone gates and measurement requirements are in the [SDR FPV development plan](docs/sdr-fpv-development-plan.md).
 
-License: GPL-2.0 (wifi-sdr is GPL-2.0-only).
+## Build and test
+
+The Android app, native code, web target, test tools and third-party submodules are already part of this repository. Start with:
+
+- [Development and build guide](docs/development.md)
+- [Native test and tooling sources](native/tests/)
+- [Upstream provenance register](docs/upstream-provenance.md)
+
+Build prerequisites, toolchain configuration, submodule setup and exact commands are maintained in the development guide rather than duplicated here. This keeps the instructions tied to the actual build configuration.
+
+## Reporting results
+
+Useful bug reports and performance comparisons should include:
+
+- Phone/device model and Android version.
+- Adapter model, board revision, USB VID:PID and antenna configuration.
+- USB connection type and observed link speed.
+- Sample rate, tuned frequency/channel and video standard.
+- RF conditions and test transmitter, where known.
+- CPU/memory load, dropped blocks, restarts and decoder lock behaviour.
+- Latency measurement method, recording frame rate and uncertainty.
+
+Separate **verified facts**, **measured results**, **assumptions** and **unknowns**. A result from a synthetic signal is not evidence of equivalent performance with a live RF transmitter.
+
+## Contributing
+
+Changes should preserve the existing working receive path and include regression tests where practical. Keep performance claims reproducible, document hardware-dependent behaviour, and avoid introducing fusion complexity before a measurable baseline exists.
+
+Third-party code and assets retain their own licenses and notices. Review [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) and [the provenance register](docs/upstream-provenance.md) before adapting or redistributing upstream material.
+
+## License
+
+The project source is licensed under **GNU GPL-2.0-only**. See [LICENSE](LICENSE). Third-party components remain subject to their respective licenses; see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

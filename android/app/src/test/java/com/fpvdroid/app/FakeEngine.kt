@@ -81,6 +81,16 @@ class FakeEngine : Engine {
     var rxState: String? = null
     var rxError = ""
     var locked = false
+    /** Optional per-frequency/watch-generation lock override for final-retune reacquisition scenarios. */
+    var watchLockOverride: ((Double, Int) -> Boolean)? = null
+    private val watchCountByHz = HashMap<Double, Int>()
+    /** Synthetic decoded-video quality for deterministic retune scenarios. */
+    var staticNoise = 0.15
+    var videoLockFraction = 0.95
+    var videoBurstErrorRad = 0.08
+    var videoSyncSnrDb = 18.0
+    var videoDecodedFrames = 36L
+    var staticNoiseLines = 1000L
     var videoStd = Std("NTSC", 59.94)
     var dropped = 0L
     /** Lost in the queues after the DSP thread ("decode_dropped"), either system's. */
@@ -208,6 +218,7 @@ class FakeEngine : Engine {
 
     @Synchronized override fun watch(hz: Double, fresh: Boolean, hdzero: Boolean) {
         if (hdzero) rec("watch", hz, fresh, "hdzero") else rec("watch", hz, fresh)
+        watchCountByHz[hz] = (watchCountByHz[hz] ?: 0) + 1
         if (!isOpen) return
         watchHz = hz
         watchHdz = hdzero
@@ -365,9 +376,15 @@ class FakeEngine : Engine {
         if (mode == "watch" && locked) o.put("snr_db", 27.0)
         if (mode == "scan") { o.put("scan_step", 3); o.put("scan_steps", 29) }
         val undecoded = hdzUndecoded.takeIf { watchHdz }
-        val pic = locked && undecoded == null
+        val pic = (watchLockOverride?.invoke(watchHz, watchCountByHz[watchHz] ?: 0) ?: locked) &&
+            undecoded == null
         o.put("video", JSONObject().apply {
-            put("locked", pic); put("lock", if (pic) 0.95 else 0.0)
+            put("locked", pic); put("lock", if (pic) videoLockFraction else 0.0)
+            put("static_noise", if (pic) staticNoise else 1.0)
+            put("static_noise_lines", if (pic) staticNoiseLines else 0L)
+            put("burst_error_rad", if (pic) videoBurstErrorRad else 0.0)
+            put("sync_snr_db", if (pic) videoSyncSnrDb else 0.0)
+            put("decoded_frames", if (pic) videoDecodedFrames else 0L)
             // (a mode not decoded has no rate: no picture of it is shown)
             val std = if (undecoded != null) Std("HDZero $undecoded", 0.0) else if (!locked) Std("", 0.0)
                 else if (watchHdz) hdzStd else videoStd
