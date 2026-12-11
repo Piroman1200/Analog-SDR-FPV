@@ -1,0 +1,77 @@
+#include "retune.h"
+
+#include <algorithm>
+#include <cmath>
+#include <limits>
+
+namespace kp {
+namespace {
+bool finite(double x) noexcept { return std::isfinite(x); }
+float clamp01(float x) noexcept { return std::clamp(x, 0.0f, 1.0f); }
+}
+
+std::vector<double> local_retune_plan(double centre_hz, double half_range_hz,
+                                      double step_hz, double min_hz,
+                                      double max_hz) {
+  if (!finite(centre_hz) || !finite(half_range_hz) || !finite(step_hz) ||
+      !finite(min_hz) || !finite(max_hz) || half_range_hz < 0.0 ||
+      step_hz <= 0.0 || min_hz > max_hz || centre_hz < min_hz ||
+      centre_hz > max_hz)
+    return {};
+
+  const long double low = std::max(static_cast<long double>(min_hz),
+      static_cast<long double>(centre_hz) - static_cast<long double>(half_range_hz));
+  const long double high = std::min(static_cast<long double>(max_hz),
+      static_cast<long double>(centre_hz) + static_cast<long double>(half_range_hz));
+  const long double step = static_cast<long double>(step_hz);
+  const long double centre = static_cast<long double>(centre_hz);
+  const long double below = std::floor((centre - low) / step);
+  const long double above = std::floor((high - centre) / step);
+  if (below + above > 100000.0L) return {};  // defensive bound against accidental unbounded plans
+
+  std::vector<double> plan;
+  plan.reserve(static_cast<std::size_t>(below + above) + 1);
+  for (long long i = -static_cast<long long>(below); i <= static_cast<long long>(above); ++i) {
+    const long double hz = centre + static_cast<long double>(i) * step;
+    if (hz >= low && hz <= high && hz >= min_hz && hz <= max_hz)
+      plan.push_back(static_cast<double>(hz));
+  }
+  return plan;
+}
+
+std::optional<RetuneRank> best_retune_candidate(std::span<const RetuneCandidate> candidates) noexcept {
+  std::optional<RetuneRank> best;
+  float best_noise = std::numeric_limits<float>::infinity();
+  float best_lock = -1.0f;
+  float best_sync = -std::numeric_limits<float>::infinity();
+
+  for (std::size_t i = 0; i < candidates.size(); ++i) {
+    const auto &c = candidates[i];
+    if (!c.usable_video || c.decoded_frames == 0 ||
+        !std::isfinite(c.static_noise) || c.static_noise < 0.0f || c.static_noise > 1.0f ||
+        !std::isfinite(c.lock_fraction) || c.lock_fraction < 0.0f || c.lock_fraction > 1.0f ||
+        !std::isfinite(c.sync_snr_db) || !std::isfinite(c.burst_error_rad))
+      continue;
+
+    const float noise = c.static_noise;
+    const float lock = c.lock_fraction;
+    const float sync = clamp01(c.sync_snr_db / 20.0f);
+    const float colour = c.colour_valid ? clamp01(1.0f - std::abs(c.burst_error_rad) / 1.2f) : 0.0f;
+    // Static is the dominant criterion; lock continuity and sync quality guard against
+    // choosing a deceptively quiet but unstable/noisy-to-black picture.
+    const float score = clamp01(0.60f * (1.0f - noise) + 0.25f * lock +
+                                0.10f * sync + 0.05f * colour);
+    if (!best || score > best->score ||
+        (score == best->score && (noise < best_noise ||
+         (noise == best_noise && (lock > best_lock ||
+          (lock == best_lock && sync > best_sync)))))) {
+      best = RetuneRank{i, score};
+      best_noise = noise;
+      best_lock = lock;
+      best_sync = sync;
+    }
+  }
+  return best;
+}
+
+}  // namespace kp
