@@ -71,7 +71,7 @@ if(FPVDROID_RADIO)
   set(FPVDROID_RADIO_SOURCES radio/radio.cpp radio/radio_hdz.cpp radio/radio_status.cpp radio/blind_spot_repair.cpp
       radio/combine.cpp
       radio/fallback_policy.cpp radio/frame_gate.cpp radio/gain_control.cpp radio/hdz_scan.cpp radio/hdz_watch.cpp
-      radio/osd_draw.cpp radio/pilots.cpp radio/recording.cpp radio/scan.cpp radio/steps.cpp radio/sweep.cpp
+      radio/osd_draw.cpp radio/pilots.cpp radio/recording.cpp radio/retune.cpp radio/scan.cpp radio/steps.cpp radio/sweep.cpp
       radio/thread_placement.cpp)
   add_library(fpvdroid_radio STATIC ${FPVDROID_RADIO_SOURCES})
   target_include_directories(fpvdroid_radio PUBLIC radio)
@@ -123,6 +123,10 @@ if(NOT ANDROID)
   target_link_libraries(kp_radio_tests PRIVATE fpvdroid_dsp Threads::Threads)
   target_compile_options(kp_radio_tests PRIVATE -O2 -Wall -Wextra)
   add_test(NAME radio COMMAND kp_radio_tests)
+  add_executable(kp_retune_tests tests/retune_tests.cpp radio/retune.cpp)
+  target_include_directories(kp_retune_tests PRIVATE radio)
+  target_compile_options(kp_retune_tests PRIVATE -O2 -Wall -Wextra)
+  add_test(NAME retune COMMAND kp_retune_tests)
   # the scan's rules: its plan and extra steps, what it lists, less a strong transmitter's copy, and what it watches
   # after
   add_executable(kp_scan_tests tests/scan_tests.cpp radio/pilots.cpp radio/scan.cpp radio/steps.cpp)
