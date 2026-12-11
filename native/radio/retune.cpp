@@ -47,7 +47,8 @@ std::optional<RetuneRank> best_retune_candidate(std::span<const RetuneCandidate>
 
   for (std::size_t i = 0; i < candidates.size(); ++i) {
     const auto &c = candidates[i];
-    if (!c.usable_video || c.decoded_frames == 0 ||
+    if (!finite(c.frequency_hz) || c.frequency_hz <= 0.0 ||
+        !c.usable_video || c.decoded_frames == 0 ||
         !std::isfinite(c.static_noise) || c.static_noise < 0.0f || c.static_noise > 1.0f ||
         !std::isfinite(c.lock_fraction) || c.lock_fraction < 0.0f || c.lock_fraction > 1.0f ||
         !std::isfinite(c.sync_snr_db) || !std::isfinite(c.burst_error_rad))
