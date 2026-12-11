@@ -27,7 +27,7 @@ bool valid_options(const QualityOptions &o) noexcept {
 bool eligible_metadata(const LineQualityMetadata &m, const QualityOptions &o) noexcept {
   if (!m.samples_valid || !m.identity_valid || !m.registration_valid ||
       (!m.sync_locked && !m.holdover) || (o.require_colour && !m.colour_valid) ||
-      (m.pal && !m.pal_v_switch_compatible) || !m.source_line_time_valid ||
+      (o.require_colour && m.pal && !m.pal_v_switch_compatible) || !m.source_line_time_valid ||
       !finite_binary64(m.source_line_time_seconds) ||
       m.source_line_time_seconds > o.now_seconds)
     return false;
@@ -85,8 +85,8 @@ bool score_line_regions(std::span<const uint32_t> pixels,
     const std::size_t x1 = std::min(pixels.size(), x0 + region);
     const std::size_t halo0 = x0 == 0 ? 0 : x0 - 1;
     const std::size_t halo1 = std::min(pixels.size(), x1 + 1);
-    double curvature_sum = 0.0;
-    double gradient_sum = 0.0;
+    uint64_t curvature_sum = 0;
+    uint64_t gradient_sum = 0;
     std::size_t gradient_count = 0;
     std::size_t curvature_count = 0;
     std::size_t sign_changes = 0;
@@ -124,7 +124,7 @@ bool score_line_regions(std::span<const uint32_t> pixels,
     const double n = static_cast<double>(std::max<std::size_t>(1, x1 - x0));
     // Second difference responds strongly to random snow, while a coherent edge has
     // comparatively few high-curvature samples. This is a cheap proxy, not a full noise model.
-    const float noise = static_cast<float>(curvature_sum /
+    const float noise = static_cast<float>(static_cast<double>(curvature_sum) /
         (4.0 * static_cast<double>(std::max<std::size_t>(1, curvature_count))));
     const float noise_score = clamp01(1.0f - noise / 24.0f);
 
@@ -132,7 +132,7 @@ bool score_line_regions(std::span<const uint32_t> pixels,
         ? clamp01(1.0f - static_cast<float>(sign_changes) /
                             static_cast<float>(gradient_count - 1))
         : 1.0f;
-    const float mean_gradient = static_cast<float>(gradient_sum / n);
+    const float mean_gradient = static_cast<float>(static_cast<double>(gradient_sum) / n);
     const float detail_score = clamp01((mean_gradient / 24.0f) * coherence);
 
     const float rail_fraction = static_cast<float>(rail_count / n);
@@ -164,7 +164,7 @@ bool score_line_pair_regions(std::span<const uint32_t> pixels_a,
   const bool correspondence_valid = metadata_a.pal == metadata_b.pal &&
       metadata_a.field_parity >= 0 && metadata_a.field_parity == metadata_b.field_parity &&
       metadata_a.picture_row >= 0 && metadata_a.picture_row == metadata_b.picture_row &&
-      (!metadata_a.pal || (metadata_a.pal_v_switch_compatible &&
+      (!metadata_a.pal || !options.require_colour || (metadata_a.pal_v_switch_compatible &&
                            metadata_b.pal_v_switch_compatible &&
                            metadata_a.pal_v_switched == metadata_b.pal_v_switched));
   if (!correspondence_valid) {
