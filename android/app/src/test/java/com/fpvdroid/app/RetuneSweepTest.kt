@@ -30,20 +30,20 @@ class RetuneSweepTest {
 
     @Test fun equalScoresUseStaticThenLockThenSyncTieBreaks() {
         val staticTie = listOf(
-            RetuneMeasurement(5.800e9, true, 12, 0.20f, 0.80f, 10f, true),
-            RetuneMeasurement(5.801e9, true, 12, 0.10f, 0.56f, 10f, true),
+            RetuneMeasurement(5.800e9, true, 0.20f, 0.80f, 10f, true),
+            RetuneMeasurement(5.801e9, true, 0.10f, 0.56f, 10f, true),
         )
         assertEquals(5.801e9, RetuneSweep.rank(staticTie)!!.frequencyHz, 0.0)
 
         val lockTie = listOf(
-            RetuneMeasurement(5.800e9, true, 12, 0.20f, 0.80f, 10f, true),
-            RetuneMeasurement(5.801e9, true, 12, 0.20f, 0.60f, 20f, true),
+            RetuneMeasurement(5.800e9, true, 0.20f, 0.80f, 10f, true),
+            RetuneMeasurement(5.801e9, true, 0.20f, 0.60f, 20f, true),
         )
         assertEquals(5.800e9, RetuneSweep.rank(lockTie)!!.frequencyHz, 0.0)
 
         val syncTie = listOf(
-            RetuneMeasurement(5.800e9, true, 12, 0.20f, 0.80f, 10f, true),
-            RetuneMeasurement(5.801e9, true, 12, 0.20f, 0.80f, 20f, false),
+            RetuneMeasurement(5.800e9, true, 0.20f, 0.80f, 10f, true),
+            RetuneMeasurement(5.801e9, true, 0.20f, 0.80f, 20f, false),
         )
         assertEquals(5.801e9, RetuneSweep.rank(syncTie)!!.frequencyHz, 0.0)
     }
@@ -57,9 +57,9 @@ class RetuneSweepTest {
 
     @Test fun decodedPictureQualityWinsAndCarrierWithoutVideoIsRejected() {
         val candidates = listOf(
-            RetuneMeasurement(5.800e9, false, 0, 0f, 1f, 30f, true),
-            RetuneMeasurement(5.801e9, true, 12, 0.45f, 0.95f, 18f, true),
-            RetuneMeasurement(5.802e9, true, 12, 0.12f, 0.90f, 15f, true),
+            RetuneMeasurement(5.800e9, false, 0f, 1f, 30f, true),
+            RetuneMeasurement(5.801e9, true, 0.45f, 0.95f, 18f, true),
+            RetuneMeasurement(5.802e9, true, 0.12f, 0.90f, 15f, true),
         )
         assertEquals(5.802e9, RetuneSweep.rank(candidates)!!.frequencyHz, 0.0)
         assertNull(RetuneSweep.rank(listOf(candidates.first())))
@@ -69,13 +69,13 @@ class RetuneSweepTest {
         val sweep = RetuneSweep(halfRangeHz = 250_000.0, stepHz = 250_000.0)
         assertTrue(sweep.start(5.8e9))
         val first = sweep.currentHz!!
-        assertTrue(sweep.submit(RetuneMeasurement(first, true, 5, 0.3f, 0.8f, 15f, true)))
+        assertTrue(sweep.submit(RetuneMeasurement(first, true, 0.3f, 0.8f, 15f, true)))
         assertEquals(5.8e9, sweep.advance()!!, 0.0)
         val centre = sweep.currentHz!!
-        assertTrue(sweep.submit(RetuneMeasurement(centre, true, 5, 0.1f, 0.95f, 18f, true)))
+        assertTrue(sweep.submit(RetuneMeasurement(centre, true, 0.1f, 0.95f, 18f, true)))
         assertEquals(5.80025e9, sweep.advance()!!, 0.0)
         val last = sweep.currentHz!!
-        assertTrue(sweep.submit(RetuneMeasurement(last, false, 0, 1f, 0f, 0f, false)))
+        assertTrue(sweep.submit(RetuneMeasurement(last, false, 1f, 0f, 0f, false)))
         assertEquals(centre, sweep.advance()!!, 0.0)
         assertEquals(RetunePhase.TUNE_BEST, sweep.phase)
         assertTrue(sweep.confirmFinalTune())
@@ -84,7 +84,7 @@ class RetuneSweepTest {
         val empty = RetuneSweep(halfRangeHz = 0.0)
         assertTrue(empty.start(5.8e9))
         val only = empty.currentHz!!
-        assertTrue(empty.submit(RetuneMeasurement(only, false, 0, 1f, 0f, 0f, false)))
+        assertTrue(empty.submit(RetuneMeasurement(only, false, 1f, 0f, 0f, false)))
         assertEquals(5.8e9, empty.advance()!!, 0.0)
         assertEquals(RetunePhase.RESTORE_ORIGINAL, empty.phase)
         assertTrue(empty.confirmRestored())
