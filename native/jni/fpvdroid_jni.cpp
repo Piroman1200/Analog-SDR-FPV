@@ -2,6 +2,10 @@
 #include <android/native_window_jni.h>
 #include <jni.h>
 #include <unistd.h>
+#ifdef FPVDROID_LIBUSB_RUNTIME_TEST
+#include <dlfcn.h>
+#include <libusb.h>
+#endif
 
 #include <algorithm>
 #include <array>
@@ -171,6 +175,37 @@ JNIEXPORT void JNICALL Java_com_fpvdroid_app_Native_init(JNIEnv *env, jclass, js
   });
   KP_LOGI("fpvDROID native ready");
 }
+
+#ifdef FPVDROID_LIBUSB_RUNTIME_TEST
+// CI-only diagnostic: verify that the separately packaged libusb was substituted at runtime,
+// then exercise its public initialization API without requiring a physical USB adapter.
+JNIEXPORT jint JNICALL Java_com_fpvdroid_app_NativeLibusbProbe_probe(JNIEnv *, jclass) {
+  void *handle = dlopen("libusb-1.0.so", RTLD_NOW | RTLD_LOCAL);
+  if (!handle) return -1000;
+  using Marker = int (*)();
+  auto marker = reinterpret_cast<Marker>(dlsym(handle, "fpvdroid_libusb_runtime_test_marker"));
+  if (!marker || marker() != 0x4c555342) {
+    dlclose(handle);
+    return -1001;  // the APK still contains the original library, not the modified replacement
+  }
+  const libusb_version *version = libusb_get_version();
+  if (!version || version->major != 1 || version->minor != 0 || version->micro != 29) {
+    dlclose(handle);
+    return -1002;
+  }
+  // Android may not grant global USB device discovery to an ordinary app. This option is
+  // specifically intended for Android and validates libusb context initialization without
+  // requiring a physical USB device or privileged access to /dev/bus/usb.
+  libusb_init_option option{};
+  option.option = LIBUSB_OPTION_NO_DEVICE_DISCOVERY;
+  libusb_context *context = nullptr;
+  const int result = libusb_init_context(&context, &option, 1);
+  if (result == 0 && context) libusb_exit(context);
+  dlclose(handle);
+  return result;
+}
+
+#endif  // FPVDROID_LIBUSB_RUNTIME_TEST
 
 JNIEXPORT jstring JNICALL Java_com_fpvdroid_app_Native_usb3Switch(JNIEnv *env, jclass, jint fd) {
   std::string detail;

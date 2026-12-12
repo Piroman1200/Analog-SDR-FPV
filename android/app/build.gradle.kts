@@ -18,6 +18,7 @@ android {
 
     defaultConfig {
         applicationId = "com.fpvdroid.app"
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         minSdk = 29
         targetSdk = 35
         // a push to main that changes the version gets a draft release from CI (.github/workflows/android.yml), which
@@ -40,6 +41,9 @@ android {
                     "-DMIPS_OBJCOPY=${mipsPrefix}objcopy",
                     "-DDEVOURER_LOG_MAX_LEVEL=INFO",
                 )
+                if (findProperty("libusbRuntimeTest") == "true") {
+                    arguments += "-DFPVDROID_LIBUSB_RUNTIME_TEST=ON"
+                }
                 targets += listOf("fpvdroid")
             }
         }
@@ -98,6 +102,8 @@ android {
 
 dependencies {
     testImplementation("junit:junit:4.13.2")
+    androidTestImplementation("androidx.test:runner:1.6.2")
+    androidTestImplementation("androidx.test.ext:junit:1.2.1")
     testImplementation("org.robolectric:robolectric:4.17")
     robolectricSdk("org.robolectric:android-all-instrumented:15-robolectric-13954326-i7") { isTransitive = false }
 }
