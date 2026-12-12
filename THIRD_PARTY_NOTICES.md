@@ -8,6 +8,7 @@ independent third-party components. Exact pins and source-path provenance are tr
 
 ## GPL-2.0 source and adaptations
 
+- **Auburn/fpvDROID** — inherited Android application, radio/DSP and HDZero decoder source from [Auburn/fpvDROID](https://github.com/Auburn/fpvDROID). The upstream README declares `GPL-2.0`; the current imported snapshot is upstream `main` at `7e8530294adb0c41509a32423248addaa61a8511` (2026-12-12). The integration preserves the upstream commit as the first parent and this fork's pre-integration `main` (`4d84bddc7059f71e52821c1af6c82c5fef4b8b98`) as the second parent; see `docs/upstream-provenance.md` for the reconciled file-level scope and merge commit. Preserve upstream copyright headers and GPLv2 notices in inherited/modified files.
 - **kepyur** — the application baseline and inherited native DSP/radio code, including the HDZero
   decoder. The fork-base commit `eb0169fdcf73aea1a1363a5a7cc9d9e962942c8c` in
   [gilankpam/kepyur](https://github.com/gilankpam/kepyur) already had the README declaration
