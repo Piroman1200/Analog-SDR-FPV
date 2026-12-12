@@ -53,7 +53,7 @@ class Radio {
 public:
   // frames: the watched channel's pictures, on the decode thread, past the FrameGate; in strips while
   // PictureOpts::strips is on (low latency: Frame::y0, y1). Their LineTimes say when the adapter took them.
-  explicit Radio(FrameSink frames);
+  explicit Radio(FrameSink frames, LineSink lines = {});
   ~Radio();
   Radio(const Radio &) = delete;
   Radio &operator=(const Radio &) = delete;
@@ -99,6 +99,7 @@ public:
   // nothing: the stream is only +-10 MHz wide, the video has to stay in its middle, and the centre stays the
   // grid point nearest the pilot (at most 2.5 MHz from it). Off by default.
   bool set_offset_tuning(bool on);
+  void set_line_capture_enabled(bool on) { _line_capture_enabled.store(on, std::memory_order_relaxed); }
   // The hardware centre off-centre tuning picks for a pilot at hz, streaming at fs.
   static double offset_centre(double hz, double fs);
   // Two-antenna video (diversity.h). Takes effect at once (no retune; HDZero starts its decoder again, which locks
@@ -293,6 +294,10 @@ private:
 
   // decode thread: watch mode runs demod on the DSP thread and the video decoder here (two cores)
   FrameGate _gate;  // between the decoders and the frame sink: the frames torn by a hole in the stream stop here
+  LineSink _line_sink;  // optional diagnostic observer, called only while explicitly enabled
+  LineSinkIdentity _line_identity{};
+  uint64_t _decoder_instance_generation = 0;
+  std::atomic<bool> _line_capture_enabled{false};
   std::thread _decoder;
   DecodeQueue _decq;
 

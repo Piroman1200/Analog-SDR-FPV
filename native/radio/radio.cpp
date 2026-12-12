@@ -135,7 +135,7 @@ FallbackPolicy::Stopped stopped_of(wsdr::RxGaveUp g) {
 }
 }  // namespace
 
-Radio::Radio(FrameSink frames) : _gate(std::move(frames)) {}
+Radio::Radio(FrameSink frames, LineSink lines) : _gate(std::move(frames)), _line_sink(std::move(lines)) {}
 
 Radio::~Radio() { close(); }
 
@@ -585,8 +585,13 @@ void Radio::new_front_end(const Bank &b) {
   // an older front end can only update the accumulator it captured, never this generation's stats.
   auto quality_stats = std::make_shared<StaticNoiseStats>();
   std::atomic_store_explicit(&_static_noise_stats, quality_stats, std::memory_order_release);
+  if (++_decoder_instance_generation == 0) ++_decoder_instance_generation;
+  _line_identity = {static_cast<uint64_t>(b.gen), _decoder_instance_generation, true};
   _fe = std::make_shared<FrontEnd>(b.fs, b.shift_hz, _gate.sink(), o, _picture.load(),
-      [this, quality_stats](const CompletedLine &line) { observe_video_line(line, quality_stats); });
+      [this, quality_stats](const CompletedLine &line) {
+        observe_video_line(line, quality_stats);
+        if (_line_capture_enabled.load(std::memory_order_acquire) && _line_sink) _line_sink(line);
+      }, _line_identity);
   _fe_fs = b.fs;
   _fe_shift = b.shift_hz;
   _combiner.reset(b.fs);
@@ -690,6 +695,8 @@ void Radio::handle_watch(Bank &b) {
   bool give_up = false;
   if (!_fe || b.fs != _fe_fs || b.shift_hz != _fe_shift) new_front_end(b);
   else if (b.gen != _watch_gen) give_up = stream_restarted(b, t);
+  if (_fe && _line_identity.valid && _line_identity.input_stream_generation != b.gen)
+    _line_identity.input_stream_generation = b.gen;
   if (give_up || blocks_lost(b, t)) {
     fall_back(req);
     return;
@@ -786,6 +793,7 @@ void Radio::note_combiner(double fs, int64_t t_ms) {
 void Radio::demod_for_decoder(bool gap, double t_sampled) {
   DemodBlock blk = _decq.blank();
   blk.fe = _fe;
+  blk.line_identity = _line_identity;
   blk.gap = gap;
   blk.t_sampled = t_sampled;
   _fe->set_picture(_picture.load(std::memory_order_relaxed));  // whatever set_picture() last said, block by block
@@ -797,6 +805,7 @@ void Radio::decode_loop() {
   boost_thread("decode");
   CoreKeeper cores("decode", _fast_cores);
   std::shared_ptr<FrontEnd> cur;
+  LineSinkIdentity cur_line_identity{};
   double busy = 0;
   int64_t t0 = now_ms();
   while (!_stop) {
@@ -805,6 +814,7 @@ void Radio::decode_loop() {
     const auto ta = std::chrono::steady_clock::now();
     if (blk.fe != cur) {
       cur = blk.fe;
+      cur_line_identity = {};
       _frames_at_last = 0;
       _fps_t0_ms = now_ms();
       // A new frequency has a new decoder: never let the previous carrier's lock/fps
@@ -814,6 +824,13 @@ void Radio::decode_loop() {
         _vstats = DecoderStats{};
         _fps = 0;
       }
+    }
+    if (blk.line_identity.valid &&
+        (!cur_line_identity.valid ||
+         blk.line_identity.input_stream_generation != cur_line_identity.input_stream_generation ||
+         blk.line_identity.decoder_instance_generation != cur_line_identity.decoder_instance_generation)) {
+      cur->set_line_sink_identity(blk.line_identity);
+      cur_line_identity = blk.line_identity;
     }
     if (blk.gap) _gate.gap(now_ms());  // the frame this block is in is torn, and the next while the decoder re-phases
     cur->decode(blk.d, blk.t_sampled);

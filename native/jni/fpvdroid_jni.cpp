@@ -4,8 +4,10 @@
 #include <unistd.h>
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <chrono>
+#include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -18,6 +20,7 @@
 #include <vector>
 
 #include "log.h"
+#include "optical_line_capture.h"
 #include "radio.h"
 #include "screen.h"
 #include "test_card.h"
@@ -47,6 +50,18 @@ void file_sink(LogLevel l, const char *line) {
 
 std::unique_ptr<Screen> g_screen;
 std::unique_ptr<Radio> g_radio;
+OpticalLineCapture g_optical_lines;
+struct OpticalFrameCommit {
+  int64_t commit_time_ns = 0;  // sampled from native steady_clock in the Android frame-commit callback
+  int64_t frame_time_ns = 0;   // Choreographer's vsync/frame timeline timestamp
+  bool white = false;
+};
+constexpr size_t kOpticalFrameCommitCapacity = 128;
+std::array<OpticalFrameCommit, kOpticalFrameCommitCapacity> g_optical_frame_commits{};
+size_t g_optical_frame_commit_head = 0, g_optical_frame_commit_tail = 0, g_optical_frame_commit_count = 0;
+uint64_t g_optical_frame_commit_drops = 0;
+std::mutex g_optical_frame_commit_mutex;
+bool g_optical_capture_on = false;
 // Keeps an open and a close from overlapping. Only the worker that opens and closes takes it: the mode calls (scan,
 // watch, idle, streamTest) come from the main thread, which must never wait out a radio bring-up, and they need
 // no more than the radio's own lock (each only sets the mode, the radio ignores them while it is not open, and
@@ -151,7 +166,8 @@ JNIEXPORT void JNICALL Java_com_fpvdroid_app_Native_init(JNIEnv *env, jclass, js
   std::call_once(made, [] {
     forward_stderr();
     g_screen = std::make_unique<Screen>();
-    g_radio = std::make_unique<Radio>([](const Frame &f) { g_screen->post(f); });
+    g_radio = std::make_unique<Radio>([](const Frame &f) { g_screen->post(f); },
+        [](const CompletedLine &line) { g_optical_lines.push(line); });
   });
   KP_LOGI("fpvDROID native ready");
 }
@@ -180,7 +196,10 @@ JNIEXPORT jstring JNICALL Java_com_fpvdroid_app_Native_open(JNIEnv *env, jclass,
 
 JNIEXPORT void JNICALL Java_com_fpvdroid_app_Native_close(JNIEnv *, jclass) {
   std::lock_guard<std::mutex> l(g_api);
+  if (g_radio) g_radio->set_line_capture_enabled(false);
+  g_optical_lines.set_enabled(false);
   if (g_radio) g_radio->close();
+  g_optical_lines.clear();
   if (g_screen) g_screen->clear();
 }
 
@@ -311,6 +330,98 @@ JNIEXPORT void JNICALL Java_com_fpvdroid_app_Native_setOsd(JNIEnv *, jclass, jbo
 JNIEXPORT jstring JNICALL Java_com_fpvdroid_app_Native_status(JNIEnv *env, jclass) {
   const std::string s = g_radio ? g_radio->status_json() : std::string("{\"open\":false}");
   return env->NewStringUTF(s.c_str());
+}
+
+JNIEXPORT void JNICALL Java_com_fpvdroid_app_Native_setOpticalCapture(JNIEnv *, jclass, jboolean enabled) {
+  if (g_radio) g_radio->set_line_capture_enabled(enabled);
+  if (enabled) {
+    OpticalLineSample discard;
+    while (g_optical_lines.pop(discard)) {}
+    {
+      std::lock_guard<std::mutex> lock(g_optical_frame_commit_mutex);
+      g_optical_capture_on = true;
+      g_optical_frame_commit_head = g_optical_frame_commit_tail = g_optical_frame_commit_count = 0;
+      g_optical_frame_commit_drops = 0;
+    }
+    g_optical_lines.set_enabled(true);
+  } else {
+    {
+      std::lock_guard<std::mutex> lock(g_optical_frame_commit_mutex);
+      g_optical_capture_on = false;
+    }
+    g_optical_lines.set_enabled(false);
+  }
+}
+
+// Android calls this only after ViewTreeObserver reports that the target frame was committed by HWUI.
+// System.nanoTime() is sampled immediately in the HWUI commit callback; it shares Android's monotonic
+// CLOCK_MONOTONIC domain with native steady_clock decoder timestamps. This is frame commit, not panel scanout.
+JNIEXPORT void JNICALL Java_com_fpvdroid_app_Native_recordOpticalFrameCommit(
+    JNIEnv *, jclass, jboolean white, jlong frame_time_ns, jlong commit_time_ns) {
+  if (frame_time_ns <= 0 || commit_time_ns <= 0) return;
+  std::lock_guard<std::mutex> lock(g_optical_frame_commit_mutex);
+  if (!g_optical_capture_on) return;
+  if (g_optical_frame_commit_count == kOpticalFrameCommitCapacity) {
+    ++g_optical_frame_commit_drops;
+    return;
+  }
+  g_optical_frame_commits[g_optical_frame_commit_tail] = {
+      static_cast<int64_t>(commit_time_ns), static_cast<int64_t>(frame_time_ns), white == JNI_TRUE};
+  g_optical_frame_commit_tail = (g_optical_frame_commit_tail + 1) % kOpticalFrameCommitCapacity;
+  ++g_optical_frame_commit_count;
+}
+
+// Drain at most max_rows compact decoded-line observations. The decode callback never enters JNI;
+// JSON formatting and allocation happen only on this caller/polling thread.
+JNIEXPORT jstring JNICALL Java_com_fpvdroid_app_Native_opticalLines(JNIEnv *env, jclass, jint max_rows) {
+  const size_t limit = static_cast<size_t>(std::clamp(max_rows, 1, 128));
+  std::string out = "{\"dropped\":" + std::to_string(g_optical_lines.dropped()) + ",\"rows\":[";
+  OpticalLineSample sample;
+  bool comma = false;
+  size_t count = 0;
+  while (count < limit && g_optical_lines.pop(sample)) {
+    if (comma) out += ",";
+    comma = true;
+    out += "{\"streamGeneration\":" + std::to_string(sample.input_stream_generation) +
+           ",\"decoderGeneration\":" + std::to_string(sample.decoder_instance_generation) +
+           ",\"fieldSequence\":" + std::to_string(sample.field_sequence) +
+           ",\"lineIndex\":" + std::to_string(sample.decoder_line_index) +
+           ",\"row\":" + std::to_string(sample.picture_row) +
+           ",\"fieldParity\":" + std::to_string(sample.field_parity) +
+           ",\"flags\":" + std::to_string(sample.flags) +
+           ",\"sourceLineTimeS\":" + std::to_string(sample.source_line_time_s) +
+           ",\"rowCompletionTimeS\":" + std::to_string(sample.row_completion_time_s) +
+           ",\"luma\":[";
+    for (size_t i = 0; i < sample.luma.size(); ++i) {
+      if (i) out += ",";
+      out += std::to_string(sample.luma[i]);
+    }
+    out += "]}";
+    ++count;
+  }
+  out += "],\"presentations\":[";
+  std::array<OpticalFrameCommit, kOpticalFrameCommitCapacity> presentation_batch{};
+  size_t presentation_count = 0;
+  uint64_t presentation_drops = 0;
+  {
+    std::lock_guard<std::mutex> lock(g_optical_frame_commit_mutex);
+    while (g_optical_frame_commit_count) {
+      presentation_batch[presentation_count++] = g_optical_frame_commits[g_optical_frame_commit_head];
+      g_optical_frame_commit_head = (g_optical_frame_commit_head + 1) % kOpticalFrameCommitCapacity;
+      --g_optical_frame_commit_count;
+    }
+    presentation_drops = g_optical_frame_commit_drops;
+  }
+  for (size_t i = 0; i < presentation_count; ++i) {
+    const auto &event = presentation_batch[i];
+    if (i) out += ",";
+    out += "{\"white\":";
+    out += event.white ? "true" : "false";
+    out += ",\"frameTimeNs\":" + std::to_string(event.frame_time_ns) +
+           ",\"commitTimeNs\":" + std::to_string(event.commit_time_ns) + "}";
+  }
+  out += "],\"presentationDrops\":" + std::to_string(presentation_drops) + "}";
+  return env->NewStringUTF(out.c_str());
 }
 
 JNIEXPORT void JNICALL Java_com_fpvdroid_app_Native_setSurface(JNIEnv *env, jclass, jobject surface) {
