@@ -71,12 +71,12 @@ class MainActivity : Activity(), MenuView.Listener, UsbLink.Events {
         override fun run() {
             val overlay = opticalOverlay ?: return
             try {
-                overlay.updateCapture(engine.opticalLines(128))
+                overlay.updateCapture(engine.opticalLines(512))
             } catch (e: Exception) {
                 overlay.updateCaptureError()
                 engine.log("optical: decoder telemetry poll failed ($e)")
             }
-            if (opticalOverlay === overlay) ui.postDelayed(this, 100L)
+            if (opticalOverlay === overlay) ui.postDelayed(this, 33L)
         }
     }
     private lateinit var appOverlay: AppInfoOverlay
