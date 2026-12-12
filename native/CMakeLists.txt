@@ -10,7 +10,8 @@ option(FPVDROID_RADIO "Build the radio (wifi-sdr + devourer + libusb)" ON)
 
 # ---- DSP: no hardware, shared by the app and the desktop tools ----
 add_library(fpvdroid_fusion STATIC dsp/fusion.cpp dsp/fusion_quality.cpp
-            dsp/fusion_line_pairer.cpp dsp/fusion_line_pipeline.cpp dsp/fusion_line_runtime.cpp)
+            dsp/fusion_line_pairer.cpp dsp/fusion_line_pipeline.cpp dsp/fusion_line_runtime.cpp
+            dsp/fusion_live_clock_lock.cpp)
 target_include_directories(fpvdroid_fusion PUBLIC dsp)
 target_compile_options(fpvdroid_fusion PRIVATE -O2 -Wall -Wextra)
 
@@ -159,6 +160,10 @@ if(NOT ANDROID)
   target_link_libraries(kp_fusion_line_runtime_tests PRIVATE fpvdroid_fusion)
   target_compile_options(kp_fusion_line_runtime_tests PRIVATE -O2 -Wall -Wextra)
   add_test(NAME fusion_line_runtime COMMAND kp_fusion_line_runtime_tests)
+  add_executable(kp_fusion_live_clock_lock_tests tests/fusion_live_clock_lock_tests.cpp)
+  target_link_libraries(kp_fusion_live_clock_lock_tests PRIVATE fpvdroid_fusion)
+  target_compile_options(kp_fusion_live_clock_lock_tests PRIVATE -O2 -Wall -Wextra)
+  add_test(NAME fusion_live_clock_lock COMMAND kp_fusion_live_clock_lock_tests)
   add_executable(kp_fusion_quality_tests tests/fusion_quality_tests.cpp)
   target_link_libraries(kp_fusion_quality_tests PRIVATE fpvdroid_fusion)
   target_compile_options(kp_fusion_quality_tests PRIVATE -O2 -Wall -Wextra)
