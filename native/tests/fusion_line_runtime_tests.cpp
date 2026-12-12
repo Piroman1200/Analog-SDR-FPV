@@ -73,11 +73,42 @@ bool test_pair_registration_rejection_falls_back_to_freshest_source() {
   const auto &diag = runtime.diagnostics();
   if (!check(diag.registration_rejections == 1 && diag.registration_fallbacks == 1,
              "registration rejection and fallback are diagnosed")) return false;
+  if (!check(!diag.last_registration_valid,
+             "failed registration is exposed in runtime diagnostics")) return false;
   if (!check(std::abs(diag.last_pair_skew_s) < 1e-12 &&
              std::abs(diag.last_pair_age_a_s - 0.0019) < 1e-9 &&
              std::abs(diag.last_pair_age_b_s - 0.0019) < 1e-9,
              "pair skew and both completion ages are retained")) return false;
   return true;
+}
+
+bool test_successful_pair_reports_registration_confidence() {
+  kp::fusion::FusionLineRuntime runtime({0.0001, 0.0, 0.0, 0.0001, true});
+  std::array<uint32_t, 720> a{}, b{}, output{};
+  uint32_t state = 0x12345678u;
+  for (auto &pixel : a) {
+    state = state * 1664525u + 1013904223u;
+    const uint32_t y = (state >> 24) & 0xffu;
+    pixel = 0xff000000u | (y << 16) | (y << 8) | y;
+  }
+  b = a;
+  auto row_a = line(a, 20.0, 20.0002, 3);
+  auto row_b = line(b, 20.0001, 20.0003, 3);
+  row_a.colour_valid = true;
+  row_b.colour_valid = true;
+  if (!check(runtime.push_a(row_a), "enqueue textured A row")) return false;
+  if (!check(runtime.push_b(row_b), "enqueue textured B row")) return false;
+  const auto result = runtime.process(20.002, output);
+  const auto &diag = runtime.diagnostics();
+  if (!check(diag.last_registration_valid,
+             "successful line registration is retained in diagnostics")) return false;
+  if (!check(std::isfinite(diag.last_registration_confidence) &&
+             diag.last_registration_confidence > 0.0f,
+             "registration confidence is exposed")) return false;
+  if (!check(std::isfinite(diag.last_registration_error),
+             "registration error is exposed")) return false;
+  return check(result.output == kp::fusion::FusionRuntimeOutput::Fused,
+               "textured corresponding rows fuse successfully");
 }
 
 bool test_stale_and_future_rows_never_fallback() {
@@ -125,6 +156,7 @@ bool test_a_fallback_requires_clock_mapping() {
 int main() {
   if (!test_wait_then_single_source_fallback() ||
       !test_pair_registration_rejection_falls_back_to_freshest_source() ||
+      !test_successful_pair_reports_registration_confidence() ||
       !test_stale_and_future_rows_never_fallback() ||
       !test_unlocked_live_clock_uses_b_fallback() ||
       !test_a_fallback_requires_clock_mapping()) return 1;
