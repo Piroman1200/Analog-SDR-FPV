@@ -88,6 +88,12 @@ interface Engine {
     fun record(seconds: Double, prefix: String)
     /** What the radio says of itself, as JSON: [RadioStatus.parse] reads it. */
     fun status(): String
+    /** Enable bounded decoder-line telemetry only while the optical diagnostic is running. */
+    fun setOpticalCapture(enabled: Boolean) {}
+    /** Drain compact decoded-line and target frame-commit telemetry. */
+    fun opticalLines(maxRows: Int = 64): String = "{}"
+    /** Record a target transition after Android reports its hardware-renderer frame commit. */
+    fun recordOpticalFrameCommit(white: Boolean, frameTimeNs: Long, commitTimeNs: Long) {}
     /** The Surface to draw on (null: it is going away; returns once nothing draws on the old one). */
     fun setSurface(surface: Surface?)
     /** Draw again (the Surface changed size). */
@@ -163,6 +169,9 @@ object Native : Engine {
     external override fun setCardLabel(label: String)
     external override fun record(seconds: Double, prefix: String)
     external override fun status(): String
+    external override fun setOpticalCapture(enabled: Boolean)
+    external override fun opticalLines(maxRows: Int): String
+    external override fun recordOpticalFrameCommit(white: Boolean, frameTimeNs: Long, commitTimeNs: Long)
     external override fun setSurface(surface: Surface?)
     external override fun redraw()
     external override fun testCard(on: Boolean)

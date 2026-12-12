@@ -107,6 +107,7 @@ class MenuView(ctx: Context, private val s: Settings, private val on: Listener) 
         fun onSpectrumSpan() {}
         /** A finger has come down somewhere on the menu. */
         fun onTouched() {}
+        fun onOpticalLatencyTest() {}
         fun onStatusAction()
         fun onClose()
         /**
@@ -775,6 +776,11 @@ class MenuView(ctx: Context, private val s: Settings, private val on: Listener) 
         p.addView(divider(context))
         stats.setLineSpacing(dp(3f), 1f)
         p.addView(stats, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dpi(12f) })
+        p.addView(divider(context))
+        val optical = PillButton(context, "Open optical latency test").sized(dpi(220f)).apply {
+            setOnClickListener { on.onOpticalLatencyTest() }
+        }
+        p.addView(SettingRow(context, "Optical latency", "Show a black/white target with the live receiver picture inset. This is setup preview only; latency measurement is not yet available.", optical))
         return p
     }
 
