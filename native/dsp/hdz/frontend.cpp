@@ -499,6 +499,25 @@ void FrontEnd::track(const FrameFn &on_frame) {
       }
       if (pilots_ask) have_ref_ = false;  // in place
     }
+    // The pilots do not show every window that is off the symbols. They are the same every symbol, on carriers that
+    // are multiples of 4 (all but four of them of 8): a window 256 or 512 samples from a symbol's, the one before or
+    // the one after, finds each turned by whole turns, and against the reference from before the samples went missing
+    // they look coherent enough (MEASURED on the synthetic transmitter: 0.78 at 256, 0.55 at 512; a window 128 off at
+    // times), so 8 in a row under the line come by chance, if at all. And a reference taken with the window off (a
+    // lock found across missing samples) holds wherever the window is. What the equalizer gets then lies as neither
+    // kind of symbol (count_unread), and when it says so the cyclic prefix is asked here as well: as the window is
+    // now, since the equalizer's word comes half a channel window late, and under push_sync a queue's length.
+    // Elsewhere by more than the prefix's own length (nearer, the timing loop and the equalizer take it): lock again.
+    // In place, or no prefix: nothing changes. A picture the equalizer can read is never asked about. (Nor in a
+    // lock's first 8 symbols: the 8 the prefix is read from would reach back before the lock, and a word then is from
+    // the lock before.)
+    if (const uint32_t asks = prefix_asks_; asks != asks_seen_) {
+      asks_seen_ = asks;
+      if (sym_in_ >= 8 && prefix_away() > CP) {
+        unlock();
+        return;
+      }
+    }
     if (bad_ >= HOLD) {
       unlock();
       return;

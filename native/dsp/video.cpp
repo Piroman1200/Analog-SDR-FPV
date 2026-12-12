@@ -19,6 +19,7 @@
 #include "line_draw.h"
 #include "line_hold.h"
 #include "line_separator.h"
+#include "line_time.h"
 #include "log.h"
 #include "picture_filters.h"
 #include "rings.h"
@@ -41,8 +42,10 @@ namespace kp {
 class Decoder {
 public:
   // picture: the switches, which whoever owns the decoder may change at any time (FrontEnd::set_picture)
-  Decoder(double fs, FrameSink sink, const DecoderOpts &o, const std::atomic<PictureOpts> &picture)
-      : fs(fs), sink(std::move(sink)), o(o), picture(picture), levels(fs, o.follow_levels), filter_colour(fs),
+  Decoder(double fs, FrameSink sink, LineSink line_sink, LineSinkIdentity line_identity,
+          const DecoderOpts &o, const std::atomic<PictureOpts> &picture)
+      : fs(fs), sink(std::move(sink)), line_sink(std::move(line_sink)), line_identity(line_identity),
+        o(o), picture(picture), levels(fs, o.follow_levels), filter_colour(fs),
         drawer(o.width, fs, filter_colour), sep(fs, o.width, filter_colour), burst(o.hold), filt(fs, o.colour),
         snap(filt), flip(fs), hold(fs, o.coast ? o.coast_s : 0) {
     acq.resize(static_cast<size_t>(fs * kAcqS));
@@ -91,6 +94,15 @@ public:
   // ... and that filter as the samples about to come went through it (FrontEnd::decode, ahead of each block): what
   // it took of the colour is given back, unless that is switched off (DecoderOpts::filter_colour).
   void filtered_by(ChannelFilter::Shape f) { filter_colour.set_filter(o.filter_colour ? f : ChannelFilter::Shape{}); }
+  void set_line_sink_identity(const LineSinkIdentity &identity) {
+    if (identity.valid == line_identity.valid &&
+        identity.input_stream_generation == line_identity.input_stream_generation &&
+        identity.decoder_instance_generation == line_identity.decoder_instance_generation) return;
+    line_identity = identity;
+    // A runtime generation boundary invalidates delayed comb candidates and PAL/notch line history.
+    sep.forget();
+    drawer.set_std(*std_);
+  }
 
   // A block of discriminator output, MHz.
   // Each piece of up to kPiece samples goes through in two passes. First the filters, over the whole piece
@@ -105,9 +117,10 @@ public:
   // path in a loop of its own; one pass ahead of it, the sync path's low-pass in a spare lane, is kepyur's,
   // gilankpam/kepyur 3c9f51d.)
   // t_end: when the block's last sample was taken (steady clock, s; 0: not known), for the frames' LineTimes.
-  void push_block(const float *d, size_t cnt, double t_end) {
+  void push_block(const float *d, size_t cnt, double t_end, double source_t_end) {
     blk_end = n + cnt;
     blk_t = t_end;
+    source_blk_t = source_t_end;
     float mb[kPiece];  // the sync path
     while (cnt > 0) {
       const size_t pn = std::min(cnt, kPiece);
@@ -133,6 +146,8 @@ public:
 private:
   double fs;
   FrameSink sink;
+  LineSink line_sink;
+  LineSinkIdentity line_identity;
   DecoderOpts o;
   const std::atomic<PictureOpts> &picture;
   PictureOpts pic;  // ... as of the start of the line being received (refresh_switches)
@@ -148,7 +163,7 @@ private:
   bool piece_rings = true;  // its samples go into the rings (rings_due)
   // ... and the block: n after its last sample, and when that one was taken (0: not known)
   uint64_t blk_end = 0;
-  double blk_t = 0;
+  double blk_t = 0, source_blk_t = 0;
   // overdue_at: the line_start and T it was worked out for
   bool od_valid = false;
   double od_ls = 0, od_T = 0;
@@ -184,6 +199,7 @@ private:
   std::optional<FieldStart> pending_start;  // a field start found, which waits for the lines after it (close_line)
   FieldRhythm rhythm;  // fpvDROID: the vertical flywheel (DecoderOpts::flywheel): where a field is due to begin
   uint64_t fields_coasted = 0, starts_put_right = 0;
+  uint64_t field_sequence = 0;
   std::vector<float> acq;  // acquisition's stretch of the sync path (kAcqS)
   size_t acq_n = 0;
   bool acquiring = true;
@@ -549,6 +565,20 @@ private:
     l.k = line_idx - field_line0 - std_->window.first_line;
     l.field = cur_field;
     l.own = own;
+    l.decoder_line_index = static_cast<uint64_t>(line_idx);
+    l.stream_epoch = stream_epoch;
+    l.field_sequence = field_sequence;
+    l.hsync_locked = locked;
+    l.holdover = hold.holding();
+    if (line_sink) {
+      l.input_stream_generation = line_identity.input_stream_generation;
+      l.decoder_instance_generation = line_identity.decoder_instance_generation;
+      l.identity_valid = line_identity.valid;
+      if (const auto t = tracked_line_origin_time_from_grid(blk_end, ls, fs, source_blk_t)) {
+        l.source_line_time_estimate = *t;
+        l.source_line_time_valid = true;
+      }
+    }
     const bool picture = in_picture(l.k);
     if (picture && locked && !own && !hold.holding()) levels.measure(R, ls);
     if (comb) comb_line(l, picture, locked);
@@ -559,7 +589,26 @@ private:
   void notch_line(LineInfo &l, bool locked) {
     l.colour = colour(filt.burst(R, l.ls), locked);
     const LevelPair lv = drawn_against(l);
-    drawer.draw(field_row(l.k), R, l, DrawParams{levels.sign, lv.tip, lv.blank, filt.cdel()});
+    uint32_t *row = field_row(l.k);
+    const bool samples_valid = drawer.draw(row, R, l, DrawParams{levels.sign, lv.tip, lv.blank, filt.cdel()});
+    if (line_sink) {
+      CompletedLine done;
+      done.pixels = row; done.width = o.width; done.pal = std_ == &kPal;
+      done.field_parity = l.field; done.field_sequence = l.field_sequence; done.picture_row = l.k;
+      done.decoder_line_index = l.decoder_line_index; done.stream_epoch = l.stream_epoch;
+      done.input_stream_generation = l.input_stream_generation;
+      done.decoder_instance_generation = l.decoder_instance_generation; done.identity_valid = l.identity_valid;
+      done.line_grid_sample = l.ls; done.source_line_time_estimate = l.source_line_time_estimate;
+      done.source_line_time_valid = l.source_line_time_valid;
+      if (blk_t > 0.0) {
+        done.row_completion_time_estimate = blk_t - static_cast<double>(blk_end - n) / fs;
+        done.row_completion_time_valid = finite_binary64(done.row_completion_time_estimate);
+      }
+      done.completion_line_index = l.decoder_line_index; done.samples_valid = samples_valid;
+      done.hsync_locked = l.hsync_locked; done.holdover = l.holdover;
+      done.colour_valid = l.colour.on; done.pal_v_switched = done.colour_valid && l.colour.v_switched;
+      line_sink(done);
+    }
     row_drawn(l.k);
   }
 
@@ -568,11 +617,45 @@ private:
   // that this one is in. (picture: the line is one of the picture's. The separator is told of the others too: the
   // lines after the picture's last bring its last rows.)
   void comb_line(const LineInfo &l, bool picture, bool locked) {
-    const LineSeparator::Place at{l.field, l.k, stream_epoch};
+    LineSeparator::Place at;
+    at.field = l.field; at.k = l.k; at.epoch = l.stream_epoch;
+    at.decoder_line_index = l.decoder_line_index; at.field_sequence = l.field_sequence;
+    at.input_stream_generation = l.input_stream_generation;
+    at.decoder_instance_generation = l.decoder_instance_generation; at.identity_valid = l.identity_valid;
+    at.line_grid_sample = l.ls; at.source_line_time_estimate = l.source_line_time_estimate;
+    at.source_line_time_valid = l.source_line_time_valid;
+    at.hsync_locked = l.hsync_locked; at.holdover = l.holdover;
     if (picture) sep.refer(colour(sep.take(R, l.ls, at, levels.sign, drawn_against(l)), locked));
     else sep.pass(at);
     const int64_t above = l.k - sep.lag();
-    if (in_picture(above) && sep.draw(field_row(above))) row_drawn(above);
+    if (in_picture(above)) {
+      LineSeparator::Place completed;
+      uint32_t *row = field_row(above);
+      if (sep.draw(row, &completed)) {
+        if (line_sink) {
+          CompletedLine done;
+          done.pixels = row; done.width = o.width; done.pal = std_ == &kPal;
+          done.field_parity = completed.field; done.field_sequence = completed.field_sequence;
+          done.picture_row = completed.k; done.decoder_line_index = completed.decoder_line_index;
+          done.stream_epoch = completed.epoch;
+          done.input_stream_generation = completed.input_stream_generation;
+          done.decoder_instance_generation = completed.decoder_instance_generation;
+          done.identity_valid = completed.identity_valid;
+          done.line_grid_sample = completed.line_grid_sample;
+          done.source_line_time_estimate = completed.source_line_time_estimate;
+          done.source_line_time_valid = completed.source_line_time_valid;
+          if (blk_t > 0.0) {
+            done.row_completion_time_estimate = blk_t - static_cast<double>(blk_end - n) / fs;
+            done.row_completion_time_valid = finite_binary64(done.row_completion_time_estimate);
+          }
+          done.completion_line_index = l.decoder_line_index; done.samples_valid = completed.samples_valid;
+          done.hsync_locked = completed.hsync_locked; done.holdover = completed.holdover;
+          done.colour_valid = completed.colour_valid; done.pal_v_switched = done.colour_valid && completed.pal_v_switched;
+          line_sink(done);
+        }
+        row_drawn(above);
+      }
+    }
   }
 
   // What the burst lock makes of a line's burst (b; none: it was not there to measure): whether the line is in
@@ -768,6 +851,7 @@ private:
     cur_field = s.kind;
     field_line0 = s.line;
     fields_seen++;
+    ++field_sequence;
     if (s.kind == 0) haveB = false;  // a frame is A then B
     begin_field();
   }
@@ -851,7 +935,8 @@ private:
 };
 
 // ---- front end: its two halves made, and decode()'s (demod()'s is in demod.cpp) --------------------------
-FrontEnd::FrontEnd(double fs_in, double shift_hz, FrameSink sink, const DecoderOpts &o, const PictureOpts &p)
+FrontEnd::FrontEnd(double fs_in, double shift_hz, FrameSink sink, const DecoderOpts &o, const PictureOpts &p,
+                   LineSink line_sink, LineSinkIdentity line_identity)
     : _fs_in(fs_in), _fs_out(fs_in >= 40e6 ? fs_in / 2 : fs_in), _decimate(fs_in >= 40e6), _picture(p) {
   for (int i = 0; i < kHb; i++) {
     const int k = i - kHb / 2;
@@ -864,7 +949,7 @@ FrontEnd::FrontEnd(double fs_in, double shift_hz, FrameSink sink, const DecoderO
     _wr.assign(kHb + kTab, 0.f);
     _wi.assign(kHb + kTab, 0.f);
   }
-  _dec = new Decoder(_fs_out, std::move(sink), o, _picture);
+  _dec = new Decoder(_fs_out, std::move(sink), std::move(line_sink), line_identity, o, _picture);
   // (the filter goes by the hold's measure of the sync's noise: without the hold there is none)
   if (o.channel_filter && o.hold) _chan = new ChannelFilter(_fs_out, o.channel_filter_in);
   set_shift(shift_hz);
@@ -884,11 +969,20 @@ DecoderStats FrontEnd::stats() const {
   return s;
 }
 
+void FrontEnd::set_line_sink_identity(const LineSinkIdentity &identity) { _dec->set_line_sink_identity(identity); }
+
 void FrontEnd::decode(const std::vector<float> &d, double t_end) {
-  // (the filter demod() has in use now: this block's, or with the two halves on two threads that of a block
-  // a moment after it, which matters to a few lines' colour when the filter changes)
+  // Keep the legacy LineTimes timestamp unchanged; source-line time gets a separate FIR-delay correction.
   if (_chan) _dec->filtered_by(_chan->in_use());
-  _dec->push_block(d.data(), d.size(), t_end);
+  double source_t_end = t_end;
+  if (source_t_end != 0.0) {
+    // The FM discriminator's phase difference belongs to the interval midpoint, half a
+    // discriminator sample before the newer IQ sample. Keep this separate from FIR delay.
+    source_t_end -= 0.5 / _fs_out;
+    if (_decimate) source_t_end -= 11.0 / _fs_in;  // 23-tap halfband: 11 raw-IQ samples
+    if (_chan) source_t_end -= 11.0 / _fs_out;     // 23-tap channel filter: 11 discriminator samples
+  }
+  _dec->push_block(d.data(), d.size(), t_end, source_t_end);
   if (_chan) _chan->steer(_dec->sync(), static_cast<double>(d.size()) / _fs_out);
 }
 

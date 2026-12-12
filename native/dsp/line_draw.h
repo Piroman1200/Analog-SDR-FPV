@@ -17,13 +17,19 @@ namespace kp {
 
 // A line of video between the decoder's sync tracking and the picture: where it is and what was measured on it.
 struct LineInfo {
-  double ls = -1;      // its start (the hsync's leading edge), in samples
+  double ls = -1;      // tracked line-grid origin (PLL-smoothed / holdover-capable), in samples
   int64_t k = -1;      // its row in the field's picture; outside 0 .. PictureWindow::lines - 1 it is not picture
   int field = -1;
   LineColour colour;   // whether it is drawn in colour, and against what (the burst lock's reference)
   // Its sync was at other levels than the decoder's (the signal has jumped: SyncLevels::look): it is drawn
   // against these, its own
   std::optional<LevelPair> own;
+  uint64_t decoder_line_index = 0, stream_epoch = 0, field_sequence = 0;
+  uint64_t input_stream_generation = 0, decoder_instance_generation = 0;
+  bool identity_valid = false;
+  double source_line_time_estimate = 0;
+  bool source_line_time_valid = false;
+  bool hsync_locked = false, holdover = false;
 };
 
 // What a line is drawn with besides itself: the decoder's levels and timing as of now.
@@ -43,7 +49,8 @@ public:
   // likewise, turned onto the burst's phase and scaled, PAL-D averaged with the line before, to RGB. Pixels
   // whose samples are not in the rings (past the stream's end, or too far back) are black. With the channel
   // filter in the colour is sized for the brightness it lies on as well, FilterColour::kStretch pixels at a time.
-  void draw(uint32_t *row, const SampleRings &R, const LineInfo &l, const DrawParams &p);
+  // True only when every output pixel had source samples; black edge fill returns false.
+  bool draw(uint32_t *row, const SampleRings &R, const LineInfo &l, const DrawParams &p);
 
 private:
   // pixels [x0, x1) of the row, from the samples at base (the picture's start) on. sized: behind the channel

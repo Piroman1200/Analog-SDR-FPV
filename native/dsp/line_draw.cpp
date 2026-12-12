@@ -220,7 +220,7 @@ const float *LineDrawer::size_by_brightness(const SampleRings &R, double base, i
   return _sized.data();
 }
 
-void LineDrawer::draw(uint32_t *row, const SampleRings &R, const LineInfo &l, const DrawParams &p) {
+bool LineDrawer::draw(uint32_t *row, const SampleRings &R, const LineInfo &l, const DrawParams &p) {
   const float white = p.blank + 2.5f * (p.blank - p.tip);
   const float yscale = 1.f / (white - p.blank);
   // chroma -> U/V in luma units: the burst is 0.15/0.7 (PAL; NTSC 20/92.5) of black-to-white, and demodulated
@@ -247,6 +247,7 @@ void LineDrawer::draw(uint32_t *row, const SampleRings &R, const LineInfo &l, co
   } else {
     draw_grey(row, R, base, yscale, x0, x1, p);
   }
+  return x0 == 0 && x1 == _w;
 }
 
 }  // namespace kp

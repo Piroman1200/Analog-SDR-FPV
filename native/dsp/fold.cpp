@@ -46,6 +46,7 @@ std::optional<FoldPulse> Fold::pulse(int k0, int k1) {
   for (int k = k0; k <= k1; k++) {
     float t, b;
     const float r = pulse_at(k, t, b);
+    if (!fold_finite(r) || !fold_finite(t) || !fold_finite(b)) continue;
     lowest = std::min(lowest, t);
     if (r > best) best = r, e = k, tp = t, bk = b;
   }
@@ -62,6 +63,8 @@ float Fold::pulse_at(int k, float &tip, float &blank) const {
   const float front = mean(k + _front[0], k + _front[1]);
   tip = mean(k + _tip[0], k + _tip[1]);
   blank = mean(k + _back[0], k + _back[1]);
+  if (!fold_finite(front) || !fold_finite(tip) || !fold_finite(blank))
+    return std::numeric_limits<float>::quiet_NaN();
   return std::min(front, blank) - tip;
 }
 
@@ -80,15 +83,24 @@ bool Fold::edge_of(int e, float tip, float blank, double &edge) const {
   const int w = _e_half;
   int c = e + _e_from;
   const int end = e + _e_to;
-  while (c < end && !(mean(c, c + w) < mid && mean(c + w, c + 2 * w) < mid)) c++;
+  while (c < end) {
+    const float first = mean(c, c + w);
+    const float second = mean(c + w, c + 2 * w);
+    if (fold_finite(first) && fold_finite(second) && first < mid && second < mid) break;
+    c++;
+  }
   if (c >= end) return false;
   // (twice: in noise the fold first goes under half way a little early, and the stretch is then put again around
   // where the area has the edge)
   for (int pass = 0; pass < 2; pass++) {
     const int l0 = c + _e_before, l1 = c + _e_to;
     const float low = mean(l1, c + _e_low);
-    if (blank - low < 0.5f * (blank - tip)) return false;
-    edge = l0 + static_cast<double>(mean(l0, l1) - low) / (blank - low) * (l1 - l0);
+    const float area = mean(l0, l1);
+    const float depth = blank - low;
+    if (!fold_finite(low) || !fold_finite(area) || !(depth > 0) || depth < 0.5f * (blank - tip))
+      return false;
+    edge = l0 + static_cast<double>(area - low) / depth * (l1 - l0);
+    if (!fold_finite(edge)) return false;
     const int again = static_cast<int>(std::lround(edge));
     if (again == c || std::abs(again - c) > _e_to) break;
     // (here, so that the sums above stay the compiler's as they were: with the check at the top of the pass g++

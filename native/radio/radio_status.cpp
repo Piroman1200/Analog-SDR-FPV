@@ -70,8 +70,18 @@ std::string Radio::status_json() {
       << ",\"holding\":" << (_vstats.holding ? "true" : "false")
       << ",\"lock\":" << num(_vstats.lock_recent) << ",\"std\":" << jstr(_vstats.std_name)
       << ",\"rate\":" << num(_vstats.std_field_hz) << ",\"fps\":" << num(_fps)
+      << ",\"static_noise\":";
+    const auto quality_stats = std::atomic_load_explicit(&_static_noise_stats, std::memory_order_acquire);
+    const uint64_t quality_lines = quality_stats->lines.load(std::memory_order_relaxed);
+    const double quality_sum = quality_stats->sum.load(std::memory_order_relaxed);
+    o << (quality_lines ? quality_sum / static_cast<double>(quality_lines) : 1.0)
+      << ",\"static_noise_lines\":" << quality_lines;
+    o
       << ",\"acquisitions\":" << _vstats.acquisitions << ",\"losses\":" << _vstats.losses
-      << ",\"rephases\":" << _vstats.rephases << ",\"colour\":" << (_vstats.colour ? "true" : "false") << "}";
+      << ",\"rephases\":" << _vstats.rephases << ",\"colour\":" << (_vstats.colour ? "true" : "false")
+      << ",\"burst_error_rad\":" << num(_vstats.burst_err)
+      << ",\"sync_snr_db\":" << num(_vstats.sync_snr)
+      << ",\"decoded_frames\":" << _vstats.frames << "}";
     const auto &d = _comb_status.s;
     // "diversity": "off", "combine" or "best"; "active", "switches": in Best, the path in use (0 = A, 1 = B) and the
     // changes of path in the last second
