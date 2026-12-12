@@ -84,6 +84,10 @@ bool register_score_and_fuse_pair(const FusionLinePair &pair,
   const auto b = std::span<const uint32_t>(pair.b->pixels.data(), static_cast<std::size_t>(pair.b->width));
   const auto registration = register_decoded_lines(a, b, registration_options);
   if (!registration.valid) return false;
+  // Preserve registration diagnostics even if quality scoring later rejects the pair.
+  result.registration_valid = true;
+  result.registration_confidence = registration.confidence;
+  result.registration_error = registration.mean_luma_error;
 
   LineQualityMetadata ma{}, mb{};
   const auto fill = [&](LineQualityMetadata &m, const FusionLineRecord &r, double t) {
