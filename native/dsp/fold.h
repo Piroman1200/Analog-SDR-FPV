@@ -58,8 +58,6 @@ private:
   // Do bins [a, b) lie in the fold? Whichever are asked of one that wraps: its sums go three times round.
   bool has(int a, int b) const { return _wraps || (a >= 0 && b <= static_cast<int>(v.size())); }
   // The mean of bins [a, b), which lie in the fold (has): the caller's to see to.
-  // Do bins [a, b) lie in the fold? A wrapping fold spans the line boundary.
-  bool has(int a, int b) const { return _wraps || (a >= 0 && b <= static_cast<int>(v.size())); }
   // Prefix-sum offsets are relative to bin zero. Wrapping folds permit negative offsets (the
   // preceding lap) as well as offsets beyond the line end (the following lap); non-wrapping
   // folds permit neither. Keep the checks signed so valid negative wrapping offsets are retained.
