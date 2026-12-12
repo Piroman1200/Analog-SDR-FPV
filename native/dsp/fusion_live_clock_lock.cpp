@@ -7,10 +7,12 @@
 namespace kp {
 namespace {
 inline double luminance(uint32_t p) noexcept {
-  const double r = static_cast<double>((p >> 16) & 255u);
+  // FusionLineRecord stores RGBX pixels as 0xXXBBGGRR. Keep the same
+  // red/green/blue weighting and byte order as register_decoded_lines().
+  const double r = static_cast<double>(p & 255u);
   const double g = static_cast<double>((p >> 8) & 255u);
-  const double b = static_cast<double>(p & 255u);
-  return (77.0*r + 150.0*g + 29.0*b) / 256.0;
+  const double b = static_cast<double>((p >> 16) & 255u);
+  return (77.0 * r + 150.0 * g + 29.0 * b) / 256.0;
 }
 }
 
