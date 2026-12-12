@@ -180,6 +180,7 @@ class FusionLinePairer {
                   FusionClockCalibration a_clock, Config config)
       : _a(a), _b(b), _clock(a_clock), _cfg(config),
         _a_epoch(a.generation_epoch()), _b_epoch(b.generation_epoch()) {}
+  void set_clock_calibration(FusionClockCalibration calibration) noexcept { _clock = calibration; }
   FusionPairStatus next(double now_s, FusionLinePair &out) noexcept {
     out = {};
     if (_pair_pending) return FusionPairStatus::NeedMore;
@@ -211,13 +212,34 @@ class FusionLinePairer {
       }
       const double ta = _clock.to_common(a->source_time_s);
       const double tb = b->source_time_s;
-      if (!std::isfinite(ta) || !std::isfinite(tb)) {
+      // Source-line time establishes row correspondence, but it is not the time at which
+      // the completed row became available. Freshness/future checks must use completion time
+      // (mapped through the same clock transform), otherwise a row with an old source-line
+      // timestamp and a future/stale completion timestamp can be accepted as current.
+      const double completion_a = _clock.to_common(a->completion_time_s);
+      const double completion_b = b->completion_time_s;
+      if (!std::isfinite(ta) || !std::isfinite(tb) ||
+          !std::isfinite(completion_a) || !std::isfinite(completion_b)) {
         _a.pop(); _b.pop();
         return FusionPairStatus::InvalidClock;
       }
-      if (now_s - ta > _cfg.max_age_s || now_s - tb > _cfg.max_age_s || ta > now_s + _cfg.max_skew_s ||
-          tb > now_s + _cfg.max_skew_s) {
-        if (ta < tb) _a.pop(); else _b.pop();
+      const bool a_completion_invalid =
+          now_s - completion_a > _cfg.max_age_s ||
+          completion_a > now_s + _cfg.max_skew_s;
+      const bool b_completion_invalid =
+          now_s - completion_b > _cfg.max_age_s ||
+          completion_b > now_s + _cfg.max_skew_s;
+      if (a_completion_invalid || b_completion_invalid) {
+        if (a_completion_invalid) _a.pop();
+        if (b_completion_invalid) _b.pop();
+        return FusionPairStatus::DroppedSkew;
+      }
+      // Source-line time may intentionally precede completion by the decoder's comb-row
+      // delay. Do not apply the queue freshness limit to that origin timestamp; completion
+      // time above is the age of the available row. Source time still must not be in the future.
+      if (ta > now_s + _cfg.max_skew_s || tb > now_s + _cfg.max_skew_s) {
+        if (ta > now_s + _cfg.max_skew_s) _a.pop();
+        if (tb > now_s + _cfg.max_skew_s) _b.pop();
         return FusionPairStatus::DroppedSkew;
       }
       if (a->pal != b->pal || a->field_parity != b->field_parity ||
