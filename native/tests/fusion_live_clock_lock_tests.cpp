@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cstdint>
 #include <iostream>
+#include <limits>
 
 namespace {
 bool check(bool v,const char *m){if(!v)std::cerr<<"FAIL: "<<m<<'\n';return v;}
