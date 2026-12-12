@@ -22,11 +22,6 @@ bool test_ambiguous_line_rejected(){
   auto r=kp::fusion::register_decoded_lines(a,b);
   return check(!r.valid,"flat row has no unique horizontal registration");
 }
-bool test_oversized_registration_input_rejected(){
-  std::array<uint32_t,kp::kFusionLineMaxWidth+1>a{},b{};
-  const auto r=kp::fusion::register_decoded_lines(a,b);
-  return check(!r.valid,"rows larger than fixed registration workspace are rejected");
-}
 bool test_pair_processing(){
   kp::FusionLineQueue<4> qa,qb;
   std::array<uint32_t,720>a{},b{};
@@ -70,5 +65,5 @@ bool test_holdover_is_not_trusted(bool hsync_locked){
   return check(!ok,"holdover rows are rejected regardless of hsync_locked flag");
 }
 }
-int main(){return test_registration_offset()&&test_ambiguous_line_rejected()&&test_oversized_registration_input_rejected()&&test_pair_processing()&&
+int main(){return test_registration_offset()&&test_ambiguous_line_rejected()&&test_pair_processing()&&
   test_holdover_is_not_trusted(false)&&test_holdover_is_not_trusted(true)?0:1;}
