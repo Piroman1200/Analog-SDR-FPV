@@ -46,6 +46,27 @@ bool acquire_offset_and_drift(){
   return check(c.valid && std::abs(c.to_common(100.4)-(100.4+0.003+0.4*150e-6))<0.0001,
                "live calibration maps A timestamps into B clock");
 }
+bool rgbx_channel_order_is_respected() {
+  kp::FusionLiveClockLock lock;
+  std::array<uint32_t,720> a_pixels{}, b_pixels{};
+  uint32_t red_state = 0x12345678u, blue_state = 0x9abcdef0u;
+  for (int i = 0; i < 720; ++i) {
+    red_state ^= red_state << 13; red_state ^= red_state >> 17; red_state ^= red_state << 5;
+    blue_state = blue_state * 1664525u + 1013904223u;
+    const uint32_t red = red_state >> 24;
+    const uint32_t blue = blue_state >> 24;
+    // RGBX is packed as 0xXXBBGGRR. A has independent red/blue texture;
+    // B retains the red texture only. Correct luminance weights keep them
+    // strongly correlated; swapping red and blue weights makes them diverge.
+    a_pixels[static_cast<size_t>(i)] = 0xff000000u | (blue << 16) | red;
+    b_pixels[static_cast<size_t>(i)] = 0xff000000u | red;
+  }
+  kp::FusionLineRecord a{}, b{};
+  prepare(a, a_pixels, 30.0, 7);
+  prepare(b, b_pixels, 30.003, 7);
+  return check(lock.observe(a, b, 30.01),
+               "RGBX correlation uses the same red/blue channel order as the fusion pipeline");
+}
 bool natural_video_edges_do_not_fail_peak_margin() {
   kp::FusionLiveClockLock lock;
   std::array<uint32_t,720>a_pixels{},b_pixels{};
@@ -131,6 +152,6 @@ bool generation_change_resets_acquisition(){
   return check(lock.status(5.41).observations==1,"generation change discards prior calibration history");
 }
 }
-int main(){return acquire_offset_and_drift()&&natural_video_edges_do_not_fail_peak_margin()&&
+int main(){return acquire_offset_and_drift()&&rgbx_channel_order_is_respected()&&natural_video_edges_do_not_fail_peak_margin()&&
   reject_out_of_bounds_row_widths()&&reject_flat_rows_and_expire_holdover()&&long_gap_restarts_fit()&&
   zero_time_observation_still_expires_holdover()&&generation_change_resets_acquisition()?0:1;}
