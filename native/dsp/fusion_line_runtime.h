@@ -54,6 +54,9 @@ struct FusionRuntimeDiagnostics {
   double last_clock_uncertainty_s = 0;
   uint64_t clock_observations = 0;
   uint64_t clock_rejections = 0;
+  bool last_registration_valid = false;
+  float last_registration_confidence = 0;
+  float last_registration_error = 0;
 };
 
 // One fusion worker consumes two independently-fed decoder callbacks. push_a/push_b are
