@@ -170,6 +170,9 @@ FusionRuntimeResult FusionLineRuntime::process(double now, std::span<uint32_t> o
     // old transform, then keep the established single-source behavior by publishing B.
     _a_to_b = {};
     _pairer.set_clock_calibration({});
+    _diagnostics.last_clock_offset_s = 0;
+    _diagnostics.last_clock_drift_ppm = 0;
+    _diagnostics.last_clock_uncertainty_s = std::numeric_limits<double>::infinity();
     auto result = fallback(now, output, true);
     if (result.output == FusionRuntimeOutput::None) ++_diagnostics.no_output_rows;
     return result;
