@@ -96,6 +96,21 @@ bool test_stale_and_future_rows_never_fallback() {
                "future row is rejected");
 }
 
+bool test_unlocked_live_clock_uses_b_fallback() {
+  kp::fusion::FusionLineRuntime runtime({});
+  std::array<uint32_t, 720> pixels{}, output{};
+  pixels.fill(0x00334455u);
+  if (!check(runtime.push_b(line(pixels, 50.0, 50.0002, 7)),
+             "enqueue B row while live clock lock is acquiring")) return false;
+  const auto result = runtime.process(50.005, output);
+  if (!check(result.output == kp::fusion::FusionRuntimeOutput::SingleB,
+             "B remains available as the safe source before clock lock")) return false;
+  if (!check(result.width == 720 && output[0] == pixels[0],
+             "unlocked fallback copies B without modifying it")) return false;
+  return check(runtime.diagnostics().fallback_b_rows == 1,
+               "unlocked B fallback is counted");
+}
+
 bool test_a_fallback_requires_clock_mapping() {
   kp::fusion::FusionLineRuntime runtime({0.0, 0.0, 0.0, 0.0, false});
   std::array<uint32_t, 720> pixels{}, output{};
@@ -111,6 +126,7 @@ int main() {
   if (!test_wait_then_single_source_fallback() ||
       !test_pair_registration_rejection_falls_back_to_freshest_source() ||
       !test_stale_and_future_rows_never_fallback() ||
+      !test_unlocked_live_clock_uses_b_fallback() ||
       !test_a_fallback_requires_clock_mapping()) return 1;
   std::cout << "Fusion line runtime tests passed\n";
   return 0;
