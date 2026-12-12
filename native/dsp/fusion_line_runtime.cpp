@@ -197,6 +197,9 @@ FusionRuntimeResult FusionLineRuntime::process(double now, std::span<uint32_t> o
     const bool fused = register_score_and_fuse_pair(
         pair, now, _config.quality, _config.registration, _selector, _workspace,
         std::span<uint32_t>(_staging), processed);
+    _diagnostics.last_registration_valid = processed.registration_valid;
+    _diagnostics.last_registration_confidence = processed.registration_confidence;
+    _diagnostics.last_registration_error = processed.registration_error;
 
     // If registration/quality fails, stage the freshest eligible member as the safe fallback.
     Candidate a = candidate(pair.a, true, now);
