@@ -1,0 +1,103 @@
+// FUS-008: bounded runtime coordinator for paired decoded rows and safe single-source output.
+#pragma once
+
+#include <algorithm>
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <span>
+
+#include "fusion_line_pipeline.h"
+
+namespace kp::fusion {
+
+enum class FusionRuntimeOutput { None, Fused, SingleA, SingleB };
+
+struct FusionRuntimeConfig {
+  FusionLinePairer<8>::Config pairing{};
+  QualityOptions quality{};
+  LineRegistrationOptions registration{};
+  SelectorOptions selector{};
+  double max_pair_wait_seconds = 0.003;
+  double max_single_age_seconds = 0.050;
+};
+
+struct FusionRuntimeResult {
+  FusionRuntimeOutput output = FusionRuntimeOutput::None;
+  int width = 0;
+  double source_age_seconds = 0;
+  FusionLineProcessResult fusion{};
+};
+
+struct FusionRuntimeDiagnostics {
+  uint64_t fused_rows = 0;
+  uint64_t fallback_a_rows = 0;
+  uint64_t fallback_b_rows = 0;
+  uint64_t no_output_rows = 0;
+  uint64_t registration_rejections = 0;
+  uint64_t pair_rejections = 0;
+  uint64_t stale_fallback_rejections = 0;
+  uint64_t holdover_rejections = 0;
+  uint64_t skew_rejections = 0;
+  uint64_t mismatch_rejections = 0;
+  uint64_t invalid_clock_rejections = 0;
+  uint64_t fallback_wait_expiries = 0;
+  uint64_t fallback_without_eligible_source = 0;
+  uint64_t registration_fallbacks = 0;
+  double last_pair_skew_s = 0;
+  double maximum_absolute_pair_skew_s = 0;
+  double last_pair_age_a_s = 0;
+  double last_pair_age_b_s = 0;
+  double last_clock_offset_s = 0;
+  double last_clock_drift_ppm = 0;
+  double last_clock_uncertainty_s = 0;
+};
+
+// One fusion worker consumes two independently-fed decoder callbacks. push_a/push_b are
+// bounded, non-waiting SPSC producer operations. process() is single-consumer only.
+// The runtime owns all row storage and stages output until pair ownership is successfully
+// released, so a concurrent decoder restart cannot publish a stale fused row.
+class FusionLineRuntime {
+ public:
+  static constexpr std::size_t kQueueCapacity = 8;
+
+  explicit FusionLineRuntime(FusionClockCalibration a_to_b,
+                             FusionRuntimeConfig config = {});
+
+  bool push_a(const CompletedLine &line) noexcept { return _a.push(line); }
+  bool push_b(const CompletedLine &line) noexcept { return _b.push(line); }
+
+  // Returns None when no fresh, trustworthy row is available. Does not wait or allocate.
+  FusionRuntimeResult process(double now_seconds, std::span<uint32_t> output) noexcept;
+
+  const FusionRuntimeDiagnostics &diagnostics() const noexcept { return _diagnostics; }
+  size_t queue_depth_a() const noexcept { return _a.size(); }
+  size_t queue_depth_b() const noexcept { return _b.size(); }
+  uint64_t overflow_a() const noexcept { return _a.overflow_count(); }
+  uint64_t overflow_b() const noexcept { return _b.overflow_count(); }
+
+ private:
+  struct Candidate {
+    const FusionLineRecord *row = nullptr;
+    double common_completion_time = 0;
+    bool valid = false;
+  };
+
+  Candidate candidate(const FusionLineRecord *row, bool is_a, double now) const noexcept;
+  bool copy_candidate(const Candidate &candidate, std::span<uint32_t> output,
+                      FusionRuntimeResult &result, FusionRuntimeOutput source) noexcept;
+  FusionRuntimeResult fallback(double now, std::span<uint32_t> output,
+                               bool force) noexcept;
+
+  FusionLineQueue<kQueueCapacity> _a;
+  FusionLineQueue<kQueueCapacity> _b;
+  FusionClockCalibration _a_to_b;
+  FusionRuntimeConfig _config;
+  FusionLinePairer<kQueueCapacity> _pairer;
+  RegionSelector _selector;
+  FusionLineWorkspace _workspace{};
+  std::array<uint32_t, kFusionLineMaxWidth> _staging{};
+  FusionRuntimeDiagnostics _diagnostics{};
+};
+
+}  // namespace kp::fusion

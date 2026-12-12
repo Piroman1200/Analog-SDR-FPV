@@ -2,7 +2,7 @@
 
 > **Origin and development method:** This project is based on **FPVdroid**. It is not a receiver implementation written from scratch. Development is **purely vibe-coded**: the code is created and iterated through natural-language direction to AI coding agents. Treat the implementation as experimental; verify functionality, security, licensing, provenance and performance rather than assuming the code has been professionally engineered or independently validated.
 
-**SDR FPV is an experimental, open-source fork and extension of [Auburn/fpvDROID](https://github.com/Auburn/fpvDROID), retaining its Android receiver and native DSP lineage while investigating a low-latency, software-defined analog FPV receiver and multi-receiver fusion.** The current Android application is branded **fpvDROID**. This repository is the development home for modifications, performance measurements and multi-receiver video-fusion experiments.
+**SDR FPV is an experimental, open-source project for extending and investigating a low-latency, software-defined analog FPV video receiver based on FPVdroid.** The current Android application is branded **fpvDROID**. This repository is the development home for modifications, performance measurements and multi-receiver video-fusion experiments.
 
 ## Project goals
 
