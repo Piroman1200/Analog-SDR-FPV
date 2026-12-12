@@ -64,6 +64,21 @@ class MainActivity : Activity(), MenuView.Listener, UsbLink.Events {
     private lateinit var video: SurfaceView
     private lateinit var menu: MenuView
     private lateinit var hint: MenuHint
+    private var opticalOverlay: OpticalLatencyOverlay? = null
+    private var opticalWasMenuOpen = false
+    // Poll compact decoder telemetry only while the opt-in optical diagnostic is visible.
+    private val opticalPoll = object : Runnable {
+        override fun run() {
+            val overlay = opticalOverlay ?: return
+            try {
+                overlay.updateCapture(engine.opticalLines(128))
+            } catch (e: Exception) {
+                overlay.updateCaptureError()
+                engine.log("optical: decoder telemetry poll failed ($e)")
+            }
+            if (opticalOverlay === overlay) ui.postDelayed(this, 100L)
+        }
+    }
     private lateinit var appOverlay: AppInfoOverlay
     private var lastCpuSampleMs = 0L
     private var lastCpuWallMs = 0L
@@ -248,6 +263,7 @@ class MainActivity : Activity(), MenuView.Listener, UsbLink.Events {
     }
 
     override fun onStop() {
+        if (opticalOverlay != null) stopOpticalLatencyPreview()
         foreground = false
         cancelRetune(restoreOriginal = true)
         ui.removeCallbacks(poll)
@@ -271,6 +287,7 @@ class MainActivity : Activity(), MenuView.Listener, UsbLink.Events {
     }
 
     override fun onDestroy() {
+        if (opticalOverlay != null) stopOpticalLatencyPreview()
         ui.removeCallbacksAndMessages(null)
         link.stop()
         super.onDestroy()
@@ -279,6 +296,7 @@ class MainActivity : Activity(), MenuView.Listener, UsbLink.Events {
     /** Back goes up: from the picture to the menu, from the menu out of the app. */
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
+        if (opticalOverlay != null) { stopOpticalLatencyPreview(); return }
         if (menu.isOpen) {
             @Suppress("DEPRECATION") super.onBackPressed()
         } else openMenu()
@@ -433,6 +451,7 @@ class MainActivity : Activity(), MenuView.Listener, UsbLink.Events {
     }
 
     // ---------------------------------------------------------------------------------------- MenuView.Listener
+    override fun onOpticalLatencyTest() = startOpticalLatencyPreview()
     override fun onTune() {
         // A manual channel choice takes precedence over an in-progress local retune.
         menu.clearRetuneSelection()
@@ -502,6 +521,7 @@ class MainActivity : Activity(), MenuView.Listener, UsbLink.Events {
     override fun onLinkChanged() {
         val running = link.state == UsbLink.State.RUNNING
         if (!running) {
+            if (opticalOverlay != null) stopOpticalLatencyPreview()
             cancelRetune(restoreOriginal = false)
             mode = null
             testRunning = false
@@ -536,6 +556,69 @@ class MainActivity : Activity(), MenuView.Listener, UsbLink.Events {
             // on the first run, a scan to find something to show
             else -> resume(firstRun = true)
         }
+        refresh()
+    }
+
+    // ---------------------------------------------------------------------------------------- optical latency setup
+    /**
+     * Show the optical target only while a decoded live picture is locked. The native inset remains the existing
+     * receiver picture. This is intentionally a setup/sequence preview: no latency result is possible until
+     * actual display-presentation timestamps and ROI-classified decoded observations are joined.
+     */
+    private fun startOpticalLatencyPreview() {
+        if (opticalOverlay != null) return
+        if (link.state != UsbLink.State.RUNNING || mode != Mode.WATCH) {
+            engine.log("optical: unavailable without a running live watch")
+            return
+        }
+        val locked = try { RadioStatus.parse(engine.status()).video?.locked == true }
+            catch (_: Exception) { false }
+        if (!locked) {
+            engine.log("optical: unavailable until decoded video is locked")
+            return
+        }
+        opticalWasMenuOpen = menu.isOpen
+        menu.close()
+        sweepOn = false
+        engine.setBackdrop(true, true)
+        val density = resources.displayMetrics.density
+        val w = root.width
+        val h = root.height
+        if (w <= 0 || h <= 0) {
+            engine.setBackdrop(false, true)
+            if (opticalWasMenuOpen) menu.open()
+            return
+        }
+        val insetW = minOf((w * 0.30f).toInt(), (h * 0.46f).toInt())
+        val insetH = (insetW * 9f / 16f).toInt()
+        val margin = (16f * density + 0.5f).toInt()
+        engine.setPreview(w - margin - insetW, h - margin - insetH, w - margin, h - margin, 8f * density)
+        val overlay = OpticalLatencyOverlay(this, { stopOpticalLatencyPreview() }) { white, frameTimeNs, commitTimeNs ->
+            engine.recordOpticalFrameCommit(white, frameTimeNs, commitTimeNs)
+        }
+        opticalOverlay = overlay
+        root.addView(overlay, FrameLayout.LayoutParams(-1, -1))
+        engine.setOpticalCapture(true)
+        ui.removeCallbacks(opticalPoll)
+        ui.post(opticalPoll)
+        engine.log("optical: target preview opened; decoder telemetry enabled, measurement is not connected")
+    }
+
+    private fun stopOpticalLatencyPreview() {
+        val overlay = opticalOverlay ?: return
+        ui.removeCallbacks(opticalPoll)
+        engine.setOpticalCapture(false)
+        overlay.stopSequence()
+        root.removeView(overlay)
+        opticalOverlay = null
+        engine.setBackdrop(false, true)
+        if (opticalWasMenuOpen) {
+            menu.open()
+            showPicture()
+        } else {
+            tellRefresh()
+        }
+        opticalWasMenuOpen = false
         refresh()
     }
 
