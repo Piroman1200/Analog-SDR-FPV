@@ -133,10 +133,8 @@ FusionRuntimeResult FusionLineRuntime::process(double now, std::span<uint32_t> o
       if (same_identity) {
         if (_live_clock.observe(*a_head, *b_head, now)) ++_diagnostics.clock_observations;
         else ++_diagnostics.clock_rejections;
-        // Training rows are consumed exactly once, including rejected matches, so a
-        // bad correspondence cannot pin either bounded queue during acquisition.
-        _a.pop();
-        _b.pop();
+        // Keep the heads available until the calibration decision below. If lock is not
+        // ready, fallback() discards the unmappable A row and publishes the valid B row.
       } else {
         ++_diagnostics.clock_rejections;
         if (a_head->pal == b_head->pal &&
@@ -150,10 +148,6 @@ FusionRuntimeResult FusionLineRuntime::process(double now, std::span<uint32_t> o
       }
     }
     live_calibration = _live_clock.calibration(now);
-    if (!live_calibration.valid) {
-      ++_diagnostics.no_output_rows;
-      return none;
-    }
   } else {
     // Keep the estimator live after acquisition. Observe a new compatible head pair
     // without removing it; the normal pairer still owns output consumption. The
@@ -170,11 +164,15 @@ FusionRuntimeResult FusionLineRuntime::process(double now, std::span<uint32_t> o
       if (_live_clock.observe(*a_head, *b_head, now)) ++_diagnostics.clock_observations;
     }
     live_calibration = _live_clock.calibration(now);
-    if (!live_calibration.valid) {
-      // The lock expired or the fit became invalid. Resume fail-closed acquisition.
-      ++_diagnostics.no_output_rows;
-      return none;
-    }
+  }
+  if (!live_calibration.valid) {
+    // Never let an expired/uncalibrated A clock be compared with B's clock. Clear the
+    // old transform, then keep the established single-source behavior by publishing B.
+    _a_to_b = {};
+    _pairer.set_clock_calibration({});
+    auto result = fallback(now, output, true);
+    if (result.output == FusionRuntimeOutput::None) ++_diagnostics.no_output_rows;
+    return result;
   }
   _a_to_b = live_calibration;
   _pairer.set_clock_calibration(live_calibration);
