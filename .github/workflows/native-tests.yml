@@ -34,7 +34,7 @@ jobs:
         run: cmake --build build/native --parallel 2
 
       - name: Run tests
-        run: ctest --test-dir build/native --output-on-failure --timeout 120
+        run: ctest --test-dir build/native --output-on-failure --parallel 2 --timeout 120
 
   sanitizers:
     name: Native CTest (ASan + UBSan)
@@ -59,7 +59,7 @@ jobs:
         run: cmake --build build/native-sanitized --parallel 2
 
       - name: Run tests
-        run: ctest --test-dir build/native-sanitized --output-on-failure --timeout 600
+        run: ctest --test-dir build/native-sanitized --output-on-failure --parallel 2 --timeout 600
 
   replay:
     name: Synthetic PAL / NTSC IQ replay
