@@ -6,7 +6,7 @@
 
 namespace {
 bool check(bool ok, const char *what) {
-  if (!ok) std::cerr << "FAIL: " << what << '\\n';
+  if (!ok) std::cerr << "FAIL: " << what << '\n';
   return ok;
 }
 kp::CompletedLine line(std::array<uint32_t, 64> &pixels) {
@@ -100,6 +100,6 @@ bool disabled_capture_is_inert() {
 int main() {
   if (!captures_luma_and_metadata() || !bounded_overflow_and_invalid_rows() ||
       !every_completed_line_is_preserved() || !disabled_capture_is_inert()) return 1;
-  std::cout << "Optical line capture tests passed\\n";
+  std::cout << "Optical line capture tests passed\n";
   return 0;
 }
