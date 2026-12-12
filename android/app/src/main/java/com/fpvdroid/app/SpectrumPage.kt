@@ -23,9 +23,21 @@ internal class SpectrumPage(
     private val system: Segmented
     private val bands: BandPickers
     private val dji: Segmented
+    private val frequencyMode: Segmented
+    private val correctionText: android.widget.TextView
+    private val correctionMinus: PillButton
+    private val correctionPlus: PillButton
     private val graph = SpectrumView(ctx).apply { onPick = { pick(it) } }
     private val sweepButton = PillButton(ctx, "Sweep").apply { setOnClickListener { on.onSweep(true) } }
     private val sweepText = label(ctx, "", 12.5f, Skin.TEXT_2)
+    private val retuneButton = PillButton(ctx, "Retune").apply {
+        isEnabled = false
+        setOnClickListener { if (selectedRetuneMhz > 0.0) on.onRetune(selectedRetuneMhz) }
+    }
+    private val retuneText = label(ctx, "", 11.5f, Skin.TEXT_2)
+    private var selectedRetuneMhz = 0.0
+    private var retuneBusy = false
+    private var retuneStatus = ""
     private val chipRow = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
     private var chipsShown: List<Pair<String, Int>>? = null   // name, bars
     private var wifiShown: List<Signal>? = null
@@ -51,11 +63,35 @@ internal class SpectrumPage(
         }.apply { label = "DJI" }
         head.addView(dji, LinearLayout.LayoutParams(dpi(186f), dpi(BandPickers.ROW_DP)))
         page.addView(head)
+        val frequencyRow = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        frequencyMode = Segmented(ctx, listOf("Channel", "Exact frequency"), if (s.exactFrequencyMode) 1 else 0) { i ->
+            s.exactFrequencyMode = i == 1
+            if (!s.exactFrequencyMode) {
+                s.clearExactFrequency()
+                syncChannel()
+                on.onTune()
+            }
+            sync()
+        }.apply { label = "Tune" }
+        frequencyRow.addView(frequencyMode, LinearLayout.LayoutParams(dpi(190f), dpi(BandPickers.ROW_DP)))
+        correctionMinus = PillButton(ctx, "−0.1").apply {
+            setOnClickListener { adjustCorrection(-0.1f) }
+        }
+        frequencyRow.addView(correctionMinus, LinearLayout.LayoutParams(-2, dpi(36f)).apply { marginStart = dpi(8f) })
+        correctionText = label(ctx, "Correction +0.0 MHz", 11.5f, Skin.TEXT_2)
+        frequencyRow.addView(correctionText, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dpi(8f) })
+        correctionPlus = PillButton(ctx, "+0.1").apply {
+            setOnClickListener { adjustCorrection(0.1f) }
+        }
+        frequencyRow.addView(correctionPlus, LinearLayout.LayoutParams(-2, dpi(36f)))
+        page.addView(frequencyRow, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dpi(8f) })
         // the graph takes whatever height the card has left (the page fills the card: MenuView.scrolling)
         page.addView(graph, LinearLayout.LayoutParams(-1, 0, 1f).apply { topMargin = dpi(10f) })
         val foot = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         foot.addView(sweepButton, LinearLayout.LayoutParams(-2, dpi(40f)))
-        foot.addView(sweepText, LinearLayout.LayoutParams(-2, -2).apply { marginStart = dpi(14f) })
+        foot.addView(retuneButton, LinearLayout.LayoutParams(-2, dpi(40f)).apply { marginStart = dpi(8f) })
+        foot.addView(sweepText, LinearLayout.LayoutParams(-2, -2).apply { marginStart = dpi(10f) })
+        foot.addView(retuneText, LinearLayout.LayoutParams(-2, -2).apply { marginStart = dpi(8f) })
         val chips = HorizontalScrollView(ctx).apply {
             isHorizontalScrollBarEnabled = false
             overScrollMode = View.OVER_SCROLL_NEVER
@@ -76,11 +112,27 @@ internal class SpectrumPage(
         dji.visibility = if (s.spectrumSystem == ChannelSystem.DJI) View.VISIBLE else View.GONE
         graph.plan = plan
         graph.band = s.band
-        graph.chosenMhz = if (plan.analog) s.channelMhz.toDouble() else 0.0
+        graph.chosenMhz = if (plan.analog) {
+            if (s.exactFrequencyMode && s.exactFrequencyMhz > 0) s.exactFrequencyMhz else s.channelMhz.toDouble()
+        } else 0.0
+        frequencyMode.select(if (s.exactFrequencyMode) 1 else 0)
+        correctionText.text = "Correction %+.1f MHz".format(s.frequencyCorrectionMhz)
+        correctionText.visibility = if (s.exactFrequencyMode) View.VISIBLE else View.GONE
+        correctionMinus.visibility = if (s.exactFrequencyMode) View.VISIBLE else View.GONE
+        correctionPlus.visibility = if (s.exactFrequencyMode) View.VISIBLE else View.GONE
         showChips()
     }
 
     /** Whose channels are marked changes ([change] keeps it in [Settings]); the listener hears if the span moved. */
+    private fun adjustCorrection(delta: Float) {
+        val target = s.exactFrequencyMhz
+        val low = if (target > 0) maxOf(-Settings.MAX_FREQUENCY_CORRECTION_MHZ, (Settings.MIN_TUNE_MHZ - target).toFloat()) else -Settings.MAX_FREQUENCY_CORRECTION_MHZ
+        val high = if (target > 0) minOf(Settings.MAX_FREQUENCY_CORRECTION_MHZ, (Settings.MAX_TUNE_MHZ - target).toFloat()) else Settings.MAX_FREQUENCY_CORRECTION_MHZ
+        s.frequencyCorrectionMhz = (s.frequencyCorrectionMhz + delta).coerceIn(low, high)
+        correctionText.text = "Correction %+.1f MHz".format(s.frequencyCorrectionMhz)
+        if (s.exactFrequencyMode && s.exactFrequencyMhz > 0) on.onTune()
+    }
+
     private fun replan(change: () -> Unit) {
         val was = Plans.of(s).span
         change()
@@ -88,13 +140,33 @@ internal class SpectrumPage(
     }
 
     /**
-     * Something picked on the tab (a carrier, a channel's name, a chip): tuned as it is named, unless it is digital. HDZero
-     * is watched too: a signal the radio judged HDZero (in either band: the radio tells the narrow band's 540p60 from the
-     * samples), or one of HDZero's channels on its plan, on that channel.
+     * A found analog chip selects a candidate for Retune without tuning. Graph taps and HDZero picks keep their
+     * established manual-tuning behaviour.
      */
-    private fun pick(spot: Spot) {
+    private fun pick(spot: Spot, selectOnly: Boolean = false) {
+        if (selectOnly && retuneBusy) return
         val hdz = spot.kind == SignalKind.HDZERO || spot.kind == SignalKind.HDZERO_NARROW ||
             (spot.kind == null && spot.digital && s.spectrumSystem == ChannelSystem.HDZERO)
+        // A found analog chip selects a candidate without interrupting the spectrum sweep. Graph taps remain
+        // manual frequency/channel tuning, as before.
+        // A genuine digital-plan hit is not an analog retune candidate. An unclassified carrier
+        // well away from that plan's marker can still be analog (the marker is only its nearest label).
+        val digitalPlanHit = spot.digital && spot.marker != null &&
+            kotlin.math.abs(spot.mhz - spot.marker.mhz) < Channels.SAME_CHANNEL_MHZ / 2.0
+        if (selectOnly && spot.kind == null && !hdz && !digitalPlanHit) {
+            selectedRetuneMhz = spot.mhz
+            // Digital channel plans can place an unclassified analog carrier on a digital marker
+            // (which has no analog Channel attached). Snap the marker independently to the nearest
+            // analog channel, but retain the exact carrier as the bounded sweep centre.
+            val analogChannel = spot.channel ?: Channels.nearest(spot.mhz, s.band, Channels.SAME_CHANNEL_MHZ)
+            graph.chosenMhz = analogChannel?.mhz?.toDouble() ?: spot.mhz
+            retuneStatus = "Selected %.2f MHz".format(spot.mhz)
+            retuneBusy = false
+            updateRetuneControls()
+            return
+        }
+        // A graph tap or digital-chip action is a manual tune / information action, not a pending retune target.
+        if (!selectOnly || spot.digital) clearRetuneSelection()
         // HDZero's channel the signal is on: its block's middle as a sweep measures it, within HDZ_SNAP_MHZ
         val ch = if (hdz) HdzBand.channelAt(spot.mhz, HDZ_SNAP_MHZ) else null
         when {
@@ -104,10 +176,36 @@ internal class SpectrumPage(
                 render(state)
                 return
             }
-            else -> s.choose(spot.channel, spot.mhz, hdz = false)
+            else -> if (s.exactFrequencyMode) s.chooseExactFrequency(spot.mhz, spot.channel)
+                else s.choose(spot.channel, spot.mhz, hdz = false)
         }
         syncChannel()
         on.onTune()
+    }
+
+    fun clearRetuneSelection() {
+        selectedRetuneMhz = 0.0
+        retuneStatus = ""
+        retuneBusy = false
+        updateRetuneControls()
+    }
+
+    /** Called by the activity as the one-shot retune progresses or finishes. */
+    fun setRetuneStatus(message: String, busy: Boolean, selectedFrequencyMhz: Double? = null) {
+        retuneStatus = message
+        retuneBusy = busy
+        selectedFrequencyMhz?.takeIf { it.isFinite() && it > 0.0 }?.let {
+            selectedRetuneMhz = it
+            graph.chosenMhz = it
+        }
+        updateRetuneControls()
+    }
+
+    private fun updateRetuneControls() {
+        retuneButton.isEnabled = selectedRetuneMhz > 0.0 && state.radioReady && !state.scanning && !retuneBusy
+        retuneButton.text = if (retuneBusy) "Retuning…" else "Retune"
+        if (retuneText.text.toString() != retuneStatus) retuneText.text = retuneStatus
+        retuneText.visibility = if (retuneStatus.isEmpty()) View.GONE else View.VISIBLE
     }
 
     /**
@@ -127,7 +225,7 @@ internal class SpectrumPage(
         for ((name, bars) in chips) {
             val chip = FoundChip(ctx, name, bars)
             // what is on the air under that name when the chip is tapped (the chips stay while only the numbers move)
-            chip.setOnClickListener { graph.onAir.firstOrNull { it.spot.name == name }?.let { pick(it.spot) } }
+            chip.setOnClickListener { graph.onAir.firstOrNull { it.spot.name == name }?.let { pick(it.spot, selectOnly = true) } }
             chipRow.addView(chip, LinearLayout.LayoutParams(-2, -2).apply { marginEnd = dpi(8f) })
         }
         for (n in wifi) {
@@ -151,8 +249,9 @@ internal class SpectrumPage(
             st.sweeping || st.scanning -> "Sweeping…"
             else -> "Press Sweep to look at the band"
         }
-        sweepButton.isEnabled = st.radioReady && !st.sweeping && !st.scanning
+        sweepButton.isEnabled = st.radioReady && !st.sweeping && !st.scanning && !retuneBusy
         sweepButton.text = if (st.sweeping) "Sweeping" else "Sweep"
+        updateRetuneControls()
         val (lo, hi) = graph.plan.span
         val words = when {
             SystemClock.uptimeMillis() - analogOnlyAt < ANALOG_ONLY_MS -> "Only analog and HDZero video can be shown"

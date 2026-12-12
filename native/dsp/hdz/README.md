@@ -30,23 +30,7 @@
 > sit on carriers that are multiples of 4, so a window 256 or 512 samples from a symbol's finds them turned by whole
 > turns). The equalizer then gets cells that lie as neither kind of symbol, says so, and `FrontEnd::track` asks the
 > cyclic prefix where the symbols start, as it does when the pilots are incoherent; kepyur's found such a lock only
-> by its half second without a picture. Measured in the same file, "Missing samples". When the prefix puts them
-> elsewhere, the window is moved there (`FrontEnd::move_window`: the carrier and the clock kept) where kepyur's locks
-> again over 200 symbols, which the next missing samples often fell among ("Moving the window after missing
-> samples").
->
-> The adapter's DC canceller leaves a notch at the samples' 0 Hz (the carriers 64–80 that kepyur's `frontend` check
-> counts apart, below), which turns a comb carrier within a carrier or so of it by up to 90 degrees against its
-> neighbours. Unwrapping the channel's rotations through it took the wrong root now and then, and every carrier from
-> there to the band's centre was equalized upside down: on a 540p60 recording a grid of wrong blocks in every frame.
-> `channel_gain` (`channel.cpp`) takes that comb carrier from its neighbours, and in the narrow band unwraps along the
-> channel's mean turn from one comb carrier to the next. Measured in the same file, "The adapter's DC".
->
-> The adapter's own offset (its LO leak, at the samples' 0 Hz) comes off in every `Resampler`, of whatever it is
-> given. kepyur's took it off only when asked (`remove_dc()`, "Two antennas" below), which it was with two antennas
-> combined: one antenna and the scan's HDZero try kept it, on the data carriers of six of the eight R channels and in
-> the empty centre of the other two, and on an empty channel the front end locked onto it 560 times a second. Best's
-> selector still takes each antenna's own out first (`select.h`). Measured in the same file, "The adapter's offset".
+> by its half second without a picture. Measured in the same file, "Missing samples".
 
 # kepyur-hd native decoder
 

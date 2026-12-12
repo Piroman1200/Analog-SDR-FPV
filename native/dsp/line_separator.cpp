@@ -248,6 +248,7 @@ std::optional<Burst> LineSeparator::take(const SampleRings &R, double ls, Place 
   }
   l.ph0 = std::remainder(_wsc * base, 2 * M_PI);
   l.have = true;
+  l.at.samples_valid = true;
   return burst_of(l);
 }
 
@@ -357,6 +358,9 @@ Burst LineSeparator::burst_of(const Line &l) const {
 void LineSeparator::refer(const LineColour &c) {
   Line &l = _line[_last];
   l.col = c.on && l.have;
+  l.at.samples_valid = l.have;
+  l.at.colour_valid = l.col;
+  l.at.pal_v_switched = c.v_switched;
   l.calm = c.calm;
   const double a = -(l.ph0 + c.phase);
   l.rr = static_cast<float>(std::cos(a));
@@ -385,15 +389,22 @@ void LineSeparator::refer(const LineColour &c) {
       });
 }
 
-bool LineSeparator::draw(uint32_t *row) {
+bool LineSeparator::draw(uint32_t *row, Place *completed) {
   const Line &cur = back(0), &mid = back(_lag), &up = back(2 * _lag);
-  if (mid.at.field != cur.at.field || mid.at.k != cur.at.k - _lag) return false;
+  // Field parity repeats every other field; the sequence prevents a stale same-parity row
+  // retained in the ring from being completed against a later field.
+  if (mid.at.field != cur.at.field || mid.at.field_sequence != cur.at.field_sequence ||
+      mid.at.identity_valid != cur.at.identity_valid || mid.at.epoch != cur.at.epoch ||
+      mid.at.input_stream_generation != cur.at.input_stream_generation ||
+      mid.at.decoder_instance_generation != cur.at.decoder_instance_generation ||
+      mid.at.k != cur.at.k - _lag) return false;
   // (what runs on from the row above, if that is the row drawn last: PAL's mean if it was in colour too, calm
   // colour if its colour was calm too)
   const bool calm = mid.col && mid.calm.share > 0;
   const bool below = mid.at.field == _drawn.field && mid.at.k == _drawn.k + 1;
   const bool above_col = below && mid.col && _drawn.col, runs_on = below && calm && _drawn.calm;
   _drawn = {mid.at.field, mid.at.k, mid.col, calm};
+  if (completed) *completed = mid.at;
   if (!mid.have) {
     std::fill(row, row + _w, 0xff000000u);
   } else if (!mid.col) {
@@ -402,7 +413,11 @@ bool LineSeparator::draw(uint32_t *row) {
     // A line to comb with: in colour as this one is, in row k of its field, on the same side of any jump in the
     // stream. (One whose own burst was off still counts: the reference is the lock's, smoothed over lines.)
     const auto beside = [&](const Line &x, int64_t k) {
-      return x.col && x.at.field == mid.at.field && x.at.k == k && x.at.epoch == mid.at.epoch ? &x : nullptr;
+      return x.col && x.at.field == mid.at.field && x.at.field_sequence == mid.at.field_sequence &&
+                     x.at.k == k && x.at.epoch == mid.at.epoch &&
+                     x.at.input_stream_generation == mid.at.input_stream_generation &&
+                     x.at.decoder_instance_generation == mid.at.decoder_instance_generation &&
+                     x.at.identity_valid == mid.at.identity_valid ? &x : nullptr;
     };
     separate(beside(up, mid.at.k - _lag), mid, beside(cur, mid.at.k + _lag));
     if (_pal) mean_with_above(above_col);

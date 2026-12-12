@@ -22,6 +22,21 @@ class RadioStatus private constructor(s: JSONObject) {
         val rate = o.num("rate")
         val colour = o.optBoolean("colour")
         val fps = o.num("fps")
+        /** Fraction of recent decoded lines that retained horizontal sync lock. */
+        val lockFraction = o.optDouble("lock", 0.0).toFloat().takeIf { it.isFinite() }?.coerceIn(0f, 1f) ?: 0f
+        /** Mean colour-burst phase error in radians (0 when the decoder reports no estimate). */
+        val burstErrorRad = o.optDouble("burst_error_rad", 0.0).toFloat().takeIf { it.isFinite() } ?: 0f
+        /** Decoder horizontal-sync SNR in dB (not RF/carrier SNR). */
+        val syncSnrDb = o.optDouble("sync_snr_db", 0.0).toFloat().takeIf { it.isFinite() } ?: 0f
+        /** Actual decoded-frame count from this front-end generation. */
+        val decodedFrames = o.optLong("decoded_frames", 0L).coerceAtLeast(0L)
+        /** Number of valid decoded lines contributing to staticNoise (0: no usable measurement yet). */
+        val staticNoiseLines = o.optLong("static_noise_lines", 0L).coerceAtLeast(0L)
+        /** Robust decoded-luma static estimate, normalized [0,1]; invalid or missing values are unusable. */
+        val staticNoise = o.optDouble("static_noise", Double.NaN)
+            .takeIf { it.isFinite() }
+            ?.toFloat()
+            ?.coerceIn(0f, 1f) ?: 1f
         /**
          * The picture is to be shown at 16:9 (false: at 4:3), where the radio knows its shape: an HDZero VTX's, as the
          * goggles would show it ("aspect": native/dsp/hdz/mode.h picture_aspect). null: not known, or analog (its View

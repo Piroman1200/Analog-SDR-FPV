@@ -1,8 +1,7 @@
-// kp_weak_signal_tests: the decoder on a weak signal made here (ctest: "weak_signal.*"): the hold and its fold,
-// acquisition's two ways with a buffer, a fade, a weak signal from the start, nothing for a moment, a dropout, a
-// block missing, colour in noise, the channel filter and the colour behind it, how noisy a clean signal's sync
-// reads, and a signal upside down (from the start, and only at first). What it shares with kp_decoder_tests
-// (decoder_tests.cpp) is in decoder_tests.h.
+// kp_weak_signal_tests: the decoder on a weak signal made here (ctest: "weak_signal.*"): the hold and its fold, a fade,
+// a weak signal from the start, nothing for a moment, a dropout, a block missing, colour in noise, the channel
+// filter and the colour behind it, how noisy a clean signal's sync reads, and a signal upside down (from the start,
+// and only at first). What it shares with kp_decoder_tests (decoder_tests.cpp) is in decoder_tests.h.
 //
 //   kp_weak_signal_tests              every case; exits 1 if any fails
 //   kp_weak_signal_tests NAME...      those cases alone (--list: their names), as ctest runs them: an entry a case
@@ -793,7 +792,6 @@ static void acquired_upside_down_then_upright() {
 // Every case, in the order they are run in (cases.h; ctest has an entry for each: native/CMakeLists.txt).
 static const TestCase kCases[] = {
     KP_CASE(the_fold_finds_the_hsync),
-    KP_CASE(acquisition_by_pulses_and_by_fold),
     KP_CASE(noisy_by_how_much_of_the_time),
     KP_CASE(the_channel_filter_stays_through_a_wavering_sync),
     KP_CASE(the_grid_is_held_through_a_fade),

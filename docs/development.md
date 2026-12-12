@@ -15,11 +15,41 @@ Smooth lines, two-antenna diversity, tuning beside the channel and the sturdier 
 The TP-Link Archer T3U (`2357:012d`) and T3U Plus (`2357:0138`) carry the same chip and should work the same
 way, but are untested so far: reports welcome.
 
-CI (`.github/workflows/android.yml`) puts two kinds of APK on the releases page, both release builds signed with
-the project's key ([Releases](#releases)): a release for each version, and the rolling **main** pre-release (tag
-`main-latest`), rebuilt on every push to `main`. A locally built fpvDROID is signed with your own debug key: to
-put one of those over it, or it over one of those, uninstall first (`adb uninstall com.fpvdroid.app`). Builds
-from before the rename are `com.kepyur.app`, a separate app that stays installed beside it until uninstalled.
+CI (`.github/workflows/android.yml`) currently produces an automatically debug-signed APK as a
+workflow artifact, not a GitHub Release and not a production-signed build. The artifact includes the APK and
+its accompanying license/attribution notices; a separate workflow artifact contains a corresponding-source
+archive with the exact recursively checked-out submodule contents and recorded gitlink commits. No release
+publishing or project signing key is configured by this workflow. A locally built fpvDROID is signed with your
+own debug key: to put one of those over it, or it over one of those, uninstall first
+(`adb uninstall com.fpvdroid.app`). Builds from before the rename are `com.kepyur.app`, a separate app
+that stays installed beside it until uninstalled.
+
+## Building and LGPL relinking
+
+The Android workflow uses the Nix toolchain pinned by `shell.nix` and the Gradle project under
+`android/`. For a local build:
+
+```sh
+nix-shell --run "cd android && gradle --no-daemon testDebugUnitTest assembleDebug"
+```
+
+The debug APK is written to `android/app/build/outputs/apk/debug/app-debug.apk`. It is debug-signed
+and is intended for testing.
+
+### libusb and LGPL-2.1
+
+The APK contains `libusb-1.0.so` separately from `libfpvdroid.so`. The latter has a dynamic
+dependency on the former, but Android's package-private native-library directory means this fact
+alone does not establish that a recipient can replace the library at runtime. No non-rooted
+device/emulator substitution test is currently claimed.
+
+The reproducible modification path is to change the pinned `third_party/libusb` source, rebuild
+the app with the same toolchain, and sign the resulting APK with a key controlled by the builder.
+The corresponding-source workflow artifact includes the recursively checked-out libusb and app
+sources, nested submodules, local patches, and a manifest of exact repository/submodule commits.
+The APK artifact is distributed with `THIRD_PARTY_NOTICES.md`, the full LGPL-2.1 text, and the
+project/third-party notices. This documents the source-and-relink route; it is not a legal opinion
+or a claim that runtime substitution has been proven on Android.
 
 ## The app
 
@@ -459,206 +489,13 @@ watch's decoder, made with the watch's first block of samples and gone with the 
   or less, those are given up as noise (a frame begun on schedule is, when half its symbols' error is over -18 dB): a
   sixth of the frames. `start_frame`'s clause for a header a symbol after a scheduled start is never reached (a header
   within `HEADER_SPAN` of a start is passed over first).
-- **Missing samples** (`FrontEnd::track`, `count_unread`, `SymbolKinds::neither`): when samples go missing (a lost
-  bank of 8192, a full queue, a recording played again) the symbols after the break start somewhere else in the
-  samples, and the front end has to find them again. It noticed by the continual pilots alone: 8 symbols in a row
-  incoherent with their running reference, then the cyclic prefix is asked where the symbols start, and elsewhere
-  means lock again: the frame the break cut is lost and the next comes. But the pilots are the same every symbol and
-  sit on carriers that are multiples of 4 (20 of the 24 on multiples of 8), so a window 256 or 512 samples from a
-  symbol's, the one before or the one after (of a symbol's 1056: at 256, 512, 544 and 800), finds each of them turned
-  by whole turns. Against the reference from before the break they then read 0.78 coherent at 256 and 0.55 at 512
-  (the line is 0.5), 8 in a row under the line come by chance or never, and the lock was held with two symbols'
-  samples in every FFT, the frames started on schedule all noise, until the half second without a picture started it
-  over. A lock found across a break (its 200 symbols on both sides of it) can sit like that from its first symbol,
-  wherever the window is: its reference was taken there.
-  Measured on the synthetic transmitter, a recording cut to a length and played three times in a row (two seams, as
-  `kp_sim`'s loop makes them), 286 lengths a mode that move the symbols by every 16 samples and by every 2 around the
-  quarters: a seam that moved them by 252 to 260 samples or by 800 cost 30 frames of 720p60, 28 of 960x720p60, 43 of
-  540p90 and of 540p90 crop, 14 of 1080p30 and 17 to 48 of 540p60 (the half second without a picture; 0.8 s of the
-  narrow band's symbols), one by 510 to 544 cost 3 to 13, one by 128 now and then 30; 73 of the 1716 seams cost over
-  two frames, every other one the frame it cut.
-  Now the equalizer says when it cannot read the symbols: 8 in a row whose cells lie as neither kind's (`axes`
-  between the two kinds' lines: -0.06 to 0.00 with the window off, where their share of inner points is 0.41 at 256,
-  under noise's line, and lags a break by the running scale), and every 64 while that goes on. The sync side then
-  asks the cyclic prefix, as it does for incoherent pilots, and locks again when the symbols start more than the
-  prefix's 32 samples from the window (nearer, the timing loop and the equalizer take it). In place, or no prefix (a
-  fade, noise, an input too strong): nothing changes, so a picture the equalizer can read is never asked about. The
-  count starts 100 symbols into a lock: before that, a lock found across a break is waiting for the break to pass,
-  and locking again finds the same place (counted from the lock's first symbol: 22 % more locks for 0.3 % more whole
-  frames, on recordings with a bank lost every 12 ms). The same 1716 seams after: none over two frames (the worst 1
-  in five modes, 2 in 540p60), 3759 more frames from the three-pass runs, two seams one frame more than before.
-  On the phone's recordings (the seventeen that decode, antenna A, whole) with breaks cut in 0.7 s apart, on the nine
-  whose signal holds (18 breaks of each kind): a break that moves the symbols by 256 samples cost 22.5 frames and now
-  1.1, by 512 14.9 and now 1.0, by 800 22.8 and now 1.1; one lost bank (249.6 samples, on the edge of the blind spot
-  at 256) 2.6 and now 0.9 (15 each on rec-223025, one on most), two banks (499.2) and nine 0.9 to 1.0 as before. As
-  recorded those nine have 8 unreadable symbols in a row twice (rec-222057, which has holes of its own; no unlock
-  came of it), and give the frames they gave. The other eight are recordings in which the phone lost banks all the
-  time (five of 2026-12-06, three of the modes' set; the lock lost every 4 to 130 ms). Over all seventeen the rule
-  asks 1409 times, finds the prefix in place 992 times, none 93 times, within its length 18 times, and elsewhere
-  306 times, all in those eight, which unlock. Sorted by how many of a frame's picture symbols the equalizer could
-  read (all seventeen as recorded):
-  whole frames 2312 -> 2317, in no recording fewer; frames given with part of their picture garbage 181 -> 174;
-  mostly garbage 11 -> 4; locks 4262 -> 4394. Counted alike that is 9 frames fewer (2504 -> 2495; rec-134613 160 ->
-  153): frames a lost bank cut, which were given with what followed the break as garbage, go now as a frame cut by
-  any other break does. With a lost bank cut in every 0.7 s: whole 2191 -> 2275, mostly garbage 16 -> 4. Those
-  recordings gain little as recorded: whoever notices a break, the frame it cut is lost, and there the next break
-  comes within a frame or two. (Since then the window is moved onto the symbols instead of a new lock: next.)
-  The frames a recording gives are the same byte for byte wherever the rule does not unlock: `hdz_replay --frames`
-  before and after in three builds (g++ with and without fast-math, clang) over the recordings' first 5 s with both
-  antennas, the four 540p90 and 540p60 ones also with noise at 14, 10 and 8 dB and three others at 12 dB, and the six
-  synthetic modes: 27 of 40 cases the same in each build, and the 13 that differ are those in which it unlocks, at
-  breaks of the recordings' own. `kp_hdz_tests` `samples_go_missing` moves the symbols by 256, 512, 544, 800 and 128
-  in both bands and waits no longer than three frame periods for a whole frame after each (two, as measured; the
-  front end as it was: nine after 256 and 800, all of the 0.15 s it looks at), and `kp_hdz_watch_tests`
-  `a_watch_through_missing_samples` does it across a watch's threads (28 frames of 29; as it was, 6). `kp_sim`
-  looping a second of 540p60, whose seam moves the symbols by 512: 12 to 20 frames dropped a run and half the frames
-  missing, now none dropped. Cost: nothing per carrier (on arm64 the loops of `equalize_symbol`, `take_cells` and
-  `frame_symbol` keep their lengths; `track`'s per-symbol body is 31 instructions longer in 1889, `equalize_in`, where
-  the count is, 26 in 346); `hdz_replay --bench`, best of 8 by turns: the sync and the equalize stage as before on
-  recordings without breaks (0.0 to 0.4 %), up to 1 % more on two with breaks (more locks). No setting for it. Not on
-  a phone. Measured again on main 9eb00f8, where a symbol's kind goes by how its cells lie first (A symbol's kind,
-  above), against it with this merged in: a break that moves the symbols by 256, 512 or 800 samples cost 24.0, 13.3
-  and 24.1 frames and one lost bank 2.7, now 1.0 each; as recorded whole frames 2376 -> 2382, part garbage 238 -> 226,
-  mostly garbage 13 -> 3 (counted alike 2627 -> 2611); with a lost bank cut in every 0.7 s whole 2256 -> 2342; the
-  rule asks and unlocks as often as before (1409, 306); the seams' worst costs as above.
-  Measurements and scripts: the PR's (`logs/seam` of its worktree).
-- **Moving the window after missing samples** (`FrontEnd::move_window`): when the cyclic prefix puts the symbols
-  elsewhere (asked after 8 incoherent symbols or by the equalizer's word, above), the window is moved there instead of
-  a new lock. A break changes neither the VTX's carrier nor its clock nor the channel, so `cfo_`, `drift_` and the
-  noise stay; the continual pilots' reference, the pilot cycle's votes and the channel window start afresh, and the
-  equalizer gets a `Moved` event, which starts the frames over as a lock does (the frame the break cut counts as
-  dropped) but keeps the status's signal. After a move the equalizer may ask from its first symbol, and 8 symbols in
-  a row that it can read are its word that the move was right; after three moves in a row without that word the front
-  end locks again (`MOVES_UNREAD`). Not after one: the banks the phone loses often come two or three within 10 to 25
-  symbols, before the equalizer can say so, and with one rec-213551 still locked 373 times (105 with three).
-  What a lock cost, MEASURED on main 5c881b4 (with #79 and #80's review) against it with this: a lock reads 200
-  symbols from where the break was noticed and then tracks from there, so where a break comes alone a move gains
-  nothing. The 1716 synthetic seams give the same frames (255 186 and 255 185 over the three-pass runs; three seams a
-  frame apart, either way), read the symbols again as soon (7 symbols after the break, the median; the time to
-  notice it) and give the first whole frame after each break at the same sample count. Where breaks come every few
-  milliseconds, a lock's 200 symbols hold the next one, and it sits on whichever side holds more of them, or finds no
-  place and tries again 100 symbols on. The phone's recordings with breaks cut in 0.7 s apart (420 breaks: one, two
-  and nine lost banks, moves of 256, 512 and 800 samples): symbols from a break to the first of 8 readable in a row,
-  mean 25 to 43 before and 11 to 26 after, the slowest tenth over 73 to 122 before and 12 to 28 after; the first whole
-  frame after a break as before (28 to 30 ms; at one break a frame sooner); frames given 15 430 -> 15 471, dropped
-  8557 -> 7841, locks 26 474 -> 4150. As recorded (the seventeen that decode, antenna A, whole): whole frames 2382 ->
-  2383, part 226 -> 230, mostly garbage 3 -> 4, dropped 1396 -> 1271, locks 4393 -> 685 (6381 moves, 670 of them
-  followed by a lock); with a lost bank cut in every 0.7 s 2342 -> 2342; with noise added to 14, 11 and 8 dB 2191 ->
-  2202, 2038 -> 2042 and 1409 -> 1406 (mostly garbage 155 -> 162). So whole frames gain nothing: where the phone
-  loses banks every 4 to 12 ms most frames hold a break however soon the symbols are read again. (On #80's first
-  head, before #79, it was 2317 -> 2338 as recorded and 2275 -> 2300 with the banks cut in; main alone now gives 2382.)
-  What a move saves is locks, dropped frames, the time to read the symbols again, and the front end's time at a break
-  (below). The whole frames that change are in the eight recordings that lose banks all the time, and at 8 dB in
-  rec-221735 (74 -> 72, after two moves). rec-134831 has four fewer as recorded (162 -> 158): after a move the frame
-  at 14.80 M samples is not given and a frame begins on a header-like run 863 symbols after the last start, not a
-  whole number of frames on, so the true headers of the next two frames begin none; a fallback lock (three moves
-  unread) cuts another; and one has 5 symbols unread in place of 4. Of the 2373 whole frames both give at the same
-  place the constellation error is the same, -18.11 and -18.12 dB on average (17 better by over 0.3 dB, none worse): a
-  window put by 8 symbols' prefix reads as well as one put by 200.
-  The frames are the same byte for byte wherever the window never moves: `hdz_replay --frames` in three builds (g++ with
-  and without fast-math, clang) over 27 cases of the phone's and the Nano 90's recordings (clean, with noise, with both
-  antennas), 5 the same in each, and the 22 that differ are those in which it moves (1 to 2052 times; twice in
-  rec-221735, which does not lose banks). `kp_hdz_tests` `missing_samples_keep_the_lock`: through one lost bank, two 12
-  symbols apart, three in 30 symbols and moves of 256, 512 and 800 samples, in both bands, the front end is locked after
-  every bank and waits 1.2 to 2.1 frame periods at most for a whole frame (the front end as it was: locked again at
-  every break, and the same waits to the hundredth); a burst of 40 breaks 6 symbols apart ends in a lock, and whole
-  frames are back within 2.1 periods.
-  Cost: nothing per carrier (on arm64 the loops of `equalize_symbol`, `take_cells` and `frame_symbol` keep their
-  lengths, and so do `track`'s over the carriers; `track` is 68 instructions longer in 2062, `move_window` inlined, and
-  `equalize_in`, where `count_unread` is, 18 in 390); `hdz_replay --bench`, best of 8 by turns: on recordings without
-  breaks as before (the sync and the equalize stage within 1 %); on the three that lose banks all the time the whole
-  decoder 2 to 10 % less time, and its sync stage 8 to 12 % more, as it tracks 7 to 10 % more symbols (a lock's tries
-  that found no place skipped 100 symbols each, and took their time outside the stages; per symbol tracked 0.7 to 1.9 %
-  more). At a break the front end's thread is busy 22 to 61 us in its busiest bank, where a lock and its 200 symbols
-  took 0.85 to 2.1 ms, and the equalizer's 12 to 33 us, where it took 0.32 to 0.98 ms (a PC, one antenna and Combine).
-  No setting for it. Not on a phone. Measurements and scripts: the PR's (`logs/replace` of its worktree) and its
-  review's (`logs/pr84-review`).
-- **The adapter's DC** (`native/dsp/hdz/channel.cpp`: `channel_gain`, `dc_comb`): the 8812BU's DC canceller leaves a
-  notch at the samples' 0 Hz, its signal 3 dB down at about ±50 kHz (measured on the recordings of 2026-12-05), and
-  the tuning puts that up to 2.5 MHz from the VTX's centre, among its carriers. The equalizer has the channel's
-  rotation per comb carrier from the scattered pilots squared (their signs are unknown), so it unwraps the square
-  roots from one comb carrier to the next; a comb carrier within a carrier or so of the notch is turned by up to 90
-  degrees against its neighbours, the unwrapping took the wrong root there now and then, and every carrier from there
-  to the band's centre was equalized upside down. On the one 540p60 recording (a Nano 90 in the narrow band,
-  pilot1-20261205-213904; the DC at carrier 114.9, a carrier under the comb carrier 116) that was a grid of wrong
-  blocks at the same places in every frame with any antenna setting, and antenna B alone gave no frame. The narrow
-  band sets it off: there the channel turns by -45 to -60 degrees from one comb carrier to the next (mostly the FFT
-  window's place in the prefix; -52 and -59 on that recording's antennas), so unwrapping against no turn had 30 to 45
-  degrees in hand on one side, and noise took the rest. Now the comb carrier within 1.5 carriers of the DC (where the
-  tuning and the carrier loop put it: `EqIn::dc`, minus `Status::carrier_hz` in carriers) is taken from its two
-  neighbours, each turned one gap towards it by the channel's mean turn (the comb carriers' turns squared, summed and
-  halved), and in the narrow band the unwrapping goes along that mean turn. In the wide band it stays against no turn
-  (along the turn moved 17 of 37 recorded cases there, most for the better but not all).
-  Measured on that recording (`hdz_replay --frames`; 8 x 8 blocks more than 12 levels off the run's median picture,
-  in frames not static), main 9fed9fc / with this: Combine 3.83 / 1.15 %, antenna A 7.58 / 1.29 %, Best 3.85 /
-  1.17 %, antenna B alone no frame (59 dropped) / 59 frames at 1.65 %; Combine with noise added to 14, 12, 10 and
-  8 dB 5.16 / 1.25, 5.98 / 1.66, 8.32 / 3.57 and 14.60 / 8.56 %. No frame is static in either; the wrong blocks left
-  fall at random places. EVM with Combine -22.9 / -24.7 dB, antenna A -8.1 / -14.0. In the wide band no recording
-  that decodes has a comb carrier that near its DC (the phone's and the Nano 90's: 2.5 to 3.8 carriers off), and
-  their pictures are main's byte for byte (42 cases: the three 540p90 recordings with Combine, A, Best and noise to
-  10 dB; the phone's of 2026-12-06, the modes' and the live Pixel ones, one antenna and both); a VTX 2 MHz from the
-  tuned centre puts its DC by the comb carrier 76 (R1 on 5658 tuned to 5660: 75.8). `kp_hdz_tests`
-  `the_adapters_dc_notch`: the synthetic transmitter through the adapter's canceller (`hdztx::Options::dc_notch_hz`,
-  40 kHz), the DC a carrier either side of a comb carrier in 540p60, and half a carrier and one carrier from one in
-  720p60, antenna A and Combine: every frame 0.99 of its cells right, where main's front end gives worst frames of
-  0.87 and 0.88 in 540p60 and 0.91 to 0.96 in 720p60 (8 of the 24 checks fail there).
-  Cost: the mean turn, worked out with the gains once a pilot cycle in the narrow band, and where a comb carrier is
-  filled in the wide (`channel_gain` takes about 1.4 us a time on a PC). `hdz_replay --bench` on a PC, least of 9 by
-  turns, main 9fed9fc / with this: the equalize stage 0.037 / 0.037 s for 3 s of 540p60 with antenna A, 0.054 /
-  0.055 s with Combine, and on the wide band's 540p90 crop, 540p90 and 720p60 recordings within 2 ms of 0.08 to
-  0.26 s (the bench's step is 1 ms). An earlier build of it with #75's change took 0.5 % more CPU on the LG G7 in a 540p60 Combine
-  watch. No setting: it is not a stage of its own. This code has not run on a phone, nor live on a 540p60 VTX (none
-  on hand). Measurements and scripts: the PR's (`logs/rev40/scratch/nb60` and `nb72` in the 40 MS/s review's
-  worktree) and its review's (`logs/pr77-review`).
-- **The adapter's offset** (`native/dsp/hdz/resample.cpp`, `Resampler::process`): the 8812BU leaves an offset of its own
-  (its LO leak) at the samples' 0 Hz, and wifi-sdr tunes that to the 5 MHz Wi-Fi grid: 2 MHz from the carrier on R1, R3,
-  R6 and R8 and 1 MHz on R4 and R5, where it lands on data carriers (about +-76 or +-38, plus the VTX's own offset); on
-  R2 and R7 it falls in the signal's empty centre, where acquisition and the noise reading look. MEASURED in the app's
-  recordings of 2026-12-06 and 2026-12-11 with both paths (30, at gains 0 to 48 dB): path A's is 8.9 to 10.5 LSB, about
-  (-9, +4), in 23 of them, path B's 4.4 to 6.3, about (+4.5, +3), in all 30, whatever the gain (in the other 7 a signal
-  near the ADC's top, rms 1230 to 1380, pulls A's mean to 2.3 to 7.6); on an empty channel A's is 5.5 dB over the noise.
-  (kepyur's notes, "Two antennas", give B ~21 and A 2.4 in the recordings of 2026-11-24.) kepyur's resampler took it out
-  only when asked (`remove_dc()`), with two antennas combined; every `Resampler` now takes it out, of whatever it is
-  given (the mean of each 4096 inputs, a running mean of the last 64, off the blocks after it), so one antenna
-  (Diversity Off), the scan's HDZero try and `hdz_replay` have it out as Combine had. Best's selector goes on taking
-  each antenna's own out first (`select.h`): a change of antenna is a step in the offset, which the resampler's one
-  running mean would be wrong about for milliseconds; after the selector the resampler finds nothing left.
-  With no signal (`n40_a`, the phone's recording of an empty channel, 2.4 s), main cb757c2 / with this: with one antenna
-  the front end found a "prefix" in every try (the offset agrees with itself at any lag) and the band's mask passed (one
-  strong bin), so it locked and unlocked 1344 times, 560 a second, and its thread took 17 to 22 % of a PC core (the
-  least of three rounds by turns: 18.8 % with g++, 17.0 with clang); with the offset out, 612 tries, none finds a
-  prefix, and 2.3 to 3.6 % (2.3 and 2.5). #90's study found the same on 9fed9fc. Combine had it out already (612 tries,
-  no prefix).
-  Per-carrier error over data symbols (squared distance to the nearest point, against the median carrier) of the two
-  carriers either side of the adapter's centre, one antenna, main cb757c2 / with this: `rec-134602` (R8, 540p90 crop,
-  the centre at carrier -78.5, 4 s) +20.3, +18.3 / +6.3, +6.0 dB; `rec-213551` (R5, 720p60, -41.5, 4 s) +20.1, +22.0 /
-  +11.7, +12.2 dB; `rec-224955` (R5, 720p60, 2026-12-11, 2 s) +4.2, +9.4 / +3.5, +4.4 dB. Best measures as one antenna
-  with it out, Combine as before (+6.8, +6.5; +11.9, +12.4; +3.1, +4.0). (First measured on b31d68b, 2026-12-10:
-  `rec-213551` +16.6, +18.5 / +7.9, +8.4; those carriers' own error is the same now, -9.4 dB with it out against -9.3,
-  and main's median carrier is 3.9 dB better.) With one antenna the frames are as before (326, 110 and 114; on b31d68b
-  310 -> 315 and 107 -> 108: main now decodes those with the offset in too), EVM -14.7 / -14.7, -20.7 / -21.8 and
-  -11.3 / -11.3 dB; of the frames both give, 13.1, 6.5 and 22.3 % of the 8 x 8 blocks change (5.0, 3.7 and 7.0 % by more
-  than 24 levels). Combine: the same pictures byte for byte. Best, its samples now cleaned twice (the selector's rounded
-  mean of an eighth of them, then the resampler's): the six recordings of 2026-12-06 with a signal from eight starts
-  0.1 s apart, 7 s each, 9357 -> 9349 frames (4 runs more, 6 fewer, 38 equal, the largest -5), where the resampler's
-  removal alone in place of the selector's moves them as much (9357; 7 more, 4 fewer, the same -5); B is dead in those,
-  so no run changes antenna. On the synthetic VTX with the offset on both antennas and 300 changes of antenna (12 seeds
-  of 1 s: alternate fades on R4 and on R2, slow fades, a still weak signal) 2554 frames either way, two runs 2 frames
-  apart, the cells right the same to 2 in 1000. With the selector's removal out, the alternate fades on R4 lost
-  37 of 571 frames (b31d68b): the step at each change. `kp_hdz_tests` `the_adapters_offset`: (21, -13) and (-17, 12) LSB
-  on the antennas (`hdztx::Options::leak_a`, `leak_b`) of a VTX 70 kHz off R4 and off R2, one antenna, Combine and Best:
-  frames, cells, EVM and signal over noise as without it; with the removal taken out 16 of its 30 checks fail (one
-  antenna's EVM -17.3 dB against -25.5 on R4; on R2 neither one antenna nor Combine locks).
-  Cost: the sums for the mean are taken in the mixer's own loop (the NDK's arm64 build made a loop of their own 5
-  instructions a pair). Counted under qemu per 40 MS/s pair (arm64, the app's flags), main cb757c2 / with this: one
-  antenna 39.9 / 40.5 instructions (+1.5 %), each of Combine's antennas 45.4 / 40.5 (-10.8 %); Best's one resampler pays
-  what one antenna's does. On a Ryzen 9 7950X (2 s of `rec-134602` in 4096-pair pieces, least of 9 runs, the least of
-  five rounds by turns; other work on the PC moved the rounds by up to 20 %): one antenna 2.65 / 2.77 ns a pair with g++
-  (+4 %), 2.50 / 2.57 with clang (+3 %); each of Combine's antennas 2.94 / 2.77 (-6 %) and 2.77 / 2.57 (-7 %). The
-  output is main's Combine removal to the bit (g++ and clang, with and without fast-math, and arm64). No setting: it is
-  not a stage of its own. Not run on a phone. Measurements and scripts: the PR's (`logs/dcall` in worktree
-  thermo-nuclear-code-quality-pr-55-e4dfb1) and its reviews' (`logs/pr70-review` in worktrees
-  thermo-nuclear-pr-70-af0ccd and thermo-nuclear-pr-78-485be7).
+
+- **Missing samples** (`FrontEnd::track`, `count_unread`, `SymbolKinds::neither`): when samples go missing (a lost bank of 8192, a full queue, a recording played again) the symbols after the break start somewhere else in the samples, and the front end has to find them again. It noticed by the continual pilots alone: 8 symbols in a row incoherent with their running reference, then the cyclic prefix is asked where the symbols start, and elsewhere means lock again: the frame the break cut is lost and the next comes. But the pilots are the same every symbol and sit on carriers that are multiples of 4 (20 of the 24 on multiples of 8), so a window 256 or 512 samples from a symbol's, the one before or the one after (of a symbol's 1056: at 256, 512, 544 and 800), finds each of them turned by whole turns. Against the reference from before the break they then read 0.78 coherent at 256 and 0.55 at 512 (the line is 0.5), 8 in a row under the line come by chance or never, and the lock was held with two symbols' samples in every FFT, the frames started on schedule all noise, until the half second without a picture started it over. A lock found across a break (its 200 symbols on both sides of it) can sit like that from its first symbol, wherever the window is: its reference was taken there.
+  Measured on the synthetic transmitter, a recording cut to a length and played three times in a row (two seams, as `kp_sim`'s loop makes them), 286 lengths a mode that move the symbols by every 16 samples and by every 2 around the quarters: a seam that moved them by 252 to 260 samples or by 800 cost 30 frames of 720p60, 28 of 960x720p60, 43 of 540p90 and of 540p90 crop, 14 of 1080p30 and 17 to 48 of 540p60 (the half second without a picture; 0.8 s of the narrow band's symbols), one by 510 to 544 cost 3 to 13, one by 128 now and then 30; 73 of the 1716 seams cost over two frames, every other one the frame it cut.
+  Now the equalizer says when it cannot read the symbols: 8 in a row whose cells lie as neither kind's (`axes` between the two kinds' lines: -0.06 to 0.00 with the window off, where their share of inner points is 0.41 at 256, under noise's line, and lags a break by the running scale), and every 64 while that goes on. The sync side then asks the cyclic prefix, as it does for incoherent pilots, and locks again when the symbols start more than the prefix's 32 samples from the window (nearer, the timing loop and the equalizer take it). In place, or no prefix (a fade, noise, an input too strong): nothing changes, so a picture the equalizer can read is never asked about. The count starts 100 symbols into a lock: before that, a lock found across a break is waiting for the break to pass, and locking again finds the same place (counted from the lock's first symbol: 22 % more locks for 0.3 % more whole frames, on recordings with a bank lost every 12 ms). The same 1716 seams after: none over two frames (the worst 1 in five modes, 2 in 540p60), 3759 more frames from the three-pass runs, two seams one frame more than before.
+  On the phone's recordings (the seventeen that decode, antenna A, whole) with breaks cut in 0.7 s apart, on the nine whose signal holds (18 breaks of each kind): a break that moves the symbols by 256 samples cost 22.5 frames and now 1.1, by 512 14.9 and now 1.0, by 800 22.8 and now 1.1; one lost bank (249.6 samples, on the edge of the blind spot at 256) 2.6 and now 0.9 (15 each on rec-223025, one on most), two banks (499.2) and nine 0.9 to 1.0 as before. As recorded those nine have 8 unreadable symbols in a row twice (rec-222057, which has holes of its own; no unlock came of it), and give the frames they gave. The other eight are recordings in which the phone lost banks all the time (five of 2026-12-06, three of the modes' set; the lock lost every 4 to 130 ms). Over all seventeen the rule asks 1409 times, finds the prefix in place 992 times, none 93 times, within its length 18 times, and elsewhere 306 times, all in those eight, which unlock. Sorted by how many of a frame's picture symbols the equalizer could read (all seventeen as recorded):
+  whole frames 2312 -> 2317, in no recording fewer; frames given with part of their picture garbage 181 -> 174; mostly garbage 11 -> 4; locks 4262 -> 4394. Counted alike that is 9 frames fewer (2504 -> 2495; rec-134613 160 -> 153): frames a lost bank cut, which were given with what followed the break as garbage, go now as a frame cut by any other break does. With a lost bank cut in every 0.7 s: whole 2191 -> 2275, mostly garbage 16 -> 4. Those recordings gain little as recorded because a lock costs them 200 symbols each time, whoever notices the break: finding the window again from the prefix's own answer, without a new lock, is not done.
+  The frames a recording gives are the same byte for byte wherever the rule does not unlock: `hdz_replay --frames` before and after in three builds (g++ with and without fast-math, clang) over the recordings' first 5 s with both antennas, the four 540p90 and 540p60 ones also with noise at 14, 10 and 8 dB and three others at 12 dB, and the six synthetic modes: 27 of 40 cases the same in each build, and the 13 that differ are those in which it unlocks, at breaks of the recordings' own. `kp_hdz_tests` `samples_go_missing` moves the symbols by 256, 512, 544, 800 and 128 in both bands and waits no longer than three frame periods for a whole frame after each (two, as measured; the front end as it was: nine after 256 and 800, all of the 0.15 s it looks at), and `kp_hdz_watch_tests` `a_watch_through_missing_samples` does it across a watch's threads (28 frames of 29; as it was, 6). `kp_sim` looping a second of 540p60, whose seam moves the symbols by 512: 12 to 20 frames dropped a run and half the frames missing, now none dropped. Cost: nothing per carrier (on arm64 the loops of `equalize_symbol`, `take_cells` and `frame_symbol` keep their lengths; `track`'s per-symbol body is 31 instructions longer in 1889, `equalize_in`, where the count is, 26 in 346); `hdz_replay --bench`, best of 8 by turns: the sync and the equalize stage as before on recordings without breaks (0.0 to 0.4 %), up to 1 % more on two with breaks (more locks). No setting for it. Not on a phone. Measured again on main 9eb00f8, where a symbol's kind goes by how its cells lie first (A symbol's kind), against it with this merged in: a break that moves the symbols by 256, 512 or 800 samples cost 24.0, 13.3 and 24.1 frames and one lost bank 2.7, now 1.0 each; as recorded whole frames 2376 -> 2382, part garbage 238 -> 226, mostly garbage 13 -> 3 (counted alike 2627 -> 2611); with a lost bank cut in every 0.7 s whole 2256 -> 2342; the rule asks and unlocks as often as before (1409, 306); the seams' worst costs as above. Measurements and scripts: the PR's (`logs/seam` of its worktree).
 - **Strips** (kepyur's 02fcec9, with Vsync off: `HdzWatch::Settings::strips`, `FrontEnd::set_strips`): a frame goes to
   the screen in strips of 10 picture rows (80 lines; 9 a 720p60 frame, 7 a 540p90 crop one, 14 a 1080p30 one) as the
   equalizer completes them, instead of whole once its last symbol is in. The decode thread decodes a strip's rows from
@@ -785,18 +622,6 @@ On screen: the OSD pill (channel, frequency, SNR, decode → screen latency) can
 
 ## Build
 
-Everything comes from `shell.nix`:
-
-```sh
-git clone https://github.com/Auburn/fpvDROID && cd fpvDROID
-git submodule update --init third_party/libusb third_party/wifi-sdr
-git -C third_party/wifi-sdr submodule update --init external/devourer
-nix-shell
-scripts/build-desktop.sh      # build/desktop/kp_replay, kp_live, kp_sim, kp_gen (+ kp_render with EGL / GLES 3)
-scripts/build-android.sh      # android/app/build/outputs/apk/debug/app-debug.apk (release: see Releases)
-scripts/build-web.sh          # build/web/site; serve it with: node web/serve.mjs (http://localhost:8080)
-```
-
 `scripts/build-desktop.sh` builds the native unit tests too (`native/tests/`) and runs them. By themselves:
 
 ```sh
@@ -808,10 +633,22 @@ build/desktop/kp_hdz_tests -v a_weak_signal                         # one case b
 Give ctest its `-j`: one after another the tests take about four minutes (most of it the synthetic HDZero
 transmitter making its signal), twelve at once half a minute. The two long programs, `kp_hdz_tests` and
 `kp_weak_signal_tests`, are a ctest entry a case for that (`hdz.a_weak_signal`, ...), each the program run with that
-case alone (`native/tests/cases.h`). A new case there is its function and a `KP_CASE` line in the program's table;
-ctest asks the program for its cases (`--list`) each time it runs. `kp_hdz_watch_tests` stays one entry: its watches
-run the radio's threads at the adapter's pace, one after another, and its 30 s are that half minute (ctest begins
-with it).
+case alone (`native/tests/cases.h`). A
+
+
+Everything comes from `shell.nix`:
+
+```sh
+git clone https://github.com/Piroman1200/Analog-SDR-FPV && cd Analog-SDR-FPV
+git submodule update --init third_party/libusb third_party/wifi-sdr
+git -C third_party/wifi-sdr submodule update --init external/devourer
+nix-shell
+scripts/build-desktop.sh      # build/desktop/kp_replay, kp_live, kp_sim, kp_gen (+ kp_render with EGL / GLES 3)
+scripts/build-android.sh      # android/app/build/outputs/apk/debug/app-debug.apk (release: see Releases)
+scripts/build-web.sh          # build/web/site; serve it with: node web/serve.mjs (http://localhost:8080)
+```
+
+On Android, LGPL-2.1 libusb is built as a separate `libusb-1.0.so` shared object and packaged beside `libfpvdroid.so`; it is not statically copied into the app library. The APK verifier in `.github/workflows/android.yml` checks both that the shared object is present and that `libfpvdroid.so` has a dynamic dependency on it. A recipient can modify the pinned `third_party/libusb` source, rebuild the Android app with the documented toolchain, and sign the resulting APK with their own key. This is the project's intended LGPL-2.1 §6(b) shared-library relinking mechanism; retain interface compatibility and test the modified build. This technical description is not a legal opinion.
 
 The app's own code runs without a phone, in JVM tests (Robolectric) against a stand-in for the native side:
 the activity and the adapter's state machine through a failed start, a radio that dies or stalls, the USB 3
@@ -842,8 +679,8 @@ signed with any other (`RELEASE_CERT_SHA256` in the workflow). The key was made 
 ```sh
 keytool -genkeypair -keystore fpvdroid-release.p12 -storetype PKCS12 -alias fpvdroid \
   -keyalg RSA -keysize 4096 -validity 10000 -dname "CN=fpvDROID"     # asks for the password
-base64 -w0 fpvdroid-release.p12 | gh secret set FPVDROID_KEYSTORE -R Auburn/fpvDROID
-gh secret set FPVDROID_KEYSTORE_PASSWORD -R Auburn/fpvDROID          # asks for it
+base64 -w0 fpvdroid-release.p12 | gh secret set FPVDROID_KEYSTORE -R Piroman1200/Analog-SDR-FPV
+gh secret set FPVDROID_KEYSTORE_PASSWORD -R Piroman1200/Analog-SDR-FPV          # asks for it
 ```
 
 A release build signed with it on your own machine:

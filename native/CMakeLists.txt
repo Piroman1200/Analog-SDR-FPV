@@ -9,6 +9,11 @@ set(FPVDROID_ROOT ${CMAKE_CURRENT_SOURCE_DIR}/..)
 option(FPVDROID_RADIO "Build the radio (wifi-sdr + devourer + libusb)" ON)
 
 # ---- DSP: no hardware, shared by the app and the desktop tools ----
+add_library(fpvdroid_fusion STATIC dsp/fusion.cpp dsp/fusion_quality.cpp
+            dsp/fusion_line_pairer.cpp dsp/fusion_line_pipeline.cpp dsp/fusion_line_runtime.cpp)
+target_include_directories(fpvdroid_fusion PUBLIC dsp)
+target_compile_options(fpvdroid_fusion PRIVATE -O2 -Wall -Wextra)
+
 add_library(fpvdroid_dsp STATIC dsp/video.cpp dsp/acquire.cpp dsp/burst_lock.cpp dsp/channel_filter.cpp
             dsp/dc_restore.cpp dsp/deinterlace.cpp dsp/demod.cpp dsp/field_rhythm.cpp dsp/filter_colour.cpp dsp/fold.cpp
             dsp/line_draw.cpp dsp/line_hold.cpp dsp/line_separator.cpp dsp/picture_filters.cpp dsp/spectrum.cpp
@@ -61,13 +66,13 @@ if(FPVDROID_RADIO)
   include(cmake/patches.cmake)  # Play RX's wifi-sdr + devourer patches (patches/), applied once
   add_subdirectory(${FPVDROID_ROOT}/third_party/wifi-sdr wifi-sdr EXCLUDE_FROM_ALL)
   if(ANDROID)
-    target_link_libraries(devourer PUBLIC usb-1.0-static)
+    target_link_libraries(devourer PUBLIC usb-1.0-shared)
   endif()
   # web/CMakeLists.txt lists the same sources
   set(FPVDROID_RADIO_SOURCES radio/radio.cpp radio/radio_hdz.cpp radio/radio_status.cpp radio/blind_spot_repair.cpp
       radio/combine.cpp
       radio/fallback_policy.cpp radio/frame_gate.cpp radio/gain_control.cpp radio/hdz_scan.cpp radio/hdz_watch.cpp
-      radio/osd_draw.cpp radio/pilots.cpp radio/recording.cpp radio/scan.cpp radio/steps.cpp radio/sweep.cpp
+      radio/osd_draw.cpp radio/pilots.cpp radio/recording.cpp radio/retune.cpp radio/scan.cpp radio/steps.cpp radio/sweep.cpp
       radio/thread_placement.cpp)
   add_library(fpvdroid_radio STATIC ${FPVDROID_RADIO_SOURCES})
   target_include_directories(fpvdroid_radio PUBLIC radio)
@@ -111,9 +116,7 @@ endif()
 # ---- unit tests (desktop only): ctest --test-dir <build dir> -j <how many at once> ----
 if(NOT ANDROID)
   enable_testing()
-  # A test program whose cases have names (tests/cases.h) gets a ctest entry a case, NAME.CASE, the program run with
-  # that case alone: ctest -j then runs its cases side by side. ctest asks the program for the names when it runs
-  # (cmake/case_tests.cmake), as CMake's gtest_discover_tests does.
+  # Discover named cases in long-running native suites so ctest -j can schedule them independently.
   set_property(DIRECTORY APPEND PROPERTY TEST_INCLUDE_FILES ${CMAKE_CURRENT_SOURCE_DIR}/cmake/case_tests.cmake)
   function(kp_case_tests name target)
     set(entries ${CMAKE_CURRENT_BINARY_DIR}/${name}_cases.cmake)
@@ -128,6 +131,10 @@ if(NOT ANDROID)
   target_link_libraries(kp_radio_tests PRIVATE fpvdroid_dsp Threads::Threads)
   target_compile_options(kp_radio_tests PRIVATE -O2 -Wall -Wextra)
   add_test(NAME radio COMMAND kp_radio_tests)
+  add_executable(kp_retune_tests tests/retune_tests.cpp radio/retune.cpp)
+  target_include_directories(kp_retune_tests PRIVATE radio)
+  target_compile_options(kp_retune_tests PRIVATE -O2 -Wall -Wextra)
+  add_test(NAME retune COMMAND kp_retune_tests)
   # the scan's rules: its plan and extra steps, what it lists, less a strong transmitter's copy, and what it watches
   # after
   add_executable(kp_scan_tests tests/scan_tests.cpp radio/pilots.cpp radio/scan.cpp radio/steps.cpp)
@@ -135,11 +142,42 @@ if(NOT ANDROID)
   target_link_libraries(kp_scan_tests PRIVATE fpvdroid_dsp hdz_dsp)  # (hdz_dsp: Pilot::band, band.h)
   target_compile_options(kp_scan_tests PRIVATE -O2 -Wall -Wextra)
   add_test(NAME scan COMMAND kp_scan_tests)
+  # pixel-region fusion: hard RGBX source selection, eligibility and hysteresis (no RF hardware)
+  add_executable(kp_fusion_tests tests/fusion_tests.cpp)
+  target_link_libraries(kp_fusion_tests PRIVATE fpvdroid_fusion)
+  target_compile_options(kp_fusion_tests PRIVATE -O2 -Wall -Wextra)
+  add_test(NAME fusion COMMAND kp_fusion_tests)
+  add_executable(kp_fusion_line_pairer_tests tests/fusion_line_pairer_tests.cpp)
+  target_link_libraries(kp_fusion_line_pairer_tests PRIVATE fpvdroid_fusion)
+  target_compile_options(kp_fusion_line_pairer_tests PRIVATE -O2 -Wall -Wextra)
+  add_test(NAME fusion_line_pairer COMMAND kp_fusion_line_pairer_tests)
+  add_executable(kp_fusion_line_pipeline_tests tests/fusion_line_pipeline_tests.cpp)
+  target_link_libraries(kp_fusion_line_pipeline_tests PRIVATE fpvdroid_fusion)
+  target_compile_options(kp_fusion_line_pipeline_tests PRIVATE -O2 -Wall -Wextra)
+  add_test(NAME fusion_line_pipeline COMMAND kp_fusion_line_pipeline_tests)
+  add_executable(kp_fusion_line_runtime_tests tests/fusion_line_runtime_tests.cpp)
+  target_link_libraries(kp_fusion_line_runtime_tests PRIVATE fpvdroid_fusion)
+  target_compile_options(kp_fusion_line_runtime_tests PRIVATE -O2 -Wall -Wextra)
+  add_test(NAME fusion_line_runtime COMMAND kp_fusion_line_runtime_tests)
+  add_executable(kp_fusion_quality_tests tests/fusion_quality_tests.cpp)
+  target_link_libraries(kp_fusion_quality_tests PRIVATE fpvdroid_fusion)
+  target_compile_options(kp_fusion_quality_tests PRIVATE -O2 -Wall -Wextra)
+  add_test(NAME fusion_quality COMMAND kp_fusion_quality_tests)
   # the decoder's sync tracking, on a signal the test makes itself
   add_executable(kp_decoder_tests tests/decoder_tests.cpp)
   target_link_libraries(kp_decoder_tests PRIVATE fpvdroid_dsp)
   target_compile_options(kp_decoder_tests PRIVATE -O2 -Wall -Wextra)
   add_test(NAME decoder COMMAND kp_decoder_tests)
+  # Optional completed-line callback: delayed PAL/NTSC row metadata and callback pixel neutrality.
+  add_executable(kp_line_sink_tests tests/line_sink_tests.cpp)
+  target_link_libraries(kp_line_sink_tests PRIVATE fpvdroid_dsp)
+  target_compile_options(kp_line_sink_tests PRIVATE -O2 -Wall -Wextra)
+  add_test(NAME line_sink COMMAND kp_line_sink_tests)
+  # tracked decoder line-origin timestamp arithmetic (no decoder state or hardware)
+  add_executable(kp_line_time_tests tests/line_time_tests.cpp)
+  target_include_directories(kp_line_time_tests PRIVATE dsp)
+  target_compile_options(kp_line_time_tests PRIVATE -O2 -Wall -Wextra)
+  add_test(NAME line_time COMMAND kp_line_time_tests)
   # ... and on a weak signal (what the two share: tests/decoder_tests.h)
   add_executable(kp_weak_signal_tests tests/weak_signal_tests.cpp)
   target_link_libraries(kp_weak_signal_tests PRIVATE fpvdroid_dsp)
@@ -183,13 +221,15 @@ if(NOT ANDROID)
   target_link_libraries(kp_hdz_tests PRIVATE fpvdroid_dsp hdz_dsp)
   target_compile_options(kp_hdz_tests PRIVATE -O2 -Wall -Wextra)
   kp_case_tests(hdz kp_hdz_tests)
-  # ... and the rules its front end goes by, each by itself on numbers: a symbol's kind (dsp/hdz/symbol_kind.h), the
-  # mode the frames and the VTX's status say (dsp/hdz/mode.h)
   add_executable(kp_hdz_rules_tests tests/hdz_rules_tests.cpp)
   target_include_directories(kp_hdz_rules_tests PRIVATE tools)
   target_link_libraries(kp_hdz_rules_tests PRIVATE hdz_dsp)
   target_compile_options(kp_hdz_rules_tests PRIVATE -O2 -Wall -Wextra)
   add_test(NAME hdz_rules COMMAND kp_hdz_rules_tests)
+  # The synthetic HDZero suite is substantially slower under ASan/UBSan; keep a per-test allowance.
+  if(FPVDROID_RADIO)
+    set_tests_properties(hdz_watch PROPERTIES COST 30)
+  endif()
   if(FPVDROID_RADIO)
     # ... and one HDZero watch's decoder as the radio runs it (radio/hdz_watch.h): the adapter's banks in, pictures
     # out of its threads. With the radio: it reads the adapter's words (wifi-sdr)

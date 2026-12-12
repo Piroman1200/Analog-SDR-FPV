@@ -1,35 +1,28 @@
-# On every push to main: build the release APK, signed with the project's key (the FPVDROID_KEYSTORE and
-# FPVDROID_KEYSTORE_PASSWORD secrets, docs/development.md: Releases) and checked against that key's certificate, and
-# publish it as the rolling "main" pre-release (tag main-latest, replaced each time).
-# When versionName in android/app/build.gradle.kts names a version that has no release yet, also open a draft release
-# for it (vX.Y.Z at this commit) with the APK and the changes since the last version. Publishing it is left to a person:
-# the tag is made then.
+# Build an automatically debug-signed APK without requiring private release keystore secrets.
+# The APK is uploaded as a workflow artifact for installation/testing; it is not a Play Store release.
 name: android
 
 on:
+  pull_request:
   push:
     branches: [main]
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
-# a newer push cancels the run before it; the newer run then drafts any version the cancelled one would have
+# Isolate runs by PR/ref: unrelated pull requests must never cancel one another.
 concurrency:
-  group: main-apk
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 jobs:
   apk:
     runs-on: ubuntu-latest
     env:
-      APK_DIR: android/app/build/outputs/apk/release
-      # the release key's certificate (docs/development.md: Releases)
-      RELEASE_CERT_SHA256: 0a10cad4783778bbb6e56f4b90f468e5b5185e8032d6a8f11251208969146827
+      APK_DIR: android/app/build/outputs/apk/debug
     steps:
       - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0  # the version tags and the history since the last one, for the release notes
 
       # devourer only: its own submodules are vendor driver trees the build does not use
       - name: Submodules
@@ -51,77 +44,214 @@ jobs:
           key: gradle-${{ hashFiles('android/**/*.kts', 'android/gradle.properties') }}
           restore-keys: gradle-
 
-      - name: Release key
-        env:
-          KEYSTORE: ${{ secrets.FPVDROID_KEYSTORE }}
-        run: |
-          if [ -z "$KEYSTORE" ]; then
-            echo "::error::The FPVDROID_KEYSTORE secret is not set (docs/development.md: Releases)"
-            exit 1
-          fi
-          # base64, with any line breaks or blanks it was pasted with left out
-          tr -d '[:space:]' <<< "$KEYSTORE" | base64 -d > "$RUNNER_TEMP/release.p12"
-          echo "FPVDROID_KEYSTORE=$RUNNER_TEMP/release.p12" >> "$GITHUB_ENV"
+      # Debug builds are automatically signed with the Android debug key generated on the runner.
+      # No project keystore, password, or certificate fingerprint is required.
+      - name: Build debug APK
+        run: nix-shell --run "cd android && gradle --no-daemon assembleDebug"
 
-      # the toolchain (Android SDK/NDK, JDK, Gradle, CMake, mipsel binutils) comes from shell.nix
-      - name: Build
-        env:
-          FPVDROID_KEYSTORE_PASSWORD: ${{ secrets.FPVDROID_KEYSTORE_PASSWORD }}
-        run: nix-shell --run "scripts/build-android.sh release"
-
-      # an APK signed with any other key would install over none of the ones before it: nothing goes out unless it
-      # carries the release key's certificate
-      - name: Check the signing key
+      - name: Assemble debug distribution notices
         run: |
-          certs=$(nix-shell --run '"$ANDROID_HOME"/build-tools/35.0.1/apksigner verify --print-certs "$APK_DIR/app-release.apk"')
-          echo "$certs"
-          if ! grep -qx "Signer #1 certificate SHA-256 digest: $RELEASE_CERT_SHA256" <<< "$certs"; then
-            echo "::error::The APK is not signed with the release key (certificate SHA-256 $RELEASE_CERT_SHA256)"
-            exit 1
-          fi
+          set -euo pipefail
+          mkdir -p dist/notices
+          cp LICENSE THIRD_PARTY_NOTICES.md dist/notices/
+          cp licenses/LGPL-2.1.txt dist/notices/
+          cp web/site/coi-serviceworker.LICENSE dist/notices/
+          cp "${APK_DIR}/app-debug.apk" dist/
+          cat > dist/README.txt <<'EOF'
+          fpvDROID debug build distribution
 
-      - name: Publish the main build
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          cp "$APK_DIR/app-release.apk" fpvdroid-main.apk
-          short=$(git rev-parse --short HEAD)
-          {
-            echo "APK built from \`main\` at ${short}:"
-            echo
-            git log -1 --format='%s'
-            echo
-            echo "Rolling build, replaced on every push to main. It is signed with the same key as the releases," \
-              "so either installs over the other. Install: \`adb install -r fpvdroid-main.apk\`."
-          } > notes.md
-          gh release delete main-latest --yes --cleanup-tag || true
-          gh release create main-latest fpvdroid-main.apk --prerelease --target "$GITHUB_SHA" \
-            --title "main (${short})" --notes-file notes.md
+          app-debug.apk is an automatically debug-signed test build, not a production release.
+          The notices directory accompanies the APK and contains the project license, third-party
+          attribution register, full LGPL-2.1 text for libusb, and the coi-serviceworker MIT notice.
+          See THIRD_PARTY_NOTICES.md and docs/development.md for source pins and build instructions.
+          EOF
+          (cd dist && zip -qr fpvdroid-debug-distribution.zip README.txt app-debug.apk notices)
 
-      - name: Draft a release for a new version
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - name: Upload debug distribution with notices
+        uses: actions/upload-artifact@v4
+        with:
+          name: fpvdroid-debug-distribution
+          path: |
+            dist/fpvdroid-debug-distribution.zip
+            dist/app-debug.apk
+            dist/README.txt
+            dist/notices/**
+          if-no-files-found: error
+          retention-days: 30
+
+  test:
+    name: Android unit tests and debug APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Verify submodules and patch prerequisites
         run: |
-          # the version the APK was built with (versionName, X.Y.Z: build.gradle.kts checks that)
-          ver=$(jq -er '.elements[0].versionName' "$APK_DIR/output-metadata.json")
-          tag=v$ver
-          # finds a draft too, which has no tag until it is published
-          if gh release view "$tag" > /dev/null 2>&1; then
-            echo "$tag has a release already"
-            exit 0
-          fi
-          prev=$(git tag -l 'v[0-9]*' --sort=-v:refname | sed -n 1p)
-          {
-            if [ -n "$prev" ]; then
-              echo "### Changes since $prev"
-              echo
-              git log --first-parent --format='- %s' "$prev..HEAD"
-            else
-              echo "The first release."
-            fi
-            echo
-            echo "Install: download \`fpvdroid.apk\` and open it on the phone."
-          } > notes.md
-          cp "$APK_DIR/app-release.apk" fpvdroid.apk
-          gh release create "$tag" fpvdroid.apk --draft --target "$GITHUB_SHA" --title "fpvDROID $ver" \
-            --notes-file notes.md
+          git submodule status --recursive
+          test -f third_party/libusb/libusb/core.c
+          test -f third_party/wifi-sdr/external/devourer/src/UsbTransport.cpp
+          test -f third_party/wifi-sdr/external/devourer/src/UsbTransport.h
+          git -C third_party/wifi-sdr/external/devourer rev-parse HEAD
+          git apply --directory=third_party/wifi-sdr/external/devourer --check patches/devourer-0001-playrx-usb.patch
+
+      - uses: cachix/install-nix-action@v31
+      - uses: DeterminateSystems/magic-nix-cache-action@v15
+        with:
+          use-flakehub: false
+
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ hashFiles('android/**/*.kts', 'android/gradle.properties') }}
+          restore-keys: gradle-
+
+      - name: Android unit tests and debug APK
+        run: nix-shell --run "cd android && gradle --no-daemon testDebugUnitTest assembleDebug"
+
+      # libusb is LGPL-2.1: keep it a separately loadable shared object in the APK so recipients
+      # can substitute a modified, interface-compatible libusb and rebuild/re-sign the application.
+      - name: Verify LGPL shared-library packaging
+        run: |
+          set -euo pipefail
+          apk=android/app/build/outputs/apk/debug/app-debug.apk
+          tmp=$(mktemp -d)
+          unzip -q "$apk" 'lib/*/libusb-1.0.so' 'lib/*/libfpvdroid.so' -d "$tmp"
+          mapfile -t usb_libs < <(find "$tmp/lib" -type f -name 'libusb-1.0.so' | sort)
+          mapfile -t app_libs < <(find "$tmp/lib" -type f -name 'libfpvdroid.so' | sort)
+          test "${#usb_libs[@]}" -gt 0
+          test "${#app_libs[@]}" -gt 0
+          for app_lib in "${app_libs[@]}"; do
+            abi=$(basename "$(dirname "$app_lib")")
+            usb_lib="$tmp/lib/$abi/libusb-1.0.so"
+            test -f "$usb_lib" || { echo "Missing libusb for ABI $abi" >&2; exit 1; }
+            readelf -d "$app_lib" | grep -F 'Shared library: [libusb-1.0.so]'
+          done
+          echo "Verified: every app ABI has a matching dynamically linked libusb shared object."
+
+  source-bundle:
+    name: Reproducible source bundle with pinned submodules
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - name: Create corresponding-source archive
+        run: |
+          set -euo pipefail
+          scripts/create-source-bundle.sh dist/fpvdroid-source.tar.gz
+          sha256sum dist/fpvdroid-source.tar.gz > dist/fpvdroid-source.tar.gz.sha256
+      - name: Upload corresponding-source bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: fpvdroid-corresponding-source
+          path: |
+            dist/fpvdroid-source.tar.gz
+            dist/fpvdroid-source.tar.gz.sha256
+          if-no-files-found: error
+          retention-days: 90
+
+  licensing-audit:
+    name: Compiler-resolved Kestrel license include closure
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Install libusb development files
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes libusb-1.0-0-dev
+
+      - name: Configure pinned devourer Kestrel targets
+        run: |
+          cmake -S third_party/wifi-sdr/external/devourer -B build-kestrel-audit \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_C_FLAGS=-H \
+            -DDEVOURER_JAGUAR1=OFF \
+            -DDEVOURER_8814=OFF \
+            -DDEVOURER_JAGUAR2_8822B=OFF \
+            -DDEVOURER_JAGUAR2_8821C=OFF \
+            -DDEVOURER_JAGUAR3_8822C=OFF \
+            -DDEVOURER_JAGUAR3_8822E=OFF \
+            -DDEVOURER_8733B=OFF \
+            -DDEVOURER_KESTREL_8852B=ON \
+            -DDEVOURER_KESTREL_8852C=ON \
+            -DDEVOURER_MT7612U=OFF
+
+      - name: Compile both Kestrel HAL object targets and capture compiler include traces
+        shell: bash
+        run: |
+          set -o pipefail
+          cmake --build build-kestrel-audit --target kestrel_halbb kestrel_halrf \
+            --parallel 1 --verbose 2>&1 | tee build-kestrel-audit/compiler-include-trace.log
+
+      - name: Extract per-target compiler-resolved include closures
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import pathlib
+          import re
+
+          root = pathlib.Path("third_party/wifi-sdr/external/devourer").resolve()
+          trace = pathlib.Path("build-kestrel-audit/compiler-include-trace.log").read_text(
+              errors="replace"
+          )
+          targets = {"kestrel_halbb": set(), "kestrel_halrf": set()}
+          translation_units = set()
+          current = None
+          for line in trace.splitlines():
+              built = re.search(r"Building C object CMakeFiles/(kestrel_halbb|kestrel_halrf)\.dir/", line)
+              if built:
+                  current = built.group(1)
+                  source = re.search(r"(hal/.*\.c)\.o", line)
+                  if source:
+                      translation_units.add(source.group(1))
+                  continue
+              included = re.match(r"^\.+\s+(.+)$", line)
+              if not included or current is None:
+                  continue
+              candidate = pathlib.Path(included.group(1).strip())
+              try:
+                  relative = candidate.resolve(strict=True).relative_to(root)
+              except (OSError, ValueError):
+                  continue
+              targets[current].add(relative.as_posix())
+
+          output = pathlib.Path("build-kestrel-audit")
+          for target, paths in targets.items():
+              if not paths:
+                  raise SystemExit(f"No repository-local includes captured for {target}")
+              (output / f"{target}-compiler-include-closure.txt").write_text(
+                  "\n".join(sorted(paths)) + "\n"
+              )
+              print(f"{target}: {len(paths)} repository-local included files.")
+          combined = targets["kestrel_halbb"] | targets["kestrel_halrf"]
+          (output / "kestrel-compiler-include-closure.txt").write_text(
+              "\n".join(sorted(combined)) + "\n"
+          )
+          (output / "kestrel-compiled-translation-units.txt").write_text(
+              "\n".join(sorted(translation_units)) + "\n"
+          )
+          print(f"Combined include closure: {len(combined)} files.")
+          print(f"Compiled translation units: {len(translation_units)}.")
+          PY
+
+      - name: Upload compiler evidence
+        uses: actions/upload-artifact@v4
+        with:
+          name: kestrel-compiler-include-audit
+          path: |
+            build-kestrel-audit/compiler-include-trace.log
+            build-kestrel-audit/kestrel-compiler-include-closure.txt
+            build-kestrel-audit/kestrel_halbb-compiler-include-closure.txt
+            build-kestrel-audit/kestrel_halrf-compiler-include-closure.txt
+            build-kestrel-audit/kestrel-compiled-translation-units.txt
+          if-no-files-found: error
+          retention-days: 30

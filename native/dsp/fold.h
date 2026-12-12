@@ -4,12 +4,27 @@
 // line's hsync is due and the whole line coarsely: line_hold.h; a buffer at acquisition: acquire.h), and each asks
 // the same of its fold: is there an hsync in it, where, and at which levels.
 #pragma once
+#include <bit>
 #include <cmath>
+#include <cstdint>
 #include <cstddef>
+#include <limits>
 #include <optional>
 #include <vector>
 
 namespace kp {
+
+// std::isfinite may be folded to true under -ffast-math. Fold's prefix sums
+// deliberately use NaN to mark windows outside a non-wrapping buffer, so test
+// the IEEE exponent bits instead of relying on floating-point classification.
+inline bool fold_finite(float value) noexcept {
+  constexpr uint32_t kExponentMask = 0x7f800000u;
+  return (std::bit_cast<uint32_t>(value) & kExponentMask) != kExponentMask;
+}
+inline bool fold_finite(double value) noexcept {
+  constexpr uint64_t kExponentMask = 0x7ff0000000000000ull;
+  return (std::bit_cast<uint64_t>(value) & kExponentMask) != kExponentMask;
+}
 
 // An hsync as a fold shows it.
 struct FoldPulse {
@@ -43,7 +58,20 @@ private:
   // Do bins [a, b) lie in the fold? Whichever are asked of one that wraps: its sums go three times round.
   bool has(int a, int b) const { return _wraps || (a >= 0 && b <= static_cast<int>(v.size())); }
   // The mean of bins [a, b), which lie in the fold (has): the caller's to see to.
-  float mean(int a, int b) const { return (_ps[_o + b] - _ps[_o + a]) / static_cast<float>(b - a); }
+  // Do bins [a, b) lie in the fold? A wrapping fold spans the line boundary.
+  bool has(int a, int b) const { return _wraps || (a >= 0 && b <= static_cast<int>(v.size())); }
+  // Prefix-sum offsets are relative to bin zero. Wrapping folds permit negative offsets (the
+  // preceding lap) as well as offsets beyond the line end (the following lap); non-wrapping
+  // folds permit neither. Keep the checks signed so valid negative wrapping offsets are retained.
+  float mean(int a, int b) const {
+    const auto origin = static_cast<std::ptrdiff_t>(_o);
+    const auto last = static_cast<std::ptrdiff_t>(_ps.size() - 1 - _o);
+    if (b <= a || static_cast<std::ptrdiff_t>(a) < -origin ||
+        static_cast<std::ptrdiff_t>(b) > last)
+      return std::numeric_limits<float>::quiet_NaN();
+    return (_ps[static_cast<size_t>(origin + b)] - _ps[static_cast<size_t>(origin + a)]) /
+           static_cast<float>(b - a);
+  }
   float pulse_at(int k, float &tip, float &blank) const;
   bool edge_of(int e, float tip, float blank, double &edge) const;
 
@@ -56,8 +84,7 @@ private:
   // stretches its edge is measured over (edge_of): in bins
   int _front[2] = {}, _tip[2] = {}, _back[2] = {};
   int _e_half = 1, _e_from = 0, _e_to = 0, _e_before = 0, _e_low = 0;
-  // how far before such a pulse's bin and behind it those reach: the porches, and the stretches the edge is first
-  // looked for in and measured over, wherever in them it is
+  // Porch and edge-search reach for a pulse beginning at bin zero.
   int _lead = 0, _trail = 0;
 };
 
