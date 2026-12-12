@@ -115,7 +115,10 @@ bool long_gap_restarts_fit(){
   for(int i=0;i<12;++i){kp::FusionLineRecord a{},b{};prepare(a,a_pixels,20+i*.025,i);prepare(b,b_pixels,20.002+i*.025,i);lock.observe(a,b,20.01+i*.025);}
   kp::FusionLineRecord a{},b{};prepare(a,a_pixels,21.0,12);prepare(b,b_pixels,21.002,12);
   if(!check(lock.observe(a,b,21.01),"first row after long gap is accepted as new acquisition"))return false;
-  return check(lock.status(21.01).observations==1,"old fit samples are discarded after holdover expiry");
+  const auto status = lock.status(21.01);
+  return check(status.observations==1,"old fit samples are discarded after holdover expiry") &&
+         check(status.offset_s==0.0 && status.drift_ppm==0.0 && status.residual_rms_s==0.0,
+               "expired fit estimates are cleared during reacquisition");
 }
 bool zero_time_observation_still_expires_holdover(){
   kp::FusionClockLockConfig config{};
@@ -150,7 +153,10 @@ bool generation_change_resets_acquisition(){
   for(int i=0;i<10;++i){kp::FusionLineRecord a{},b{};prepare(a,a_pixels,5+i*.03,i);prepare(b,b_pixels,5.002+i*.03,i);lock.observe(a,b,5.01+i*.03);}
   kp::FusionLineRecord a{},b{};prepare(a,a_pixels,5.4,11,2);prepare(b,b_pixels,5.402,11);
   lock.observe(a,b,5.41);
-  return check(lock.status(5.41).observations==1,"generation change discards prior calibration history");
+  const auto status = lock.status(5.41);
+  return check(status.observations==1,"generation change discards prior calibration history") &&
+         check(status.offset_s==0.0 && status.drift_ppm==0.0 && status.residual_rms_s==0.0,
+               "generation change clears stale calibration diagnostics");
 }
 }
 int main(){return acquire_offset_and_drift()&&rgbx_channel_order_is_respected()&&natural_video_edges_do_not_fail_peak_margin()&&
