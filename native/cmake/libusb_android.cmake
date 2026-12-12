@@ -20,3 +20,9 @@ file(WRITE ${_pcdir}/libusb-1.0.pc
 set(ENV{PKG_CONFIG_LIBDIR} ${_pcdir})
 set(ENV{PKG_CONFIG_PATH} ${_pcdir})
 set(ENV{PKG_CONFIG_SYSROOT_DIR} "")
+
+# The emulator substitution test rebuilds this exact source set with one extra marker symbol.
+# Normal application builds leave the option off and are byte-for-byte unaffected.
+if(FPVDROID_LIBUSB_RUNTIME_TEST_MARKER)
+  target_sources(usb-1.0-shared PRIVATE ${FPVDROID_ROOT}/native/tests/libusb_runtime_test_marker.c)
+endif()
