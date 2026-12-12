@@ -13,6 +13,7 @@ namespace kp {
 
 struct DemodBlock {
   std::shared_ptr<FrontEnd> fe;  // the decoder it is for
+  LineSinkIdentity line_identity{};  // runtime identity applied by the decode-thread owner
   std::vector<float> d;          // discriminator output
   bool gap = false;              // the stream lost samples before this block (a restart, a dropped bank)
   double t_sampled = 0;          // when its last sample was taken (steady clock, s; 0: not known)
