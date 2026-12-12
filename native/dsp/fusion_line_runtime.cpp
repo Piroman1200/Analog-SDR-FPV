@@ -8,7 +8,7 @@ namespace kp::fusion {
 
 FusionLineRuntime::FusionLineRuntime(FusionClockCalibration a_to_b,
                                      FusionRuntimeConfig config)
-    : _a_to_b(a_to_b), _config(config),
+    : _a_to_b(a_to_b), _live_clock(), _use_live_clock_lock(!a_to_b.valid), _config(config),
       _pairer(_a, _b, a_to_b, config.pairing), _selector(config.selector) {
   // A malformed timing policy must fail closed rather than turn fallback into an unbounded wait.
   if (!std::isfinite(_config.max_pair_wait_seconds) || _config.max_pair_wait_seconds < 0)
@@ -105,6 +105,85 @@ FusionRuntimeResult FusionLineRuntime::process(double now, std::span<uint32_t> o
     ++_diagnostics.no_output_rows;
     return none;
   }
+
+  if (_use_live_clock_lock) {
+  // A receiver restart invalidates the learned time mapping as well as queued rows.
+  // Flush both sides before attempting to learn from the new stream generations.
+  const uint64_t a_epoch = _a.generation_epoch();
+  const uint64_t b_epoch = _b.generation_epoch();
+  if (a_epoch != _clock_a_epoch || b_epoch != _clock_b_epoch) {
+    _clock_a_epoch = a_epoch;
+    _clock_b_epoch = b_epoch;
+    _live_clock.reset();
+    _a.clear_consumer();
+    _b.clear_consumer();
+  }
+  // Acquire the mapping from corresponding completed rows. During acquisition these
+  // rows are training data only, so no output is emitted using an assumed offset.
+  auto live_calibration = _live_clock.calibration(now);
+  if (!live_calibration.valid) {
+    const auto *a_head = _a.front();
+    const auto *b_head = _b.front();
+    if (a_head && b_head) {
+      const bool same_identity = a_head->pal == b_head->pal &&
+          a_head->field_parity == b_head->field_parity &&
+          a_head->picture_row == b_head->picture_row &&
+          a_head->pal_v_switched == b_head->pal_v_switched &&
+          a_head->width == b_head->width;
+      if (same_identity) {
+        if (_live_clock.observe(*a_head, *b_head, now)) ++_diagnostics.clock_observations;
+        else ++_diagnostics.clock_rejections;
+        // Keep the heads available until the calibration decision below. If lock is not
+        // ready, fallback() discards the unmappable A row and publishes the valid B row.
+      } else {
+        ++_diagnostics.clock_rejections;
+        if (a_head->pal == b_head->pal &&
+            a_head->field_parity == b_head->field_parity &&
+            a_head->picture_row != b_head->picture_row) {
+          if (a_head->picture_row < b_head->picture_row) _a.pop(); else _b.pop();
+        } else {
+          _a.pop();
+          _b.pop();
+        }
+      }
+    }
+    live_calibration = _live_clock.calibration(now);
+  } else {
+    // Keep the estimator live after acquisition. Observe a new compatible head pair
+    // without removing it; the normal pairer still owns output consumption. The
+    // estimator's monotonic timestamp/interval gates prevent duplicate or over-rate
+    // samples from entering its fixed-size fit window.
+    const auto *a_head = _a.front();
+    const auto *b_head = _b.front();
+    if (a_head && b_head &&
+        a_head->pal == b_head->pal &&
+        a_head->field_parity == b_head->field_parity &&
+        a_head->picture_row == b_head->picture_row &&
+        a_head->pal_v_switched == b_head->pal_v_switched &&
+        a_head->width == b_head->width) {
+      if (_live_clock.observe(*a_head, *b_head, now)) ++_diagnostics.clock_observations;
+    }
+    live_calibration = _live_clock.calibration(now);
+  }
+  if (!live_calibration.valid) {
+    // Never let an expired/uncalibrated A clock be compared with B's clock. Clear the
+    // old transform, then keep the established single-source behavior by publishing B.
+    _a_to_b = {};
+    _pairer.set_clock_calibration({});
+    _diagnostics.last_clock_offset_s = 0;
+    _diagnostics.last_clock_drift_ppm = 0;
+    _diagnostics.last_clock_uncertainty_s = std::numeric_limits<double>::infinity();
+    auto result = fallback(now, output, true);
+    if (result.output == FusionRuntimeOutput::None) ++_diagnostics.no_output_rows;
+    return result;
+  }
+  _a_to_b = live_calibration;
+  _pairer.set_clock_calibration(live_calibration);
+
+  } else {
+    _pairer.set_clock_calibration(_a_to_b);
+  }
+
   if (_a_to_b.valid) {
     _diagnostics.last_clock_offset_s = _a_to_b.offset_s;
     _diagnostics.last_clock_drift_ppm = _a_to_b.drift_ppm;
@@ -118,6 +197,9 @@ FusionRuntimeResult FusionLineRuntime::process(double now, std::span<uint32_t> o
     const bool fused = register_score_and_fuse_pair(
         pair, now, _config.quality, _config.registration, _selector, _workspace,
         std::span<uint32_t>(_staging), processed);
+    _diagnostics.last_registration_valid = processed.registration_valid;
+    _diagnostics.last_registration_confidence = processed.registration_confidence;
+    _diagnostics.last_registration_error = processed.registration_error;
 
     // If registration/quality fails, stage the freshest eligible member as the safe fallback.
     Candidate a = candidate(pair.a, true, now);
@@ -179,13 +261,6 @@ FusionRuntimeResult FusionLineRuntime::process(double now, std::span<uint32_t> o
   if (status != FusionPairStatus::NeedMore) ++_diagnostics.pair_rejections;
   const auto *a_head = _a.front();
   const auto *b_head = _b.front();
-  if (a_head && std::isfinite(a_head->completion_time_s) && _a_to_b.valid) {
-    _diagnostics.last_clock_offset_s = _a_to_b.offset_s;
-    _diagnostics.last_clock_drift_ppm = _a_to_b.drift_ppm;
-    _diagnostics.last_clock_uncertainty_s = _a_to_b.uncertainty_s;
-  } else if (b_head && !_a_to_b.valid) {
-    _diagnostics.last_clock_uncertainty_s = std::numeric_limits<double>::infinity();
-  }
   auto result = fallback(now, output, status != FusionPairStatus::NeedMore);
   if (result.output != FusionRuntimeOutput::None && status == FusionPairStatus::NeedMore)
     ++_diagnostics.fallback_wait_expiries;

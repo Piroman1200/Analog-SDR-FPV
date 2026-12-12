@@ -8,6 +8,7 @@
 #include <span>
 
 #include "fusion_line_pipeline.h"
+#include "fusion_live_clock_lock.h"
 
 namespace kp::fusion {
 
@@ -51,6 +52,11 @@ struct FusionRuntimeDiagnostics {
   double last_clock_offset_s = 0;
   double last_clock_drift_ppm = 0;
   double last_clock_uncertainty_s = 0;
+  uint64_t clock_observations = 0;
+  uint64_t clock_rejections = 0;
+  bool last_registration_valid = false;
+  float last_registration_confidence = 0;
+  float last_registration_error = 0;
 };
 
 // One fusion worker consumes two independently-fed decoder callbacks. push_a/push_b are
@@ -71,6 +77,7 @@ class FusionLineRuntime {
   FusionRuntimeResult process(double now_seconds, std::span<uint32_t> output) noexcept;
 
   const FusionRuntimeDiagnostics &diagnostics() const noexcept { return _diagnostics; }
+  FusionClockLockStatus clock_lock_status(double now_seconds) noexcept { return _live_clock.status(now_seconds); }
   size_t queue_depth_a() const noexcept { return _a.size(); }
   size_t queue_depth_b() const noexcept { return _b.size(); }
   uint64_t overflow_a() const noexcept { return _a.overflow_count(); }
@@ -92,6 +99,9 @@ class FusionLineRuntime {
   FusionLineQueue<kQueueCapacity> _a;
   FusionLineQueue<kQueueCapacity> _b;
   FusionClockCalibration _a_to_b;
+  FusionLiveClockLock _live_clock{};
+  bool _use_live_clock_lock = false;
+  uint64_t _clock_a_epoch = 0, _clock_b_epoch = 0;
   FusionRuntimeConfig _config;
   FusionLinePairer<kQueueCapacity> _pairer;
   RegionSelector _selector;

@@ -15,8 +15,7 @@ LineRegistrationResult register_decoded_lines(std::span<const uint32_t> a,
                                                std::span<const uint32_t> b,
                                                LineRegistrationOptions options) noexcept {
   LineRegistrationResult out{};
-  if (a.size() < 32 || a.size() > kFusionLineMaxWidth || a.size() != b.size() ||
-      options.max_shift_pixels < 1 ||
+  if (a.size() < 32 || a.size() != b.size() || options.max_shift_pixels < 1 ||
       options.max_shift_pixels > 32 || !std::isfinite(options.max_mean_luma_error) ||
       options.max_mean_luma_error <= 0 || !std::isfinite(options.min_unique_gap) ||
       options.min_unique_gap <= 0 || a.size() <= static_cast<std::size_t>(2 * options.max_shift_pixels + 8))
@@ -24,17 +23,6 @@ LineRegistrationResult register_decoded_lines(std::span<const uint32_t> a,
 
   const int width = static_cast<int>(a.size());
   const int margin = options.max_shift_pixels;
-
-  // Convert RGBX to luminance once per input row, not once per candidate shift.
-  // The registration loop evaluates up to 65 shifts, so this removes repeated per-pixel
-  // channel loads and weighted sums from the hot inner loop without allocating.
-  std::array<uint8_t, kFusionLineMaxWidth> luma_a{}, luma_b{};
-  for (int x = 0; x < width; ++x) {
-    const auto index = static_cast<std::size_t>(x);
-    luma_a[index] = luma(a[index]);
-    luma_b[index] = luma(b[index]);
-  }
-
   float best = std::numeric_limits<float>::infinity();
   float second = std::numeric_limits<float>::infinity();
   int best_shift = 0;
@@ -43,10 +31,8 @@ LineRegistrationResult register_decoded_lines(std::span<const uint32_t> a,
     uint64_t sum = 0;
     std::size_t count = 0;
     for (int x = margin; x < width - margin; x += sample_step) {
-      const auto ax = static_cast<std::size_t>(x);
-      const auto bx = static_cast<std::size_t>(x + shift);
-      sum += static_cast<uint64_t>(std::abs(static_cast<int>(luma_a[ax]) -
-                                             static_cast<int>(luma_b[bx])));
+      sum += static_cast<uint64_t>(std::abs(static_cast<int>(luma(a[static_cast<std::size_t>(x)])) -
+                                             static_cast<int>(luma(b[static_cast<std::size_t>(x + shift)]))));
       ++count;
     }
     if (!count) return out;
@@ -98,6 +84,10 @@ bool register_score_and_fuse_pair(const FusionLinePair &pair,
   const auto b = std::span<const uint32_t>(pair.b->pixels.data(), static_cast<std::size_t>(pair.b->width));
   const auto registration = register_decoded_lines(a, b, registration_options);
   if (!registration.valid) return false;
+  // Preserve registration diagnostics even if quality scoring later rejects the pair.
+  result.registration_valid = true;
+  result.registration_confidence = registration.confidence;
+  result.registration_error = registration.mean_luma_error;
 
   LineQualityMetadata ma{}, mb{};
   const auto fill = [&](LineQualityMetadata &m, const FusionLineRecord &r, double t) {

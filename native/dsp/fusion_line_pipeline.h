@@ -47,6 +47,8 @@ struct FusionLineProcessResult {
   float registration_error = 0;
   double pair_skew_s = 0;
   double pair_uncertainty_s = 0;
+  // Registration can succeed even when the subsequent quality gate rejects fusion.
+  bool registration_valid = false;
 };
 
 // Processes one already-paired row. The output is the registered overlap, left-aligned at x=0.
