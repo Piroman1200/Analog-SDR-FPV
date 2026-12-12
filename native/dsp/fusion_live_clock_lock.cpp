@@ -97,6 +97,7 @@ bool FusionLiveClockLock::observe(const FusionLineRecord &a, const FusionLineRec
       _b_decoder_generation != b.decoder_generation) {
     _count = _next = 0;
     _fit_valid = false;
+    _reference_s = _offset_s = _drift_ppm = _residual_rms_s = _last_correlation = 0;
     _generation_known = true;
     _a_input_generation = a.input_generation; _a_decoder_generation = a.decoder_generation;
     _b_input_generation = b.input_generation; _b_decoder_generation = b.decoder_generation;
@@ -109,6 +110,7 @@ bool FusionLiveClockLock::observe(const FusionLineRecord &a, const FusionLineRec
       now_s - _last_observation_now > _config.maximum_holdover_s)) {
     _count = _next = 0;
     _fit_valid = false;
+    _reference_s = _offset_s = _drift_ppm = _residual_rms_s = _last_correlation = 0;
     _last_pair_known = false;
   }
   // Queue heads can be presented repeatedly by the runtime. Count each row correspondence once.
