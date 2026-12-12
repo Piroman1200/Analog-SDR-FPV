@@ -28,7 +28,9 @@ struct Status {
   const Mode *mode = &k720p60;  // the VTX's mode, as its frames settled it (VtxMode; never null)
 };
 
-// Seconds spent per stage (hdz_replay --bench).
+// Seconds spent per stage (hdz_replay --bench). The front end's are of push and push_resampled; one fed by push_sync
+// and equalize, as the radio's two threads feed it, counts none: reading the clock twice a symbol on either side was
+// 3 to 5 % of each thread on an LG G7.
 struct Profile {
   double resample = 0, sync_fft = 0, equalize = 0, blocks = 0, colour = 0;
 };
@@ -46,13 +48,16 @@ struct EqIn {
   uint8_t ph;
   uint64_t sym;  // which symbol since the lock `band` is of
   float h2r[NC], h2i[NC], cnt[NC];
-  std::complex<float> band[NB];
+  union { std::complex<float> band[NB]; };  // (a union: EqIn())
   uint8_t ants;    // 1 or 2 (Symbol only)
   float dc;        // the samples' 0 Hz (the adapter's DC) as a carrier of the band, by the tuning and the carrier loop
   float noise[2];  // per antenna: power on the empty centre carriers, a running mean
   float h2r_b[NC], h2i_b[NC];
-  std::complex<float> band_b[NB];
-  EqIn() {}  // nothing zeroed: 8.5 kB (17 kB with two antennas), 25 600 a second
+  union { std::complex<float> band_b[NB]; };
+  // Nothing set: 8.5 kB (17 kB with two antennas), 25 600 a second. The bands are each a union's member because an
+  // array of std::complex is zeroed when it is made (its constructor's), and a union's member is not made at all: as
+  // plain members they were 14 kB of zeros for every symbol the sync side made, 3 to 6 % of its thread on an LG G7.
+  EqIn() {}
 };
 
 class FrontEnd {
@@ -126,7 +131,7 @@ class FrontEnd {
   // where the VTX's centre sits in the samples (Status::carrier_hz): what the resampler and the carrier loop take out,
   // and a carrier (the transmitter's centre is one carrier above ours: ofdm.K)
   double carrier_hz() const { return offset_hz_ + cfo_ + sp_; }
-  void equalize_in(const EqIn &in, const FrameFn &on_frame);
+  void equalize_in(const EqIn &in, const FrameFn &on_frame, bool timed);  // timed: its time goes to prof_
   // Symbol s equalized, into eq_ but for its scale. sec: the second antenna's band and sums and both antennas'
   // noise, or null; dc: EqIn::dc
   struct SecondIn {
