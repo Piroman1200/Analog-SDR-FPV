@@ -409,7 +409,7 @@ JNIEXPORT void JNICALL Java_com_fpvdroid_app_Native_recordOpticalFrameCommit(
 // Drain at most max_rows compact decoded-line observations. The decode callback never enters JNI;
 // JSON formatting and allocation happen only on this caller/polling thread.
 JNIEXPORT jstring JNICALL Java_com_fpvdroid_app_Native_opticalLines(JNIEnv *env, jclass, jint max_rows) {
-  const size_t limit = static_cast<size_t>(std::clamp(max_rows, 1, 128));
+  const size_t limit = static_cast<size_t>(std::clamp(max_rows, 1, 512));
   std::string out = "{\"dropped\":" + std::to_string(g_optical_lines.dropped()) + ",\"rows\":[";
   OpticalLineSample sample;
   bool comma = false;
