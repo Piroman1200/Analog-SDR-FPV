@@ -157,6 +157,50 @@ bool test_invalid_calibration_and_stale_rows(){
   kp::FusionLinePairer<4> stale(a,b,{0,0,0,0,true},{0.0015,0.0005,0.0001});
   return check(stale.next(2.0,p0)==kp::FusionPairStatus::DroppedSkew,"stale rows rejected");
 }
+bool test_comb_delayed_source_time_is_not_mistaken_for_stale_completion(){
+  std::array<uint32_t,720> px{};
+  kp::FusionLineQueue<4> a,b;
+  auto la=line(px,0.900,0), lb=line(px,0.9001,0);
+  la.row_completion_time_estimate=1.0002;
+  lb.row_completion_time_estimate=1.0003;
+  if(!check(a.push(la)&&b.push(lb),"enqueue comb-delayed but recently completed rows"))return false;
+  kp::FusionLinePairer<4> p(a,b,{0,0,0,0,true});
+  kp::FusionLinePair pair;
+  if(!check(p.next(1.01,pair)==kp::FusionPairStatus::Pair,
+            "old source-line origin is allowed when completed rows are fresh"))return false;
+  if(!check(std::abs(pair.skew_s)<0.0002,
+            "comb delay does not alter source-line correspondence skew"))return false;
+  return check(p.consume_pair(),"comb-delayed pair releases normally");
+}
+bool test_completion_timestamp_freshness_is_enforced(){
+  std::array<uint32_t,720> px{};
+  {
+    kp::FusionLineQueue<4> a,b;
+    auto la=line(px,1.0,0), lb=line(px,1.0001,0);
+    la.row_completion_time_estimate=1.0002;
+    lb.row_completion_time_estimate=1.0201; // source time is current, completed row is in the future
+    if(!check(a.push(la)&&b.push(lb),"enqueue future-completion test rows"))return false;
+    kp::FusionLinePairer<4> p(a,b,{0,0,0,0,true});
+    kp::FusionLinePair pair;
+    if(!check(p.next(1.01,pair)==kp::FusionPairStatus::DroppedSkew,
+              "future completion timestamp rejects otherwise matching source times"))return false;
+    if(!check(a.size()==1&&b.size()==0,
+              "only the row with the invalid future completion timestamp is evicted"))return false;
+  }
+  {
+    kp::FusionLineQueue<4> a,b;
+    auto la=line(px,1.0,0), lb=line(px,1.0001,0);
+    la.row_completion_time_estimate=1.0002;
+    lb.row_completion_time_estimate=1.0003;
+    if(!check(a.push(la)&&b.push(lb),"enqueue stale-completion test rows"))return false;
+    kp::FusionLinePairer<4> p(a,b,{0,0,0,0,true});
+    kp::FusionLinePair pair;
+    if(!check(p.next(1.2,pair)==kp::FusionPairStatus::DroppedSkew,
+              "stale completion timestamps reject old source lines"))return false;
+    return check(a.size()==0&&b.size()==0,"both stale completed rows are evicted");
+  }
+  return true;
+}
 }
 int main(){
  if(!test_pair_with_clock_offset_and_drift()||!test_mismatch_and_skew_drop()||
@@ -164,6 +208,8 @@ int main(){
     !test_queue_is_bounded_and_validates_input()||!test_generation_change_flushes_both_queues()||
     !test_generation_change_is_signalled_when_new_row_overflows()||
     !test_invalid_first_row_still_signals_generation_change()||
-    !test_generation_change_invalidates_inflight_pair()||!test_invalid_calibration_and_stale_rows())return 1;
+    !test_generation_change_invalidates_inflight_pair()||!test_invalid_calibration_and_stale_rows()||
+    !test_completion_timestamp_freshness_is_enforced()||
+    !test_comb_delayed_source_time_is_not_mistaken_for_stale_completion())return 1;
  std::cout<<"Fusion line-pairer tests passed\n";return 0;
 }
