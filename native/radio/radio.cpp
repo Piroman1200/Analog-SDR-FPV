@@ -985,6 +985,9 @@ void Radio::decode_loop() {
       snapshot.queue_depth_b = blk.fusion_context->runtime.queue_depth_b();
       snapshot.overflow_a = blk.fusion_context->runtime.overflow_a();
       snapshot.overflow_b = blk.fusion_context->runtime.overflow_b();
+      const double status_now_s = std::chrono::duration<double>(
+          std::chrono::steady_clock::now().time_since_epoch()).count();
+      snapshot.clock_state = blk.fusion_context->runtime.clock_lock_status(status_now_s).state;
       snapshot.diagnostics = blk.fusion_context->runtime.diagnostics();
       {
         std::lock_guard<std::mutex> l(_m);
