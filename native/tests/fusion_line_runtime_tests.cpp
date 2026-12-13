@@ -129,6 +129,46 @@ bool test_stale_and_future_rows_never_fallback() {
                "future row is rejected");
 }
 
+bool test_live_clock_acquisition_consumes_matching_rows_in_lockstep() {
+  kp::fusion::FusionLineRuntime runtime({});
+  std::array<uint32_t, 720> a{}, b{}, output{};
+  uint32_t state = 0x12345678u;
+  for (auto &pixel : a) {
+    state = state * 1664525u + 1013904223u;
+    const uint32_t y = (state >> 24) & 0xffu;
+    pixel = 0xff000000u | (y << 16) | (y << 8) | y;
+  }
+  b = a;
+
+  double now = 10.0;
+  for (int i = 0; i < 10; ++i) {
+    const double source_a = 100.0 + i * 0.025;
+    const double source_b = source_a + 0.003 + i * 0.025 * 150e-6;
+    const double arrival_a = 10.0 + i * 0.025;
+    const double arrival_b = arrival_a + 0.0001;
+    if (!check(runtime.push_a(line(a, source_a, source_a + 0.0002, i), arrival_a),
+               "enqueue A acquisition row")) return false;
+    if (!check(runtime.push_b(line(b, source_b, source_b + 0.0002, i), arrival_b),
+               "enqueue B acquisition row")) return false;
+
+    now = arrival_b + 0.001;
+    const auto result = runtime.process(now, output);
+    if (!check(result.output == kp::fusion::FusionRuntimeOutput::SingleB ||
+               result.output == kp::fusion::FusionRuntimeOutput::Fused,
+               "matched acquisition row produces safe output")) return false;
+    if (!check(runtime.queue_depth_a() == 0 && runtime.queue_depth_b() == 0,
+               "both matching queue heads advance together during acquisition")) return false;
+  }
+
+  const auto lock = runtime.clock_lock_status(now);
+  if (!check(lock.state == kp::fusion::FusionClockLockState::Locked,
+             "matching rows accumulate enough observations to lock relative clocks")) return false;
+  if (!check(runtime.diagnostics().clock_observations >= 8,
+             "clock fit receives the required independent row observations")) return false;
+  return check(runtime.diagnostics().fused_rows > 0,
+               "rows fuse after the relative clock mapping becomes valid");
+}
+
 bool test_unlocked_live_clock_uses_b_fallback() {
   kp::fusion::FusionLineRuntime runtime({});
   std::array<uint32_t, 720> pixels{}, output{};
