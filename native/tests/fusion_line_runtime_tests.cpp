@@ -151,6 +151,25 @@ bool test_a_fallback_requires_clock_mapping() {
   return check(result.output == kp::fusion::FusionRuntimeOutput::None,
                "uncalibrated A timestamp is not compared with B clock");
 }
+
+bool test_a_waits_for_b_then_uses_shared_host_clock_fallback() {
+  kp::fusion::FusionRuntimeConfig config;
+  config.allow_unaligned_a_fallback = true;
+  kp::fusion::FusionLineRuntime runtime({}, config);
+  std::array<uint32_t, 720> pixels{}, output{};
+  pixels.fill(0x00040506u);
+  if (!check(runtime.push_a(line(pixels, 60.0, 60.0002, 4)), "enqueue A row for shared clock")) return false;
+  const auto early = runtime.process(60.001, output);
+  if (!check(early.output == kp::fusion::FusionRuntimeOutput::None &&
+             runtime.queue_depth_a() == 1,
+             "A is retained briefly while the matching B callback is pending")) return false;
+  const auto late = runtime.process(60.005, output);
+  if (!check(late.output == kp::fusion::FusionRuntimeOutput::SingleA,
+             "A becomes eligible after the bounded wait using its explicit host clock")) return false;
+  return check(late.width == 720 && output[0] == pixels[0] &&
+               runtime.diagnostics().fallback_a_rows == 1,
+               "A fallback is copied and counted");
+}
 }  // namespace
 
 int main() {
@@ -159,7 +178,8 @@ int main() {
       !test_successful_pair_reports_registration_confidence() ||
       !test_stale_and_future_rows_never_fallback() ||
       !test_unlocked_live_clock_uses_b_fallback() ||
-      !test_a_fallback_requires_clock_mapping()) return 1;
+      !test_a_fallback_requires_clock_mapping() ||
+      !test_a_waits_for_b_then_uses_shared_host_clock_fallback()) return 1;
   std::cout << "Fusion line runtime tests passed\n";
   return 0;
 }
