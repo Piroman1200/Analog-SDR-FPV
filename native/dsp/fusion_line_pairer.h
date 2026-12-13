@@ -221,30 +221,25 @@ class FusionLinePairer {
       // the completed row became available. Freshness/future checks must use completion time
       // (mapped through the same clock transform), otherwise a row with an old source-line
       // timestamp and a future/stale completion timestamp can be accepted as current.
-      const double completion_a = _clock.to_common(a->completion_time_s);
-      const double completion_b = b->completion_time_s;
+      const double arrival_a = a->arrival_time_s;
+      const double arrival_b = b->arrival_time_s;
       if (!std::isfinite(ta) || !std::isfinite(tb) ||
-          !std::isfinite(completion_a) || !std::isfinite(completion_b)) {
+          !std::isfinite(arrival_a) || !std::isfinite(arrival_b)) {
         _a.pop(); _b.pop();
         return FusionPairStatus::InvalidClock;
       }
-      const bool a_completion_invalid =
-          now_s - completion_a > _cfg.max_age_s ||
-          completion_a > now_s + _cfg.max_skew_s;
-      const bool b_completion_invalid =
-          now_s - completion_b > _cfg.max_age_s ||
-          completion_b > now_s + _cfg.max_skew_s;
-      if (a_completion_invalid || b_completion_invalid) {
-        if (a_completion_invalid) _a.pop();
-        if (b_completion_invalid) _b.pop();
-        return FusionPairStatus::DroppedSkew;
-      }
-      // Source-line time may intentionally precede completion by the decoder's comb-row
-      // delay. Do not apply the queue freshness limit to that origin timestamp; completion
-      // time above is the age of the available row. Source time still must not be in the future.
-      if (ta > now_s + _cfg.max_skew_s || tb > now_s + _cfg.max_skew_s) {
-        if (ta > now_s + _cfg.max_skew_s) _a.pop();
-        if (tb > now_s + _cfg.max_skew_s) _b.pop();
+      // Source timestamps are compared only after the explicit A-to-B calibration.
+      // Freshness and future checks use host callback-arrival timestamps, never a
+      // receiver-local source clock compared directly with the host's steady clock.
+      const bool a_arrival_invalid =
+          now_s - arrival_a > _cfg.max_age_s ||
+          arrival_a > now_s + _cfg.max_skew_s;
+      const bool b_arrival_invalid =
+          now_s - arrival_b > _cfg.max_age_s ||
+          arrival_b > now_s + _cfg.max_skew_s;
+      if (a_arrival_invalid || b_arrival_invalid) {
+        if (a_arrival_invalid) _a.pop();
+        if (b_arrival_invalid) _b.pop();
         return FusionPairStatus::DroppedSkew;
       }
       if (a->pal != b->pal || a->field_parity != b->field_parity ||
