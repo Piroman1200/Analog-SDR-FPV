@@ -50,6 +50,7 @@ class OpticalMeasurement {
   OpticalCorrelationResult _last_first{}, _last_full{};
   uint64_t _seen_generation_resets = 0;
   void next_run();
+  void consume_observation(const OpticalRoiObservation &observation);
 };
 
 }  // namespace kp
