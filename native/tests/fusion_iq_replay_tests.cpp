@@ -75,6 +75,7 @@ bool replay_standard(const Tv &tv) {
   std::array<uint32_t, kp::kFusionLineMaxWidth> output{};
   size_t lines_a = 0, lines_b = 0, outputs = 0;
   bool dropped_b_row = false;
+  bool clock_locked_for_drop = false;
   bool fused_after_drop_in_same_field = false;
   uint64_t same_field_fused_rows = 0;
   int64_t max_fused_row_in_dropped_field = -1;
@@ -95,9 +96,11 @@ bool replay_standard(const Tv &tv) {
         kFs, 5e6, [](const Frame &) {}, DecoderOpts{}, PictureOpts{},
         [path_ptr, line_count_ptr, &dropped_b_row, &dropped_b_picture_row,
          &dropped_b_field_parity, &dropped_b_field_sequence, &queue_rejected,
-         &runtime, lane_a](const CompletedLine &line) {
+         &clock_locked_for_drop, &runtime, lane_a](const CompletedLine &line) {
           ++(*line_count_ptr);
-          if (!lane_a && !dropped_b_row && *line_count_ptr == 50) {
+          // Do not spend the recovery window while the runtime is still acquiring its
+          // minimum-span clock fit. Drop a row only after fusion is already clock-locked.
+          if (!lane_a && !dropped_b_row && clock_locked_for_drop && line.picture_row >= 50) {
             dropped_b_row = true;
             dropped_b_picture_row = line.picture_row;
             dropped_b_field_parity = line.field_parity;
@@ -158,13 +161,14 @@ bool replay_standard(const Tv &tv) {
         return false;
       }
     }
+    clock_locked_for_drop = runtime.clock_lock_status(process_now).state == kp::FusionClockLockState::Locked;
   }
 
   const double host_end = 200.0 + static_cast<double>(signal.d.size() - 1) / kFs + 0.003;
   const auto status = runtime.clock_lock_status(host_end);
   const auto &diag = runtime.diagnostics();
   if (!fused_after_drop_in_same_field) {
-    std::fprintf(stderr, "%s dropped B identity: field=%llu parity=%d row=%lld; same-field fused=%llu max-row=%lld; fused field-sequence range=%llu..%llu\\n",
+    std::fprintf(stderr, "%s dropped B identity: field=%llu parity=%d row=%lld; same-field fused=%llu max-row=%lld; fused field-sequence range=%llu..%llu\n",
                  tv.std.name, static_cast<unsigned long long>(dropped_b_field_sequence),
                  dropped_b_field_parity, static_cast<long long>(dropped_b_picture_row),
                  static_cast<unsigned long long>(same_field_fused_rows),
