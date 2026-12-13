@@ -2,7 +2,8 @@
 
 namespace kp {
 
-OpticalMeasurement::OpticalMeasurement(Config config) : _roi(config.roi), _seed(config.seed) {
+OpticalMeasurement::OpticalMeasurement(Config config)
+    : _roi(config.roi), _seed(config.seed), _initial_seed(config.seed) {
   _session.begin_next_run(_seed);
 }
 
@@ -45,6 +46,12 @@ void OpticalMeasurement::push_line(const OpticalLineSample &line) {
 
 bool OpticalMeasurement::finish_run() {
   const bool accepted = _session.finish_run();
+  // finish_run() is followed by a reset for the next sample. Preserve this attempt's
+  // correlation diagnostics separately so callers can display its confidence alongside
+  // the cumulative median/MAD summary after the active correlators have been reset.
+  const auto completed = _session.summary();
+  _last_first = completed.first_pixel.latest;
+  _last_full = completed.full_frame.latest;
   next_run();
   return accepted;
 }
@@ -52,10 +59,21 @@ bool OpticalMeasurement::finish_run() {
 void OpticalMeasurement::abort_run() { next_run(); }
 
 void OpticalMeasurement::clear() {
+  _seed = _initial_seed;
   _session.clear();
+  _session.begin_next_run(_seed);
   _roi.reset();
   _stats = {};
+  _last_first = {};
+  _last_full = {};
   _seen_generation_resets = _roi.generation_resets();
+}
+
+OpticalSessionSummary OpticalMeasurement::summary() const {
+  auto out = _session.summary();
+  out.first_pixel.latest = _last_first;
+  out.full_frame.latest = _last_full;
+  return out;
 }
 
 }  // namespace kp

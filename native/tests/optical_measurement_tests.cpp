@@ -42,7 +42,7 @@ void feed(kp::OpticalMeasurement &m, double delay, double from, double to, uint6
       m.push_line(line(field, r, white_at(t, delay) ? 235 : 16, t, stream, decoder));
     }
 }
-bool full_run_recovers_delay_and_next_run_starts_clean() {
+bool full_run_recovers_delay_and_preserves_last_quality() {
   kp::OpticalMeasurement m(cfg());
   if (!check(m.valid(), "valid config")) return false;
   for (int i = 0; i < 56; ++i) if (!m.record_presented(transition_time(i), (i & 1) == 0)) return false;
@@ -56,7 +56,14 @@ bool full_run_recovers_delay_and_next_run_starts_clean() {
   if (!check(s.completed_runs == 1 && std::abs(s.first_pixel.samples.median_ms - 150.0) <= 4.0 &&
                  std::abs(s.full_frame.samples.median_ms - 150.0) <= 5.0,
              "median recovers the injected 150 ms delay (synthetic only)")) return false;
-  return check(!m.finish_run(), "the next run starts clean and, with no data, yields nothing");
+  if (!check(s.first_pixel.latest.valid && s.full_frame.latest.valid &&
+                 s.first_pixel.latest.agreement >= 0.82 && s.full_frame.latest.agreement >= 0.82 &&
+                 s.first_pixel.latest.peak_margin > 0.0 && s.full_frame.latest.peak_margin > 0.0,
+             "last completed run retains correlation quality after next-run reset")) return false;
+  if (!check(!m.finish_run(), "the next run starts clean and, with no data, yields nothing")) return false;
+  const auto after_empty = m.summary();
+  return check(!after_empty.first_pixel.latest.valid && !after_empty.full_frame.latest.valid,
+               "an empty subsequent attempt replaces the prior attempt's quality diagnostics");
 }
 bool no_presented_timestamps_means_no_result() {
   kp::OpticalMeasurement m(cfg());
@@ -84,7 +91,10 @@ bool abort_and_clear_keep_state_consistent() {
   m.abort_run();
   if (!check(!m.finish_run(), "an aborted run leaves nothing to evaluate")) return false;
   m.clear();
-  return check(m.stats().lines_in == 0 && m.summary().completed_runs == 0, "clear resets stats and samples");
+  const auto s = m.summary();
+  return check(m.stats().lines_in == 0 && s.completed_runs == 0 &&
+                   !s.first_pixel.latest.valid && !s.full_frame.latest.valid,
+               "clear resets statistics, samples and retained diagnostics");
 }
 bool invalid_config_is_inert() {
   auto c = cfg(); c.roi.bin_end = 99;
@@ -94,7 +104,7 @@ bool invalid_config_is_inert() {
 }
 }  // namespace
 int main() {
-  bool ok = full_run_recovers_delay_and_next_run_starts_clean();
+  bool ok = full_run_recovers_delay_and_preserves_last_quality();
   ok = no_presented_timestamps_means_no_result() && ok;
   ok = source_restart_discards_the_run() && ok;
   ok = abort_and_clear_keep_state_consistent() && ok;
