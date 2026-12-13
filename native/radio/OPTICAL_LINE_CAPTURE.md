@@ -13,11 +13,14 @@ This document describes the current bounded Android/JNI path for the LAT-001 opt
 
 ## Current ROI and metric semantics
 
-The current UI uses a fixed, documented ROI because guided alignment/automatic target localization is not implemented yet:
+The UI now performs a guided automatic ROI alignment before starting a measurement:
 
-- Field-local decoded picture rows [100, 132).
-- Horizontal luma bins [8, 22) out of 32. This ends before the lower-right live-video inset.
-- Each field must provide all 32 distinct rows with valid identity, sync, samples, timestamps and consistent known parity. Mixed/unknown parity, duplicates, stale/invalid rows and undecided luminance are rejected.
+- The user aims the camera at the alternating black/white target and holds it steady during a separate 56-transition calibration sequence.
+- The Android overlay accumulates per-cell minimum/maximum luma over decoded field-local rows and all 32 horizontal bins. Only identity-valid, sync-locked, non-holdover, pixel-valid, timestamped rows with known parity are considered.
+- A cell is responsive only when at least two samples span 48 luma levels. The detector selects the largest contiguous responsive rectangle, trims one cell from its border to avoid edge blending, and requires at least 12 rows by 4 bins.
+- The resulting field-local row and horizontal-bin bounds are passed into the native observer. No fixed row origin or hard-coded inset location is assumed.
+- If no sufficiently large contiguous region is found, alignment fails visibly and the user can retry; the app does not fall back to guessed coordinates.
+- During measurement, each field must still provide all distinct rows in the detected ROI with valid identity, sync, samples, timestamps and consistent known parity. Mixed/unknown parity, duplicates, stale/invalid rows and undecided luminance are rejected.
 
 The two displayed measurements are deliberately named to avoid overstating their precision:
 
@@ -39,7 +42,7 @@ Consequently, all reported values are labelled **optical loopback** and include 
 
 ## Remaining acceptance work
 
-- Add guided ROI alignment or validated automatic target localization; the current fixed field-row ROI may not match every camera framing or decoder standard.
+- Validate the automatic contrast-based ROI detector against physical cameras, aspect ratios, decoder standards, low-light scenes and picture-in-picture layouts. The current detector deliberately fails closed when it cannot find a sufficiently large responsive rectangle.
 - Implement parity-aware two-field ROI reconstruction before reporting true full-frame completion.
 - Obtain a trustworthy app-window present-fence/panel presentation timestamp where supported, or explicitly characterize the frame-commit proxy's uncertainty on each device.
 - Add broader Android UI/lifecycle tests for source loss, interruption, repeated runs and restoration, then run exact-head Android/native CI.
