@@ -9,6 +9,7 @@
 // (github.com/scerstt/PlayRX, GPL-2.0), a Windows receiver built on kepyur. HDZero is kepyur's own (its decoder is
 // dsp/hdz, its half of the radio hdz_watch.h).
 #pragma once
+#include <array>
 #include <atomic>
 #include <cmath>
 #include <condition_variable>
