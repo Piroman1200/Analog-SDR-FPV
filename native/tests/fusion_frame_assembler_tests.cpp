@@ -1,6 +1,7 @@
 #include "fusion_frame_assembler.h"
 
 #include <array>
+#include <cmath>
 #include <cstdint>
 #include <iostream>
 #include <vector>
