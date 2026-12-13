@@ -628,7 +628,7 @@ class MainActivity : Activity(), MenuView.Listener, UsbLink.Events {
         }
         opticalPollHandler?.removeCallbacks(opticalPoll)
         opticalPollHandler?.post(opticalPoll)
-        engine.log("optical: target preview opened; JNI ROI measurement is armed on Run")
+        engine.log("optical: target preview opened; guided decoder-raster ROI alignment is required before measurement")
     }
 
     private fun stopOpticalLatencyPreview() {
