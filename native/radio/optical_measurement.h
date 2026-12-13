@@ -6,7 +6,7 @@
 #include <cstdint>
 
 #include "optical_roi_observer.h"
-#include "optical_session.h"
+#include "../render/optical_session.h"
 
 namespace kp {
 
