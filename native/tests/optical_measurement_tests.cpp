@@ -79,11 +79,13 @@ bool finish_run_flushes_the_final_buffered_field() {
 
 bool full_frame_requires_adjacent_opposite_parity_fields() {
   kp::OpticalMeasurement m(cfg());
+  if (!m.record_presented(0.5, false) || !m.record_presented(0.8, true) ||
+      !m.record_presented(1.0, false)) return false;
   // First two fields deliberately claim the same parity. They must not be paired.
   for (int field = 1; field <= 3; ++field) {
     const int parity = field == 3 ? 1 : 0;
     for (int row = 100; row < 132; ++row) {
-      auto sample = line(static_cast<uint64_t>(field), row, 230,
+      auto sample = line(static_cast<uint64_t>(field), row, 16,
                          2.0 + field * 0.02 + (row - 100) * 64e-6);
       sample.field_parity = static_cast<int8_t>(parity);
       m.push_line(sample);
