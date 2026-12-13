@@ -12,6 +12,7 @@ void OpticalMeasurement::next_run() {
   // seed stable so every bounded run starts with the same reproducible state sequence.
   _session.begin_next_run(_seed);
   _roi.reset();
+  _pending_field_valid = false;
   _seen_generation_resets = _roi.generation_resets();
 }
 
@@ -27,22 +28,54 @@ void OpticalMeasurement::push_line(const OpticalLineSample &line) {
   OpticalRoiObservation obs;
   const bool field_done = _roi.push(line, obs);
   if (_roi.generation_resets() != _seen_generation_resets) {
-    // The source or decoder restarted: the run's transitions and observations are from different
-    // streams, so nothing from it may be correlated. Discard the run; never splice across a restart.
+    // A source restart invalidates both correlators and any half-frame awaiting its opposite field.
     ++_stats.invalidated_runs;
     _session.begin_next_run(_seed);
+    _pending_field_valid = false;
     _seen_generation_resets = _roi.generation_resets();
-    return;  // the finished field belonged to the discarded stream
+    return;
   }
-  if (!field_done) return;
+  if (field_done) consume_observation(obs);
+}
+
+void OpticalMeasurement::consume_observation(const OpticalRoiObservation &obs) {
   if (obs.first_valid) {
     if (_session.observe_first_pixel(obs.first_time_s, obs.first_white)) ++_stats.first_observations;
     else ++_stats.rejected_observations;
   }
-  if (obs.full_valid) {
-    if (_session.observe_full_frame(obs.full_time_s, obs.full_white)) ++_stats.full_observations;
-    else ++_stats.rejected_observations;
+
+  if (!obs.full_valid || (obs.field_parity != 0 && obs.field_parity != 1)) {
+    _pending_field_valid = false;
+    return;
   }
+
+  // A reconstructed frame is complete only after two adjacent, complete fields with
+  // opposite parity and the same target state. Never pair across a dropped/invalid field,
+  // source restart, sequence gap, or a target transition between fields.
+  const bool adjacent = _pending_field_valid &&
+      _pending_stream == obs.stream_generation &&
+      _pending_decoder == obs.decoder_generation &&
+      _pending_sequence != UINT64_MAX && obs.field_sequence == _pending_sequence + 1 &&
+      _pending_parity != obs.field_parity;
+  const bool same_state = adjacent && _pending_white == obs.full_white;
+  if (same_state) {
+    const double completed_s = obs.full_time_s > _pending_completion_s
+        ? obs.full_time_s : _pending_completion_s;
+    if (_session.observe_full_frame(completed_s, obs.full_white)) ++_stats.full_observations;
+    else ++_stats.rejected_observations;
+    _pending_field_valid = false;  // non-overlapping pairs: each field contributes once
+    return;
+  }
+
+  // This field can be the first half of a new pair. A same-parity or non-adjacent
+  // previous field is discarded; this field becomes the new candidate.
+  _pending_field_valid = true;
+  _pending_stream = obs.stream_generation;
+  _pending_decoder = obs.decoder_generation;
+  _pending_sequence = obs.field_sequence;
+  _pending_parity = obs.field_parity;
+  _pending_white = obs.full_white;
+  _pending_completion_s = obs.full_time_s;
 }
 
 bool OpticalMeasurement::finish_run() {
@@ -50,20 +83,7 @@ bool OpticalMeasurement::finish_run() {
   // bounded PRBS sequence there may be no next field, so finalize and consume the tail
   // before evaluating either correlator.
   OpticalRoiObservation final_observation;
-  if (_roi.flush(final_observation)) {
-    if (final_observation.first_valid) {
-      if (_session.observe_first_pixel(final_observation.first_time_s, final_observation.first_white))
-        ++_stats.first_observations;
-      else
-        ++_stats.rejected_observations;
-    }
-    if (final_observation.full_valid) {
-      if (_session.observe_full_frame(final_observation.full_time_s, final_observation.full_white))
-        ++_stats.full_observations;
-      else
-        ++_stats.rejected_observations;
-    }
-  }
+  if (_roi.flush(final_observation)) consume_observation(final_observation);
   const bool accepted = _session.finish_run();
   const auto completed = _session.summary();
   _last_first = completed.first_pixel.latest;
