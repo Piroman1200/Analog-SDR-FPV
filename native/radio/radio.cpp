@@ -730,9 +730,12 @@ void Radio::handle_watch(Bank &b) {
   }
   if (!b.tuned_to(req, wsdr::Receiver::rate_of(req_rate))) return;  // (the rate: a fallback's change of it)
   const int64_t t = now_ms();
+  // Apply a diversity-mode change before deciding which decoder topology to construct.
+  take_diversity(b.fs);
   // the decoder for this stream, and whether 40 MS/s is holding up (a restart now, blocks lost lately)
   bool give_up = false;
-  if (!_fe || b.fs != _fe_fs || b.shift_hz != _fe_shift) new_front_end(b);
+  const bool topology_changed = fusion_paths() != static_cast<bool>(_fe_b);
+  if (!_fe || topology_changed || b.fs != _fe_fs || b.shift_hz != _fe_shift) new_front_end(b);
   else if (b.gen != _watch_gen) give_up = stream_restarted(b, t);
   if (_fe && _line_identity.valid && _line_identity.input_stream_generation != b.gen)
     _line_identity.input_stream_generation = b.gen;
@@ -747,7 +750,8 @@ void Radio::handle_watch(Bank &b) {
   _watch_gen = b.gen;
   _watch_seq = b.seq;
   _iqb_fresh = false;
-  take_diversity(b.fs);
+  const double at_db = _stamps.of(b.gain_db, b.gen, _gain.asked_db());  // (< 0: not known)
+  const bool repair = _repair.wanted(b.shift_hz);
   if (fusion_paths()) {
     // Do not run Combiner here: its A/B IQ lanes are observations to independent decoders.
     GainControl::Looked looked[2];
@@ -765,8 +769,6 @@ void Radio::handle_watch(Bank &b) {
   // The stream for the discriminator, into _iq. What reads a path as it came in, or changes it ahead of the
   // combiner, has the paths laid out whole first: the live SNR's spectrum while one is being taken, a recording,
   // the repair. The rest of the time the combiner takes both paths from the bank's words itself.
-  const double at_db = _stamps.of(b.gain_db, b.gen, _gain.asked_db());  // (< 0: not known)
-  const bool repair = _repair.wanted(b.shift_hz);
   if (both_paths() && !repair && !snr_due(t) && !_rec.wanted())
     watch_from_words(b, at_db, t);
   else
@@ -820,6 +822,7 @@ void Radio::take_diversity(double fs) {
   _combiner.reset(fs, d == Diversity::Best);
   KP_LOGI("radio: video antennas %s", d == Diversity::Combine ? "A + B combined"
                                       : d == Diversity::Best  ? "the cleaner of A and B"
+                                      : d == Diversity::Fusion ? "A/B independently decoded (same-frequency fusion)"
                                                               : "A only");
 }
 
@@ -886,22 +889,25 @@ void Radio::demod_for_fusion_decoders(bool gap, double t_sampled) {
 void Radio::decode_loop() {
   boost_thread("decode");
   CoreKeeper cores("decode", _fast_cores);
-  std::shared_ptr<FrontEnd> cur;
-  LineSinkIdentity cur_line_identity{};
+  std::shared_ptr<FrontEnd> current[2];
+  LineSinkIdentity current_identity[2]{};
+  std::shared_ptr<FusionDecodeContext> current_fusion;
   double busy = 0;
   int64_t t0 = now_ms();
   while (!_stop) {
     DemodBlock blk;
     if (!_decq.pop(blk, 200, _stop)) continue;
     const auto ta = std::chrono::steady_clock::now();
+    const unsigned path = std::min<unsigned>(blk.fusion_path, 1);
+    auto &cur = current[path];
+    auto &cur_line_identity = current_identity[path];
     if (blk.fe != cur) {
       cur = blk.fe;
       cur_line_identity = {};
-      _frames_at_last = 0;
-      _fps_t0_ms = now_ms();
-      // A new frequency has a new decoder: never let the previous carrier's lock/fps
-      // satisfy the next candidate's acquisition window.
-      {
+      if (path == 0) {
+        _frames_at_last = 0;
+        _fps_t0_ms = now_ms();
+        // Keep the legacy status tied to decoder A when fusion is enabled.
         std::lock_guard<std::mutex> l(_m);
         _vstats = DecoderStats{};
         _fps = 0;
@@ -914,21 +920,43 @@ void Radio::decode_loop() {
       cur->set_line_sink_identity(blk.line_identity);
       cur_line_identity = blk.line_identity;
     }
-    if (blk.gap) _gate.gap(now_ms());  // the frame this block is in is torn, and the next while the decoder re-phases
+    if (blk.gap) _gate.gap(now_ms());
     cur->decode(blk.d, blk.t_sampled);
+
+    if (blk.fusion_context) {
+      // Only this decode worker consumes the two completed-line queues and owns the
+      // assembler. Process repeatedly to drain rows already completed by this block;
+      // each iteration is bounded and performs no allocation.
+      auto context = blk.fusion_context;
+      if (context != current_fusion) {
+        if (current_fusion) current_fusion->assembler.reset();
+        current_fusion = context;
+      }
+      const double now_s = std::chrono::duration<double>(
+          std::chrono::steady_clock::now().time_since_epoch()).count();
+      for (int rows = 0; rows < 16; ++rows) {
+        const auto result = context->runtime.process(now_s, context->output);
+        if (result.output == fusion::FusionRuntimeOutput::None) break;
+        context->assembler.push(result, context->output.data(), context->output_sink);
+      }
+    } else if (current_fusion) {
+      current_fusion->assembler.reset();
+      current_fusion.reset();
+    }
+
     busy += std::chrono::duration<double>(std::chrono::steady_clock::now() - ta).count();
-    _decq.recycle(std::move(blk));
     const int64_t t = now_ms();
-    if (t - _fps_t0_ms >= 1000) {
-      const auto s = cur->stats();
+    if (path == 0 && t - _fps_t0_ms >= 1000) {
+      const auto stats = cur->stats();
       std::lock_guard<std::mutex> l(_m);
-      _vstats = s;
-      _fps = static_cast<float>((s.frames - _frames_at_last) * 1000.0 / (t - _fps_t0_ms));
-      _frames_at_last = s.frames;
+      _vstats = stats;
+      _fps = static_cast<float>((stats.frames - _frames_at_last) * 1000.0 / (t - _fps_t0_ms));
+      _frames_at_last = stats.frames;
       _fps_t0_ms = t;
     }
+    _decq.recycle(std::move(blk));
     if (t - t0 >= 1000) {
-      if (cores.look()) _cores_back++;  // (as the DSP thread's; here with the first block after a pause)
+      if (cores.look()) _cores_back++;
       std::lock_guard<std::mutex> l(_m);
       _dload = busy / ((t - t0) / 1000.0);
       busy = 0;
