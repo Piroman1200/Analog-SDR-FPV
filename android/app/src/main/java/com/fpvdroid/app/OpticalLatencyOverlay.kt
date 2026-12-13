@@ -39,6 +39,7 @@ internal class OpticalLatencyOverlay(
     private var timestampedRows = 0L
     private var frameCommits = 0L
     private var presentationDrops = 0L
+    private var resultDisplayed = false
     private val status = TextView(context).apply {
         text = "$instructions\n\n$captureSummary"
         setTextColor(Color.WHITE)
@@ -56,6 +57,7 @@ internal class OpticalLatencyOverlay(
         isClickable = true
         isFocusable = true
         setOnClickListener {
+            resultDisplayed = false
             if (!onStartMeasurement()) {
                 captureSummary = "Measurement could not start: the ROI configuration is invalid."
                 status.text = "$instructions\n\n$captureSummary"
@@ -90,6 +92,7 @@ internal class OpticalLatencyOverlay(
     }
 
     private fun completeRun() {
+        resultDisplayed = true
         val result = try { JSONObject(onFinishMeasurement()) } catch (_: Exception) { JSONObject() }
         val first = result.optJSONObject("firstChangedRow")
         val full = result.optJSONObject("fullRoiField")
@@ -118,6 +121,7 @@ internal class OpticalLatencyOverlay(
 
     /** Update bounded decoder telemetry; never infer a result from telemetry counts alone. */
     fun updateCapture(json: String) {
+        if (resultDisplayed) return
         val root = JSONObject(json)
         val rows = root.optJSONArray("rows")
         if (rows != null) {
