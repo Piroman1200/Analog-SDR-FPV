@@ -127,7 +127,8 @@ independent third-party components. Exact pins and source-path provenance are tr
   `LibusbRuntimeSubstitutionTest.modifiedSharedLibraryLoadsAndInitializes` (workflow run
   [49138957137](https://github.com/Piroman1200/Analog-SDR-FPV/actions/runs/49138957137),
   2026-12-13). This verifies the tested emulator/package configuration only; it is not a claim
-  about every physical Android device or Android version. Debug distribution artifacts include this
+  about every physical Android device or Android version. A fork-built release APK and
+  physical-device compatibility remain separate release-readiness checks. Debug distribution artifacts include this
   notice register and the full LGPL-2.1 text. The supported modification path remains to change the
   pinned libusb source, rebuild the APK, and re-sign it; see `docs/development.md`.
 - **HDZero OSD font** — `android/app/src/main/assets/osd/BTFL_000.bmp`, the Betaflight OSD font

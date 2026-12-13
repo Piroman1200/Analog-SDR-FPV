@@ -45,7 +45,8 @@ source, substitutes it into the x86_64 APK, installs that APK on an API 35 x86_6
 and runs `LibusbRuntimeSubstitutionTest.modifiedSharedLibraryLoadsAndInitializes`. The test passed
 in workflow run [49138957137](https://github.com/Piroman1200/Analog-SDR-FPV/actions/runs/49138957137)
 on 2026-12-13. This verifies the tested emulator/package configuration, not every physical Android
-device or Android version.
+device or Android version. A fork-built release APK and physical-device compatibility remain
+separate release-readiness checks.
 
 The reproducible modification path is to change the pinned `third_party/libusb` source, rebuild
 the app with the same toolchain, and sign the resulting APK with a key controlled by the builder.
