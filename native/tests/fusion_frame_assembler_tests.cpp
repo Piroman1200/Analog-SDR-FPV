@@ -26,28 +26,49 @@ kp::fusion::FusionRuntimeResult row(int index, bool pal = false, uint64_t sequen
   return r;
 }
 
-bool field_strips_are_line_doubled_and_complete() {
+bool field_strips_match_decoder_batching_and_timestamps() {
   kp::fusion::FusionFieldAssembler assembler;
   assembler.prepare();
-  std::array<uint32_t, 4> pixels{0xff010101u, 0xff020202u, 0xff030303u, 0xff040404u};
+  std::array<uint32_t, 4> pixels{};
   std::vector<int> y0, y1;
+  std::vector<kp::LineTimes> times;
   std::vector<std::vector<uint32_t>> snapshots;
   kp::FrameSink sink = [&](const kp::Frame &f) {
     y0.push_back(f.y0);
     y1.push_back(f.y1);
+    times.push_back(f.times);
     const auto *p = reinterpret_cast<const uint32_t *>(f.data);
     snapshots.emplace_back(p, p + static_cast<size_t>(f.width) * f.height);
   };
-  if (!check(assembler.push(row(0), pixels.data(), sink), "accept first row")) return false;
-  pixels.fill(0xff050505u);
-  if (!check(assembler.push(row(1), pixels.data(), sink), "accept second row")) return false;
-  if (!check(y0 == std::vector<int>{0, 2} && y1 == std::vector<int>{2, 4},
-             "emit contiguous two-line strips")) return false;
-  if (!check(snapshots.size() == 2 && snapshots[0][0] == 0xff010101u &&
-             snapshots[0][4] == 0xff010101u && snapshots[1][8] == 0xff050505u &&
-             snapshots[1][12] == 0xff050505u,
-             "duplicate each field row into adjacent display rows")) return false;
-  return check(assembler.next_row() == 2, "advance field row cursor");
+
+  for (int i = 0; i < 32; ++i) {
+    pixels.fill(0xff000000u | static_cast<uint32_t>(i + 1));
+    if (!check(assembler.push(row(i), pixels.data(), sink), "accept first strip row")) return false;
+    if (!check(y0.empty() == (i < 31), "publish only after a complete 32-row strip")) return false;
+  }
+  if (!check(y0 == std::vector<int>{0} && y1 == std::vector<int>{64},
+             "first strip covers 32 field rows / 64 display rows")) return false;
+  if (!check(std::abs(times[0].t_first - 1.0) < 1e-12 &&
+             std::abs(times[0].t_last - (1.0 + 31 * 0.000064)) < 1e-9,
+             "strip timestamps span its first and last decoded rows")) return false;
+  if (!check(snapshots[0][0] == 0xff000001u &&
+             snapshots[0][4 * 31] == 0xff000020u &&
+             snapshots[0][4 * 62] == 0xff000020u &&
+             snapshots[0][4 * 63] == 0xff000020u,
+             "strip preserves ordered rows and line-doubles each row")) return false;
+
+  for (int i = 32; i < 242; ++i) {
+    pixels.fill(0xff000000u | static_cast<uint32_t>(i + 1));
+    if (!check(assembler.push(row(i), pixels.data(), sink), "accept remaining NTSC field rows")) return false;
+  }
+  if (!check(y0 == std::vector<int>{0, 64, 128, 192, 256, 320, 384, 448} &&
+             y1 == std::vector<int>{64, 128, 192, 256, 320, 384, 448, 484},
+             "strips are contiguous and final partial strip reaches frame bottom")) return false;
+  if (!check(std::abs(times.back().t_first - (1.0 + 224 * 0.000064)) < 1e-9 &&
+             std::abs(times.back().t_last - (1.0 + 241 * 0.000064)) < 1e-9,
+             "final partial strip has correct first/last row timestamps")) return false;
+  return check(y0.size() == 8 && assembler.next_row() == 242,
+               "NTSC field emits eight strips rather than one callback per row");
 }
 
 bool reject_gaps_duplicates_and_mid_field_identity_changes() {
@@ -68,14 +89,22 @@ bool reject_gaps_duplicates_and_mid_field_identity_changes() {
                "do not resume the old field after a mid-field generation change");
 }
 
-bool pal_uses_full_pal_field_height() {
+bool pal_uses_full_height_and_nine_batched_strips() {
   kp::fusion::FusionFieldAssembler assembler;
   assembler.prepare();
   std::array<uint32_t, 4> pixels{};
-  int height = 0;
-  kp::FrameSink sink = [&](const kp::Frame &f) { height = f.height; };
-  return check(assembler.push(row(0, true), pixels.data(), sink) && height == 576,
-               "PAL field strips use 576-line frame dimensions");
+  int calls = 0, height = 0, last_y0 = -1, last_y1 = -1;
+  kp::FrameSink sink = [&](const kp::Frame &f) {
+    ++calls;
+    height = f.height;
+    last_y0 = f.y0;
+    last_y1 = f.y1;
+  };
+  for (int i = 0; i < 288; ++i) {
+    if (!check(assembler.push(row(i, true), pixels.data(), sink), "accept PAL field row")) return false;
+  }
+  return check(calls == 9 && height == 576 && last_y0 == 512 && last_y1 == 576,
+               "PAL field emits nine strips and final strip reaches 576 lines");
 }
 
 bool full_frame_mode_waits_for_complete_field() {
@@ -103,9 +132,9 @@ bool full_frame_mode_waits_for_complete_field() {
 }  // namespace
 
 int main() {
-  if (!field_strips_are_line_doubled_and_complete() ||
+  if (!field_strips_match_decoder_batching_and_timestamps() ||
       !reject_gaps_duplicates_and_mid_field_identity_changes() ||
-      !pal_uses_full_pal_field_height() ||
+      !pal_uses_full_height_and_nine_batched_strips() ||
       !full_frame_mode_waits_for_complete_field()) return 1;
   std::cout << "Fusion frame assembler tests passed\n";
   return 0;
