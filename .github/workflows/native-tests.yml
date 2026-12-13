@@ -66,7 +66,7 @@ jobs:
         run: >-
           ctest --test-dir build/native-sanitized
           --output-on-failure --parallel 2 --timeout 60
-          -R '^(optical_line_capture|optical_roi_observer|optical_latency|optical_sequence|optical_correlation|optical_session)$'
+          -R '^(optical_line_capture|optical_roi_observer|optical_measurement|optical_latency|optical_sequence|optical_correlation|optical_session)$'
 
   replay:
     name: Synthetic PAL / NTSC IQ replay
@@ -90,3 +90,5 @@ jobs:
           timeout 60s python3 scripts/replay_smoke.py
           --gen build/replay/kp_gen
           --replay build/replay/kp_replay
+
+
