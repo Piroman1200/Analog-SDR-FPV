@@ -578,7 +578,7 @@ class MainActivity : Activity(), MenuView.Listener, UsbLink.Events {
     /**
      * Show the optical target only while a decoded live picture is locked. The native inset remains the existing
      * receiver picture. This is intentionally a setup/sequence preview: no latency result is possible until
-     * actual display-presentation timestamps and ROI-classified decoded observations are joined.
+     * display presentation timestamps and ROI-classified decoded observations are joined.
      */
     private fun startOpticalLatencyPreview() {
         if (opticalOverlay != null) return
@@ -614,8 +614,8 @@ class MainActivity : Activity(), MenuView.Listener, UsbLink.Events {
             { bounds -> engine.startOpticalMeasurement(bounds.rowBegin, bounds.rowEnd, bounds.binBegin, bounds.binEnd) },
             { engine.abortOpticalMeasurement() },
             { engine.finishOpticalMeasurement() },
-        ) { white, frameTimeNs, commitTimeNs ->
-            engine.recordOpticalFrameCommit(white, frameTimeNs, commitTimeNs)
+        ) { white, frameTimeNs, presentationTimeNs, presentFence ->
+            engine.recordOpticalFrameCommit(white, frameTimeNs, presentationTimeNs, presentFence)
         }
         opticalOverlay = overlay
         root.addView(overlay, FrameLayout.LayoutParams(-1, -1))
