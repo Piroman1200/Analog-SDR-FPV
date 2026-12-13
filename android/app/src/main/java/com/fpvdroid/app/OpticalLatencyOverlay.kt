@@ -329,6 +329,9 @@ internal class OpticalLatencyOverlay(
         private var slowRate = false
         private var rng = 0x6D2B79F5
         private var acceptedTransitions = 0
+        // A callback from an earlier run must never be accepted by a retry, even when its
+        // per-run transition ID happens to match. This generation is monotonic across runs.
+        private var sequenceGeneration = 0L
         private var nextTransitionId = 0L
         private var pendingTransitionId = 0L
         private var sequencePresentFence: Boolean? = null
@@ -349,13 +352,14 @@ internal class OpticalLatencyOverlay(
         private val transition = object : Runnable {
             override fun run() {
                 if (!running || !isAttachedToWindow) return
+                val runGeneration = sequenceGeneration
                 if (!isHardwareAccelerated) {
                     failRun("The optical target requires Android hardware acceleration. No latency result was produced.")
                     return
                 }
                 // Change state on a display-vsync callback, then timestamp the HW-renderer frame commit.
                 Choreographer.getInstance().postFrameCallback { frameTimeNs ->
-                    if (!running || !isAttachedToWindow) return@postFrameCallback
+                    if (!running || !isAttachedToWindow || runGeneration != sequenceGeneration) return@postFrameCallback
                     // Match OpticalTransitionSequence::next(): one xorshift draw for the
                     // dwell, then a second draw for the next state. Keep unsigned modulo
                     // semantics identical to the native uint32_t implementation.
@@ -375,7 +379,8 @@ internal class OpticalLatencyOverlay(
                     handler.removeCallbacks(transitionWatchdog)
                     handler.postDelayed(transitionWatchdog, 2_000L)
                     fun accepted(presentationTimeNs: Long, presentFence: Boolean) {
-                        if (!running || !isAttachedToWindow || pendingTransitionId != transitionId) return
+                        if (!running || !isAttachedToWindow || runGeneration != sequenceGeneration ||
+                            pendingTransitionId != transitionId) return
                         pendingTransitionId = 0L
                         handler.removeCallbacks(transitionWatchdog)
                         if (sequencePresentFence != null && sequencePresentFence != presentFence) {
@@ -414,13 +419,18 @@ internal class OpticalLatencyOverlay(
                                         transaction.close()
                                     }
                                 }
-                                if (presentNs > 0L) {
-                                    accepted(presentNs, true)
-                                } else {
-                                    // A transaction-completion callback timestamp is not an HWUI
-                                    // frame-commit timestamp. Never relabel callback dispatch time
-                                    // as a presentation proxy when the fence is unavailable.
-                                    failRun("SurfaceFlinger did not provide a valid presentation fence. No latency result was produced; retry the measurement.")
+                                // A late completion from an aborted run may arrive after a retry.
+                                // It must neither complete nor fail that newer run.
+                                if (running && runGeneration == sequenceGeneration &&
+                                    pendingTransitionId == transitionId) {
+                                    if (presentNs > 0L) {
+                                        accepted(presentNs, true)
+                                    } else {
+                                        // A transaction-completion callback timestamp is not an HWUI
+                                        // frame-commit timestamp. Never relabel callback dispatch time
+                                        // as a presentation proxy when the fence is unavailable.
+                                        failRun("SurfaceFlinger did not provide a valid presentation fence. No latency result was produced; retry the measurement.")
+                                    }
                                 }
                             }
                             pendingSurfaceTransaction = transaction
@@ -433,7 +443,7 @@ internal class OpticalLatencyOverlay(
                     }
 
                     viewTreeObserver.registerFrameCommitCallback {
-                        if (!running || !isAttachedToWindow) return@registerFrameCommitCallback
+                        if (!running || !isAttachedToWindow || runGeneration != sequenceGeneration) return@registerFrameCommitCallback
                         accepted(System.nanoTime(), false)
                     }
                     postInvalidateOnAnimation()
@@ -458,6 +468,7 @@ internal class OpticalLatencyOverlay(
 
         fun startSequence() {
             if (running) return
+            sequenceGeneration++
             running = true
             nextTransitionId = 0L
             pendingTransitionId = 0L
@@ -481,6 +492,7 @@ internal class OpticalLatencyOverlay(
 
         private fun failRun(message: String) {
             if (!running) return
+            sequenceGeneration++
             running = false
             closePendingSurfaceTransaction()
             pendingTransitionId = 0L
@@ -491,6 +503,9 @@ internal class OpticalLatencyOverlay(
         }
 
         fun stopSequence() {
+            // Invalidate queued Choreographer, SurfaceFlinger and HWUI callbacks before
+            // releasing their pending work or allowing another sequence to start.
+            sequenceGeneration++
             running = false
             closePendingSurfaceTransaction()
             pendingTransitionId = 0L
