@@ -83,9 +83,11 @@ internal class OpticalLatencyOverlay(
     }
 
     /** Update setup-only telemetry. This is deliberately not a latency or target-alignment result. */
-    fun updateCapture(json: String) {
+    /** Returns the number of decoded-line rows in this batch so the poller can tell whether the queue was drained. */
+    fun updateCapture(json: String): Int {
         val root = JSONObject(json)
         val rows = root.optJSONArray("rows")
+        val batchRows = rows?.length() ?: 0
         if (rows != null) {
             for (i in 0 until rows.length()) {
                 val row = rows.optJSONObject(i) ?: continue
@@ -111,8 +113,10 @@ internal class OpticalLatencyOverlay(
         captureSummary = "Decoder raster telemetry (all lines, 32 horizontal bins): $rowsSeen rows; " +
             "$synchronizedRows sync-locked; $validPixelRows with valid pixels; " +
             "$timestampedRows with both decoder timestamps; $dropped decoder drops. " +
-            "$frameCommits target frame commits; $presentationDrops commit-queue drops. Commit time is not scanout."
+            "$frameCommits target frame commits; $presentationDrops commit-queue drops. " +
+            "Presentation timestamp: unavailable (HWUI frame-commit proxy only, not scanout), so no latency value is produced."
         status.text = "$instructions\n\n$captureSummary"
+        return batchRows
     }
 
     fun updateCaptureError() {

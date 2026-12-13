@@ -71,7 +71,12 @@ class MainActivity : Activity(), MenuView.Listener, UsbLink.Events {
         override fun run() {
             val overlay = opticalOverlay ?: return
             try {
-                overlay.updateCapture(engine.opticalLines(512))
+                // PAL/NTSC complete ~15.6-15.7k lines/s; one 512-row batch per 33 ms poll is ~15.5k/s, i.e. slightly
+                // below the line rate. Keep draining while batches come back full (bounded per poll) so the
+                // backlog cannot grow without bound between polls.
+                var batches = 0
+                while (batches++ < OPTICAL_MAX_BATCHES_PER_POLL &&
+                    overlay.updateCapture(engine.opticalLines(OPTICAL_BATCH_ROWS)) >= OPTICAL_BATCH_ROWS) { }
             } catch (e: Exception) {
                 overlay.updateCaptureError()
                 engine.log("optical: decoder telemetry poll failed ($e)")
@@ -1281,6 +1286,8 @@ class MainActivity : Activity(), MenuView.Listener, UsbLink.Events {
     }
 
     companion object {
+        private const val OPTICAL_BATCH_ROWS = 512
+        private const val OPTICAL_MAX_BATCHES_PER_POLL = 4
         const val HINT_MS = 3000L
         const val BACKGROUND_CLOSE_MS = 30000L
         /** Said while [KeepingUp] has the phone falling behind. */
