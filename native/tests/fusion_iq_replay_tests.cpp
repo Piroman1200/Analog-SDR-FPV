@@ -88,7 +88,7 @@ bool replay_standard(const Tv &tv) {
     size_t *const line_count_ptr = &line_count;
     return std::make_unique<FrontEnd>(
         kFs, 5e6, [](const Frame &) {}, DecoderOpts{}, PictureOpts{},
-        [path_ptr, line_count_ptr, &dropped_b_row, lane_a](const CompletedLine &line) {
+        [path_ptr, line_count_ptr, &dropped_b_row, &runtime, lane_a](const CompletedLine &line) {
           ++(*line_count_ptr);
           if (!lane_a && !dropped_b_row && *line_count_ptr == 50) {
             dropped_b_row = true;  // deterministic single-row callback loss; runtime must resynchronise
