@@ -9,9 +9,9 @@ OpticalRoiObserver::OpticalRoiObserver(Config config) : _cfg(config) {
   _valid = _cfg.row_begin >= 0 && _cfg.row_end > _cfg.row_begin && _cfg.row_end <= kMaxRow &&
            _cfg.bin_begin >= 0 && _cfg.bin_end > _cfg.bin_begin &&
            _cfg.bin_end <= static_cast<int>(OpticalLineSample::kLumaBins) &&
-           _cfg.black_max < _cfg.white_min;
-  if (_cfg.min_rows <= 0) _cfg.min_rows = _cfg.row_end - _cfg.row_begin;
-  if (_cfg.min_rows > _cfg.row_end - _cfg.row_begin) _valid = false;
+           _cfg.black_max < _cfg.white_min && _cfg.min_rows >= 0;
+  if (_cfg.min_rows == 0) _cfg.min_rows = _cfg.row_end - _cfg.row_begin;
+  if (_cfg.min_rows < 0 || _cfg.min_rows > _cfg.row_end - _cfg.row_begin) _valid = false;
 }
 
 void OpticalRoiObserver::clear_field() {
@@ -19,6 +19,7 @@ void OpticalRoiObserver::clear_field() {
   _rows_seen = _white_rows = _black_rows = 0;
   _field_first_row_set = false;
   _field_parity = -1;
+  _field_parity_valid = false;
   _field_first_time = 0;
   _full_time = 0;
   _first_set = false;
@@ -39,11 +40,17 @@ void OpticalRoiObserver::begin_field(const OpticalLineSample &line) {
   _decoder = line.decoder_instance_generation;
   _field = line.field_sequence;
   _field_parity = line.field_parity;
+  _field_parity_valid = line.field_parity == 0 || line.field_parity == 1;
 }
 
 bool OpticalRoiObserver::finish_field(OpticalRoiObservation &out) {
   out = OpticalRoiObservation{};
-  const bool covered = _rows_seen >= _cfg.min_rows;
+  out.stream_generation = _stream;
+  out.decoder_generation = _decoder;
+  out.field_sequence = _field;
+  out.field_parity = static_cast<int8_t>(_field_parity);
+  // picture_row restarts within each field. Never combine rows with unknown or mixed parity.
+  const bool covered = _field_parity_valid && _rows_seen >= _cfg.min_rows;
   const bool consistent = covered && (_white_rows == 0 || _black_rows == 0) &&
                           (_white_rows + _black_rows) >= _cfg.min_rows;
   if (consistent) {
@@ -96,9 +103,10 @@ bool OpticalRoiObserver::push(const OpticalLineSample &line, OpticalRoiObservati
   }
   if (!_have_field) begin_field(line);
 
-  // Each decoder field has one parity (0 or 1). Do not combine rows from an unknown
-  // parity or from the opposite field if metadata is malformed or a field boundary was lost.
-  if ((line.field_parity != 0 && line.field_parity != 1) || line.field_parity != _field_parity) {
+  // Parity is field identity, not merely a per-row quality flag. Poison the whole field
+  // on any unknown or contradictory row, even when that row is otherwise incomplete.
+  if (line.field_parity < 0 || line.field_parity > 1 || line.field_parity != _field_parity) {
+    _field_parity_valid = false;
     ++_rejected;
     return finished;
   }

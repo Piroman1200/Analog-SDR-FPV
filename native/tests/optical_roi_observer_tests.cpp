@@ -148,27 +148,49 @@ bool invalid_timestamps_are_rejected() {
                "non-finite and reversed timestamps are rejected and do not count toward ROI coverage");
 }
 bool parity_mismatch_is_rejected() {
-  kp::OpticalRoiObserver o(cfg());
+  auto config = cfg();
+  config.min_rows = 16;  // Prove one bad-parity row poisons the field even with partial coverage configured.
+  kp::OpticalRoiObserver o(config);
   kp::OpticalRoiObservation out;
+  for (int r = 100; r < 132; ++r)
+    o.push(line(10, r, 230, 1.0 + (r - 100) * 64e-6, 1, 1, kGood, 0), out);
   for (int r = 100; r < 132; ++r) {
     const int8_t parity = r == 115 ? 1 : 0;
-    o.push(line(10, r, 230, 1.0 + (r - 100) * 64e-6, 1, 1, kGood, parity), out);
+    o.push(line(11, r, 20, 1.02 + (r - 100) * 64e-6, 1, 1, kGood, parity), out);
   }
-  o.push(line(11, 100, 230, 1.04), out);
+  o.push(line(12, 100, 20, 1.04, 1, 1, kGood, 0), out);
   if (!check(o.rejected_lines() == 1, "one row with opposite field parity is rejected")) return false;
-  if (!check(!out.full_valid && !out.first_valid, "mixed-parity rows cannot produce field evidence")) return false;
-  kp::OpticalRoiObserver invalid(cfg());
+  if (!check(!out.full_valid && !out.first_valid, "a mixed-parity field is wholly unusable")) return false;
+
+  kp::OpticalRoiObserver invalid(config);
   invalid.push(line(1, 100, 230, 1.0, 1, 1, kGood, -1), out);
-  invalid.push(line(2, 100, 230, 1.02), out);
-  return check(invalid.rejected_lines() == 1 && !out.full_valid && !out.first_valid,
-               "unknown parity is rejected rather than silently grouped");
+  for (int r = 101; r < 132; ++r)
+    invalid.push(line(1, r, 230, 1.0 + (r - 100) * 64e-6, 1, 1, kGood, 0), out);
+  invalid.push(line(2, 100, 230, 1.04, 1, 1, kGood, 1), out);
+  return check(invalid.rejected_lines() >= 1 && !out.full_valid && !out.first_valid,
+               "an unknown-parity row poisons its field");
+}
+bool alternating_field_parity_is_supported() {
+  kp::OpticalRoiObserver o(cfg());
+  kp::OpticalRoiObservation out;
+  for (int r = 100; r < 132; ++r)
+    o.push(line(20, r, 230, 2.0 + (r - 100) * 64e-6, 7, 9, kGood, 0), out);
+  for (int r = 100; r < 132; ++r)
+    o.push(line(21, r, 230, 2.02 + (r - 100) * 64e-6, 7, 9, kGood, 1), out);
+  o.push(line(22, 100, 230, 2.04, 7, 9, kGood, 0), out);
+  return check(out.full_valid && out.full_white && out.first_valid &&
+                   out.stream_generation == 7 && out.decoder_generation == 9 &&
+                   out.field_sequence == 21 && out.field_parity == 1,
+               "alternating parity is accepted and output provenance names the completed field");
 }
 bool invalid_config_rejected() {
   auto c = cfg(); c.black_max = 200; c.white_min = 100;
   auto d = cfg(); d.bin_end = 40;
   auto e = cfg(); e.row_end = 5000;
+  auto f = cfg(); f.min_rows = -1;
   return check(!kp::OpticalRoiObserver(c).valid_config() && !kp::OpticalRoiObserver(d).valid_config() &&
-               !kp::OpticalRoiObserver(e).valid_config(), "invalid hysteresis/bins/rows are rejected");
+               !kp::OpticalRoiObserver(e).valid_config() && !kp::OpticalRoiObserver(f).valid_config(),
+               "invalid hysteresis/bins/rows/min_rows are rejected");
 }
 double transition_time(int index) {
   double t = 10.0;
@@ -217,6 +239,7 @@ int main() {
   ok = generation_change_drops_established_state() && ok;
   ok = invalid_config_rejected() && ok;
   ok = parity_mismatch_is_rejected() && ok;
+  ok = alternating_field_parity_is_supported() && ok;
   ok = invalid_timestamps_are_rejected() && ok;
   ok = end_to_end_synthetic_pal_fields_recover_delay() && ok;
   if (!ok) return 1;
