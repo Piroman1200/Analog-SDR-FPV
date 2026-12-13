@@ -49,8 +49,6 @@ std::vector<cf> make_iq_block(const Signal &signal, size_t first, size_t count, 
     const size_t hi = std::min(lo + 1, signal.d.size() - 1);
     const double fraction = std::clamp(source - std::floor(source), 0.0, 1.0);
     const double video = signal.d[lo] + (signal.d[hi] - signal.d[lo]) * fraction;
-    // A slow deterministic fade and independent additive receiver noise model antenna-path
-    // amplitude variation without changing the common transmitted line/field identity.
     const double t = static_cast<double>(first + n) / kFs;
     const double fade = 0.78 + 0.22 * std::sin(2.0 * M_PI * 2.3 * t + path.seed * 0.01);
     const double amplitude = 1000.0 * fade;
@@ -64,8 +62,6 @@ std::vector<cf> make_iq_block(const Signal &signal, size_t first, size_t count, 
 
 bool replay_standard(const Tv &tv) {
   const Signal signal = video(0.40, on_the_grid, [&](Signal &s, int64_t line, double start) {
-    // Deterministic, line-specific texture gives the live clock correlator an unambiguous
-    // horizontal signature (unlike a flat grey test card).
     uint32_t state = static_cast<uint32_t>(line + 1) * 0x9e3779b9u;
     for (double us = tv.pic0; us < tv.pic1; us += 0.1) {
       state ^= state << 13; state ^= state >> 17; state ^= state << 5;
@@ -74,11 +70,13 @@ bool replay_standard(const Tv &tv) {
     }
   }, tv);
   kp::fusion::FusionRuntimeConfig config{};
-  config.quality.require_colour = false;  // the deterministic grey IQ fixture has no colour burst
+  config.quality.require_colour = false;
   kp::fusion::FusionLineRuntime runtime({}, config);
   std::array<uint32_t, kp::kFusionLineMaxWidth> output{};
   size_t lines_a = 0, lines_b = 0, outputs = 0;
   bool dropped_b_row = false;
+  bool fused_after_drop = false;
+  bool queue_rejected = false;
   constexpr size_t block_size = 4096;
   Path path_a(0.0, -35e-6, 0.0, 12.0, 11);
   Path path_b(3.25, 145e-6, 0.00012, 24.0, 29);
@@ -88,17 +86,20 @@ bool replay_standard(const Tv &tv) {
     size_t *const line_count_ptr = &line_count;
     return std::make_unique<FrontEnd>(
         kFs, 5e6, [](const Frame &) {}, DecoderOpts{}, PictureOpts{},
-        [path_ptr, line_count_ptr, &dropped_b_row, &runtime, lane_a](const CompletedLine &line) {
+        [path_ptr, line_count_ptr, &dropped_b_row, &queue_rejected, &runtime, lane_a](const CompletedLine &line) {
           ++(*line_count_ptr);
           if (!lane_a && !dropped_b_row && *line_count_ptr == 50) {
-            dropped_b_row = true;  // deterministic single-row callback loss; runtime must resynchronise
+            dropped_b_row = true;
             return;
           }
           const double jitter = (static_cast<int>(line.picture_row % 5) - 2) * 0.00002;
           const double host_arrival = path_ptr->host_now + path_ptr->callback_delay_s + jitter;
           const bool accepted = lane_a ? runtime.push_a(line, host_arrival)
                                        : runtime.push_b(line, host_arrival);
-          if (!accepted) std::fprintf(stderr, "queue rejected %s completed row\\n", lane_a ? "A" : "B");
+          if (!accepted) {
+            queue_rejected = true;
+            std::fprintf(stderr, "queue rejected %s completed row\n", lane_a ? "A" : "B");
+          }
         },
         LineSinkIdentity{1, decoder_generation, true});
   };
@@ -114,7 +115,6 @@ bool replay_standard(const Tv &tv) {
     fe_a->demod(iq_a.data(), iq_a.size(), demod_a);
     fe_b->demod(iq_b.data(), iq_b.size(), demod_b);
 
-    // Independent receiver-local time bases. Arrival times remain in the common host domain.
     const double source_a = 200.0 + (static_cast<double>(at + count - 1) / kFs) *
                                        (1.0 + path_a.timestamp_drift);
     const double source_b = 200.003 + (static_cast<double>(at + count - 1) / kFs) *
@@ -130,6 +130,8 @@ bool replay_standard(const Tv &tv) {
       const auto result = runtime.process(process_now, output);
       if (result.output == kp::fusion::FusionRuntimeOutput::None) break;
       ++outputs;
+      if (dropped_b_row && result.output == kp::fusion::FusionRuntimeOutput::Fused)
+        fused_after_drop = true;
       if (result.width != 720 || result.picture_row < 0 ||
           result.field_parity < 0 || result.field_parity > 1) {
         std::fprintf(stderr, "invalid %s output row metadata\n", tv.std.name);
@@ -146,11 +148,14 @@ bool replay_standard(const Tv &tv) {
                    check(fe_b->stats().acquisitions > 0 && fe_b->stats().losses == 0,
                         "B decoder locks without losses") &&
                    check(lines_a > 100 && lines_b > 100, "both paths produce completed rows") &&
-                   check(dropped_b_row, "one B callback is dropped and recovery is exercised") &&
+                   check(dropped_b_row, "one B callback is dropped") &&
+                   check(!queue_rejected, "all completed rows offered to the runtime are accepted") &&
                    check(status.state == kp::FusionClockLockState::Locked,
                         "independent receiver timestamp clocks acquire relative lock") &&
                    check(diag.fused_rows > 0 && outputs > 0,
-                        "runtime emits fused rows after independent IQ replay") &&
+                        "runtime emits fused rows during independent IQ replay") &&
+                   check(fused_after_drop,
+                        "runtime resumes fused output after the deliberately dropped B callback") &&
                    check(runtime.queue_depth_a() <= kp::fusion::FusionLineRuntime::kQueueCapacity &&
                          runtime.queue_depth_b() <= kp::fusion::FusionLineRuntime::kQueueCapacity,
                         "both completed-row queues remain bounded");
