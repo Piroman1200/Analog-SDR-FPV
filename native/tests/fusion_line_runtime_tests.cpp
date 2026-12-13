@@ -180,7 +180,7 @@ int main() {
       !test_stale_and_future_rows_never_fallback() ||
       !test_unlocked_live_clock_uses_b_fallback() ||
       !test_missing_host_arrival_rejects_unmapped_a_fallback() ||
-      !test_a_waits_for_b_then_uses_shared_host_clock_fallback()) return 1;
+      !test_a_fallback_uses_host_arrival_not_source_clock()) return 1;
   std::cout << "Fusion line runtime tests passed\n";
   return 0;
 }
