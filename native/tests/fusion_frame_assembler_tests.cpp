@@ -52,7 +52,8 @@ bool field_strips_match_decoder_batching_and_timestamps() {
              std::abs(times[0].t_last - (1.0 + 31 * 0.000064)) < 1e-9,
              "strip timestamps span its first and last decoded rows")) return false;
   if (!check(snapshots[0][0] == 0xff000001u &&
-             snapshots[0][4 * 31] == 0xff000020u &&
+             snapshots[0][4 * 30] == 0xff000010u &&
+             snapshots[0][4 * 31] == 0xff000010u &&
              snapshots[0][4 * 62] == 0xff000020u &&
              snapshots[0][4 * 63] == 0xff000020u,
              "strip preserves ordered rows and line-doubles each row")) return false;
