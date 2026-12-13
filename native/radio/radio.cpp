@@ -239,6 +239,8 @@ void Radio::close() {
     std::lock_guard<std::mutex> l(_m);
     _open = false;
     _mode = Mode::Idle;
+    _bank_diversity = Diversity::Off;
+    _comb_status = ComboStatus{};
     _fusion_status = FusionStatus{};
   }
   std::lock_guard<std::mutex> q(_qm);
@@ -466,7 +468,9 @@ void Radio::dsp_loop() {
     if (fresh) {
       // a mode change: set the radio up for it (a new watch builds a new decoder)
       if (mode != Mode::Watch || kind == Kind::Hdz) {
+        _bank_diversity = Diversity::Off;
         std::lock_guard<std::mutex> l(_m);
+        _comb_status = ComboStatus{};
         _fusion_status = FusionStatus{};
       }
       _fe.reset();
