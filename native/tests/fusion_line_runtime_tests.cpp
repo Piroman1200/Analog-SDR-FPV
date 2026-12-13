@@ -223,31 +223,55 @@ bool test_a_fallback_uses_host_arrival_not_source_clock() {
                runtime.diagnostics().fallback_a_rows == 1,
                "A fallback is copied, host-timestamped and counted");
 }
-bool test_thirty_minute_single_lane_soak_stays_bounded() {
+bool test_thirty_minute_mixed_fusion_and_fallback_soak_stays_bounded() {
   kp::fusion::FusionLineRuntime runtime({0.0001, 0.0, 0.0, 0.0001, true});
   std::array<uint32_t, 720> pixels{}, output{};
-  pixels.fill(0xff556677u);
+  uint32_t state = 0x12345678u;
+  for (auto &pixel : pixels) {
+    state = state * 1664525u + 1013904223u;
+    const uint32_t y = (state >> 24) & 0xffu;
+    pixel = 0xff000000u | (y << 16) | (y << 8) | y;
+  }
   constexpr int rows = 60 * 60 * 30;  // 30 minutes at 60 completed rows/s
+  constexpr int phase_rows = 300;     // alternate 5 s fused / 5 s single-source fallback
   constexpr double row_period = 1.0 / 60.0;
   double arrival = 100.0;
+  uint64_t fused = 0, fallback = 0;
   for (int i = 0; i < rows; ++i) {
-    auto input = line(pixels, 500.0 + i * row_period, arrival, i);
-    if (!runtime.push_a(input, arrival)) return check(false, "soak enqueue remains bounded");
+    const double source_a = 500.0 + i * row_period;
+    const bool paired = (i / phase_rows) % 2 == 0;
+    auto a = line(pixels, source_a, arrival, i);
+    a.colour_valid = true;
+    if (!runtime.push_a(a, arrival)) return check(false, "soak A enqueue remains bounded");
+    if (paired) {
+      auto b = line(pixels, source_a + 0.0001, arrival + 0.0001, i);
+      b.colour_valid = true;
+      if (!runtime.push_b(b, arrival + 0.0001))
+        return check(false, "soak B enqueue remains bounded");
+    }
     const auto result = runtime.process(arrival + 0.004, output);
-    if (result.output != kp::fusion::FusionRuntimeOutput::SingleA ||
-        result.picture_row != i || output[0] != pixels[0])
-      return check(false, "soak emits the expected fresh A fallback row");
+    if (paired) {
+      if (result.output != kp::fusion::FusionRuntimeOutput::Fused ||
+          result.picture_row != i || output[0] != pixels[0])
+        return check(false, "soak emits the expected registered fused row");
+      ++fused;
+    } else {
+      if (result.output != kp::fusion::FusionRuntimeOutput::SingleA ||
+          result.picture_row != i || output[0] != pixels[0])
+        return check(false, "soak emits the expected fresh A fallback row");
+      ++fallback;
+    }
     if (runtime.queue_depth_a() > kp::fusion::FusionLineRuntime::kQueueCapacity ||
         runtime.queue_depth_b() > kp::fusion::FusionLineRuntime::kQueueCapacity)
       return check(false, "soak queues remain within fixed capacity");
     arrival += row_period;
   }
   const auto &d = runtime.diagnostics();
-  return check(d.fallback_a_rows == static_cast<uint64_t>(rows) &&
-               d.fused_rows == 0 && d.stale_fallback_rejections == 0,
-               "30-minute synthetic fallback soak has no losses or stale-row rejects");
+  return check(d.fused_rows == fused && d.fallback_a_rows == fallback &&
+               d.fallback_b_rows == 0 && d.stale_fallback_rejections == 0 &&
+               fused > 0 && fallback > 0,
+               "30-minute mixed fusion/fallback soak has no losses or stale-row rejects");
 }
-
 }  // namespace
 
 int main() {
@@ -259,7 +283,7 @@ int main() {
       !test_live_clock_acquisition_consumes_matching_rows_in_lockstep() ||
       !test_missing_host_arrival_rejects_unmapped_a_fallback() ||
       !test_a_fallback_uses_host_arrival_not_source_clock() ||
-      !test_thirty_minute_single_lane_soak_stays_bounded()) return 1;
+      !test_thirty_minute_mixed_fusion_and_fallback_soak_stays_bounded()) return 1;
   std::cout << "Fusion line runtime tests passed\n";
   return 0;
 }
