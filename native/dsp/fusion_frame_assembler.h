@@ -38,7 +38,13 @@ class FusionFieldAssembler {
     if (new_field) {
       // A new field may begin only at row zero. This also prevents a source switch or
       // generation change halfway through a field from mixing old and new rows.
-      if (result.picture_row != 0) return false;
+      if (result.picture_row != 0) {
+        // An identity change inside an active field invalidates that field, even if rows
+        // from the previous identity appear again later. Resume only at a clean row-zero boundary.
+        _active = false;
+        _next_row = 0;
+        return false;
+      }
       _width = result.width;
       _height = height;
       _pal = result.pal;
