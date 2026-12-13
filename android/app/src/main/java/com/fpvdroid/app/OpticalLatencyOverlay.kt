@@ -39,8 +39,8 @@ internal class OpticalLatencyOverlay(
     private var timestampedRows = 0L
     private var frameCommits = 0L
     private var presentationDrops = 0L
-    private var aligning = false
-    private var alignment = OpticalRoiAlignment()
+    @Volatile private var aligning = false
+    @Volatile private var alignment = OpticalRoiAlignment()
     private var alignedBounds: OpticalRoiAlignment.Bounds? = null
     @Volatile private var resultDisplayed = false
     private val status = TextView(context).apply {
