@@ -186,8 +186,11 @@ internal class OpticalLatencyOverlay(
                         alignedBounds = null
                         resultDisplayed = false
                         roiInvalidated = true
-                        onAbortMeasurement()
                         start.post {
+                            // Run on the UI thread: a user may immediately request re-alignment
+                            // after the ROI is invalidated. Abort the old run before that new
+                            // calibration can finish and create a replacement native session.
+                            onAbortMeasurement()
                             if (isAttachedToWindow && !aligning && alignedBounds == null) {
                                 target.stopSequence()
                                 captureSummary = "The video source or decoder restarted. The previous ROI is no longer trusted; align the camera again."
