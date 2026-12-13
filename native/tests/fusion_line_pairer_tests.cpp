@@ -186,22 +186,22 @@ bool test_callback_arrival_freshness_is_enforced(){
   std::array<uint32_t,720> px{};
   {
     kp::FusionLineQueue<4> a,b;
-    auto la=line(px,1.0,0), lb=line(px,1.0001,0);
+    auto la=line(px,1.0,0), lb=line(px,1001.0001,0);
     la.row_completion_time_estimate=1.0002;
-    lb.row_completion_time_estimate=1.0201; // source time is current, completed row is in the future
+    lb.row_completion_time_estimate=1001.0003; // B's receiver-local clock is far from host time
     if(!check(push(a, la, 1.0002) && push(b, lb, 1.0201),"enqueue future-arrival test rows"))return false;
     kp::FusionLinePairer<4> p(a,b,{0,0,0,0,true});
     kp::FusionLinePair pair;
     if(!check(p.next(1.01,pair)==kp::FusionPairStatus::DroppedSkew,
               "future host arrival rejects otherwise matching source times"))return false;
     if(!check(a.size()==1&&b.size()==0,
-              "only the row with the invalid future completion timestamp is evicted"))return false;
+              "only the row with the future host arrival is evicted"))return false;
   }
   {
     kp::FusionLineQueue<4> a,b;
-    auto la=line(px,1.0,0), lb=line(px,1.0001,0);
+    auto la=line(px,1.0,0), lb=line(px,1001.0001,0);
     la.row_completion_time_estimate=1.0002;
-    lb.row_completion_time_estimate=1.0003;
+    lb.row_completion_time_estimate=1001.0003;
     if(!check(push(a, la, 1.0002) && push(b, lb, 1.0003),"enqueue stale-arrival test rows"))return false;
     kp::FusionLinePairer<4> p(a,b,{0,0,0,0,true});
     kp::FusionLinePair pair;
