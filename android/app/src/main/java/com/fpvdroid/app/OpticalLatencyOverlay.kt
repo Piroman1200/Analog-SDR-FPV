@@ -141,7 +141,7 @@ internal class OpticalLatencyOverlay(
         resultDisplayed = true
         val result = try { JSONObject(onFinishMeasurement()) } catch (_: Exception) { JSONObject() }
         val first = result.optJSONObject("firstChangedRow")
-        val full = result.optJSONObject("fullRoiField")
+        val full = result.optJSONObject("fullFrame")
         fun metric(label: String, value: JSONObject?): String {
             if (value == null || !value.optBoolean("valid")) return "$label: cannot measure (insufficient valid observations or ambiguous correlation)"
             val quality = if (value.optBoolean("latestValid"))
@@ -156,7 +156,7 @@ internal class OpticalLatencyOverlay(
         captureSummary = buildString {
             append(if (accepted) "Run accepted ($completed completed).\n" else "Run rejected: insufficient or ambiguous optical evidence.\n")
             append(metric("First changed row (line-quantized)", first)).append('\n')
-            append(metric("Full ROI within one field", full)).append('\n')
+            append(metric("Full frame (two opposite-parity fields)", full)).append('\n')
             append("Aligned ROI: rows ${alignedBounds?.rowBegin}–${(alignedBounds?.rowEnd ?: 1) - 1}, bins ${alignedBounds?.binBegin}–${(alignedBounds?.binEnd ?: 1) - 1}. Scope: optical loopback; HWUI commit proxy, not panel scanout or a reconstructed full-frame metric.")
         }
         status.post { if (isAttachedToWindow) status.text = "$instructions\n\n$captureSummary" }
