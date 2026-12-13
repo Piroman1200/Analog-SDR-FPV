@@ -27,6 +27,7 @@ kp::fusion::FusionRuntimeResult row(int index, bool pal = false, uint64_t sequen
 
 bool field_strips_are_line_doubled_and_complete() {
   kp::fusion::FusionFieldAssembler assembler;
+  assembler.prepare();
   std::array<uint32_t, 4> pixels{0xff010101u, 0xff020202u, 0xff030303u, 0xff040404u};
   std::vector<int> y0, y1;
   std::vector<std::vector<uint32_t>> snapshots;
@@ -50,6 +51,7 @@ bool field_strips_are_line_doubled_and_complete() {
 
 bool reject_gaps_duplicates_and_mid_field_identity_changes() {
   kp::fusion::FusionFieldAssembler assembler;
+  assembler.prepare();
   std::array<uint32_t, 4> pixels{};
   kp::FrameSink sink = [](const kp::Frame &) {};
   if (!check(!assembler.push(row(1), pixels.data(), sink), "do not start from a partial field")) return false;
@@ -67,6 +69,7 @@ bool reject_gaps_duplicates_and_mid_field_identity_changes() {
 
 bool pal_uses_full_pal_field_height() {
   kp::fusion::FusionFieldAssembler assembler;
+  assembler.prepare();
   std::array<uint32_t, 4> pixels{};
   int height = 0;
   kp::FrameSink sink = [&](const kp::Frame &f) { height = f.height; };
