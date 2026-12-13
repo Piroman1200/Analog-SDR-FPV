@@ -28,7 +28,7 @@ internal class OpticalLatencyOverlay(
     private val onFrameCommit: (white: Boolean, frameTimeNs: Long, commitTimeNs: Long) -> Unit,
 ) : FrameLayout(context) {
     private val target = TargetView(context, onFrameCommit)
-    private val instructions = "OPTICAL LOOPBACK SETUP\nAim the FPV camera at the screen. Keep the target visible; avoid reflections and hold still.\n\nFrame-commit timestamps are captured. They are not actual panel scanout timestamps, so no latency result is reported yet."
+    private val instructions = "OPTICAL LOOPBACK SETUP\nAim the FPV camera at the screen. Keep the target visible; avoid reflections and hold still.\n\nThe measurement coordinator is compiled but not connected to the UI yet. Frame-commit timestamps are not actual panel scanout timestamps, so no latency result is reported."
     private var captureSummary = "Decoder telemetry: waiting for decoded raster rows."
     private var generation: Pair<Long, Long>? = null
     private var rowsSeen = 0L
