@@ -62,8 +62,9 @@ bool g_optical_measurement_active = false;
 // Serializes JNI-side queue consumers and clear operations; decoder push remains the sole producer.
 std::mutex g_optical_line_poll_mutex;
 struct OpticalFrameCommit {
-  int64_t commit_time_ns = 0;  // sampled from native steady_clock in the Android frame-commit callback
+  int64_t presentation_time_ns = 0;  // present-fence signal or HWUI commit proxy
   int64_t frame_time_ns = 0;   // Choreographer's vsync/frame timeline timestamp
+  bool present_fence = false;
   bool white = false;
 };
 constexpr size_t kOpticalFrameCommitCapacity = 128;
@@ -473,7 +474,7 @@ JNIEXPORT jstring JNICALL Java_com_fpvdroid_app_Native_finishOpticalMeasurement(
       ",\"fullFrame\":" + metric_json(summary.full_frame) +
       ",\"linesIn\":" + std::to_string(stats.lines_in) +
       ",\"invalidatedRuns\":" + std::to_string(stats.invalidated_runs) +
-      ",\"scope\":\"optical loopback; HWUI frame-commit timestamp proxy; line-quantized raster evidence\"}";
+      ",\"scope\":\"optical loopback; SurfaceFlinger present-fence timestamp where available, otherwise HWUI commit proxy; line-quantized raster evidence\"}";
   return env->NewStringUTF(out.c_str());
 }
 
@@ -487,8 +488,8 @@ JNIEXPORT void JNICALL Java_com_fpvdroid_app_Native_abortOpticalMeasurement(JNIE
 }
 
 JNIEXPORT void JNICALL Java_com_fpvdroid_app_Native_recordOpticalFrameCommit(
-    JNIEnv *, jclass, jboolean white, jlong frame_time_ns, jlong commit_time_ns) {
-  if (frame_time_ns <= 0 || commit_time_ns <= 0) return;
+    JNIEnv *, jclass, jboolean white, jlong frame_time_ns, jlong presentation_time_ns, jboolean present_fence) {
+  if (frame_time_ns <= 0 || presentation_time_ns <= 0) return;
   {
     std::lock_guard<std::mutex> lock(g_optical_frame_commit_mutex);
     if (!g_optical_capture_on) return;
@@ -496,16 +497,18 @@ JNIEXPORT void JNICALL Java_com_fpvdroid_app_Native_recordOpticalFrameCommit(
       ++g_optical_frame_commit_drops;
     } else {
       g_optical_frame_commits[g_optical_frame_commit_tail] = {
-          static_cast<int64_t>(commit_time_ns), static_cast<int64_t>(frame_time_ns), white == JNI_TRUE};
+          static_cast<int64_t>(presentation_time_ns), static_cast<int64_t>(frame_time_ns),
+          present_fence == JNI_TRUE, white == JNI_TRUE};
       g_optical_frame_commit_tail = (g_optical_frame_commit_tail + 1) % kOpticalFrameCommitCapacity;
       ++g_optical_frame_commit_count;
     }
   }
-  // The HWUI frame-commit callback uses System.nanoTime(), which shares the Android monotonic
-  // clock domain with decoder steady_clock timestamps. This remains a commit proxy, not scanout.
+  // Present-fence signal time and System.nanoTime() both use CLOCK_MONOTONIC. Older devices
+  // fall back to HWUI commit time; the measurement rejects mixed-source runs.
   std::lock_guard<std::mutex> measurement_lock(g_optical_measurement_mutex);
   if (g_optical_measurement && g_optical_measurement_active)
-    g_optical_measurement->record_presented(static_cast<double>(commit_time_ns) * 1e-9, white == JNI_TRUE);
+    g_optical_measurement->record_presented(static_cast<double>(presentation_time_ns) * 1e-9,
+                                             white == JNI_TRUE, present_fence == JNI_TRUE);
 }
 
 // Drain at most max_rows compact decoded-line observations. The decode callback never enters JNI;
@@ -566,7 +569,8 @@ JNIEXPORT jstring JNICALL Java_com_fpvdroid_app_Native_opticalLines(JNIEnv *env,
     out += "{\"white\":";
     out += event.white ? "true" : "false";
     out += ",\"frameTimeNs\":" + std::to_string(event.frame_time_ns) +
-           ",\"commitTimeNs\":" + std::to_string(event.commit_time_ns) + "}";
+           ",\"presentationTimeNs\":" + std::to_string(event.presentation_time_ns) +
+           ",\"presentFence\":" + (event.present_fence ? "true" : "false") + "}";
   }
   out += "],\"presentationDrops\":" + std::to_string(presentation_drops) + "}";
   return env->NewStringUTF(out.c_str());
