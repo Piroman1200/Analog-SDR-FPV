@@ -27,6 +27,31 @@ class OpticalRoiAlignmentTest {
         assertTrue(roi.binEnd <= 20 || roi.rowEnd <= 98)
     }
 
+    @Test fun preservesRectangleStartWhenHistogramDescends() {
+        val alignment = OpticalRoiAlignment()
+        // The responsive region is 20 rows tall at its edges and 16 rows tall
+        // across the six-bin interior. The shorter bars must inherit the left
+        // start when the taller edge bar is popped from the histogram stack.
+        repeat(4) { sample ->
+            for (row in 0 until 20) {
+                val bins = IntArray(32) { bin ->
+                    val responsive = when (bin) {
+                        4, 9 -> row < 20
+                        in 5..8 -> row < 16
+                        else -> false
+                    }
+                    if (responsive) if (sample % 2 == 0) 230 else 16 else 120
+                }
+                alignment.add(row, bins)
+            }
+        }
+        val roi = alignment.detect()
+        assertNotNull("descending histogram should retain its full rectangle width", roi)
+        assertTrue(roi!!.binBegin <= 4 && roi.binEnd >= 10)
+        assertTrue(roi.binCount >= OpticalRoiAlignment.MIN_BINS)
+        assertTrue(roi.rowCount >= OpticalRoiAlignment.MIN_ROWS)
+    }
+
     @Test fun refusesInsufficientContrastOrArea() {
         val flat = OpticalRoiAlignment()
         repeat(10) { sample -> repeat(40) { row ->
