@@ -239,6 +239,7 @@ void Radio::close() {
     std::lock_guard<std::mutex> l(_m);
     _open = false;
     _mode = Mode::Idle;
+    _fusion_status = FusionStatus{};
   }
   std::lock_guard<std::mutex> q(_qm);
   _q.clear();
@@ -464,6 +465,10 @@ void Radio::dsp_loop() {
     _epoch_seen = epoch;
     if (fresh) {
       // a mode change: set the radio up for it (a new watch builds a new decoder)
+      if (mode != Mode::Watch || kind == Kind::Hdz) {
+        std::lock_guard<std::mutex> l(_m);
+        _fusion_status = FusionStatus{};
+      }
       _fe.reset();
       _fe_b.reset();
       _fusion_context.reset();
