@@ -7,7 +7,8 @@ OpticalMeasurement::OpticalMeasurement(Config config) : _roi(config.roi), _seed(
 }
 
 void OpticalMeasurement::next_run() {
-  _seed = _seed * 1664525u + 1013904223u;  // distinct deterministic seed per run
+  // The Android target mirrors OpticalTransitionSequence's xorshift32 generator. Keep the
+  // seed stable so every bounded run starts with the same reproducible state sequence.
   _session.begin_next_run(_seed);
   _roi.reset();
   _seen_generation_resets = _roi.generation_resets();
