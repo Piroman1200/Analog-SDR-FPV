@@ -13,10 +13,30 @@ void OpticalMeasurement::next_run() {
   _session.begin_next_run(_seed);
   _roi.reset();
   _pending_field_valid = false;
+  _presentation_source_set = false;
+  _presentation_source_fence = false;
+  _presentation_source_mismatch = false;
   _seen_generation_resets = _roi.generation_resets();
 }
 
-bool OpticalMeasurement::record_presented(double presented_s, bool white) {
+bool OpticalMeasurement::record_presented(double presented_s, bool white, bool present_fence) {
+  if (_presentation_source_mismatch) {
+    ++_stats.transitions_rejected;
+    return false;
+  }
+  if (!_presentation_source_set) {
+    _presentation_source_set = true;
+    _presentation_source_fence = present_fence;
+  } else if (_presentation_source_fence != present_fence) {
+    // Never correlate a run that mixes SurfaceFlinger present-fence timestamps with
+    // HWUI commit proxies: their systematic offset is not stable or interchangeable.
+    _presentation_source_mismatch = true;
+    _session.begin_next_run(_seed);
+    _roi.reset();
+    _pending_field_valid = false;
+    ++_stats.transitions_rejected;
+    return false;
+  }
   const bool ok = _session.record_presented_transition(presented_s, white);
   ++(ok ? _stats.transitions_recorded : _stats.transitions_rejected);
   return ok;
@@ -79,6 +99,10 @@ void OpticalMeasurement::consume_observation(const OpticalRoiObservation &obs) {
 }
 
 bool OpticalMeasurement::finish_run() {
+  if (_presentation_source_mismatch) {
+    next_run();
+    return false;
+  }
   // The observer normally emits a field when the next field begins. At the end of a
   // bounded PRBS sequence there may be no next field, so finalize and consume the tail
   // before evaluating either correlator.
