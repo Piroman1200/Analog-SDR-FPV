@@ -228,8 +228,8 @@ FusionRuntimeResult FusionLineRuntime::process(double now, std::span<uint32_t> o
     _diagnostics.last_pair_skew_s = pair.skew_s;
     _diagnostics.maximum_absolute_pair_skew_s = std::max(
         _diagnostics.maximum_absolute_pair_skew_s, std::abs(pair.skew_s));
-    _diagnostics.last_pair_age_a_s = now - pair.common_time_a_s;
-    _diagnostics.last_pair_age_b_s = now - pair.common_time_b_s;
+    _diagnostics.last_pair_age_a_s = now - pair.a->arrival_time_s;
+    _diagnostics.last_pair_age_b_s = now - pair.b->arrival_time_s;
     if (pair.a->holdover || pair.b->holdover) ++_diagnostics.holdover_rejections;
     if (!fused && chosen.valid) {
       std::copy_n(chosen.row->pixels.begin(), chosen.row->width, _staging.begin());
