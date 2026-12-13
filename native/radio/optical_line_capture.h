@@ -27,7 +27,7 @@ struct OpticalLineSample {
 // The decoder callback copies 32 luma summaries and metadata: no allocation, JNI call or waiting.
 class OpticalLineCapture {
  public:
-  static constexpr size_t kCapacity = 1024;
+  static constexpr size_t kCapacity = 4096;
   bool push(const CompletedLine &line);
   bool pop(OpticalLineSample &sample);
   uint64_t dropped() const { return _dropped.load(std::memory_order_relaxed); }
