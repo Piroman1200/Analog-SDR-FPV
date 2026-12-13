@@ -76,6 +76,7 @@ bool replay_standard(const Tv &tv) {
   size_t lines_a = 0, lines_b = 0, outputs = 0;
   bool dropped_b_row = false;
   bool fused_after_drop = false;
+  int64_t dropped_b_picture_row = -1;
   bool queue_rejected = false;
   constexpr size_t block_size = 4096;
   Path path_a(0.0, -35e-6, 0.0, 12.0, 11);
@@ -90,6 +91,7 @@ bool replay_standard(const Tv &tv) {
           ++(*line_count_ptr);
           if (!lane_a && !dropped_b_row && *line_count_ptr == 50) {
             dropped_b_row = true;
+            dropped_b_picture_row = line.picture_row;
             return;
           }
           const double jitter = (static_cast<int>(line.picture_row % 5) - 2) * 0.00002;
@@ -130,7 +132,8 @@ bool replay_standard(const Tv &tv) {
       const auto result = runtime.process(process_now, output);
       if (result.output == kp::fusion::FusionRuntimeOutput::None) break;
       ++outputs;
-      if (dropped_b_row && result.output == kp::fusion::FusionRuntimeOutput::Fused)
+      if (dropped_b_row && result.output == kp::fusion::FusionRuntimeOutput::Fused &&
+          result.picture_row > dropped_b_picture_row)
         fused_after_drop = true;
       if (result.width != 720 || result.picture_row < 0 ||
           result.field_parity < 0 || result.field_parity > 1) {
