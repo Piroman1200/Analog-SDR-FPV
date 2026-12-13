@@ -102,13 +102,13 @@ bool sustained_pal_ntsc_rate_drain_has_headroom() {
     source.decoder_line_index = index;
     if (!capture.push(source)) return check(false, "sustained NTSC producer never overflows");
     if (arrival_us >= next_poll_us) {
+      const size_t backlog = static_cast<size_t>(index + 1) - drained;
+      if (backlog > max_backlog) max_backlog = backlog;
       kp::OpticalLineSample sample;
       size_t batch = 0;
       while (batch < kDrainBatch && capture.pop(sample)) { ++batch; ++drained; }
       const uint64_t poll_number = next_poll_us / kPollUs;
       next_poll_us += (poll_number % 61 == 0) ? 100'000 : kPollUs;
-      const size_t backlog = static_cast<size_t>(index + 1) - drained;
-      if (backlog > max_backlog) max_backlog = backlog;
     }
   }
   kp::OpticalLineSample sample;
