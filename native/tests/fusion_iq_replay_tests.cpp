@@ -75,8 +75,15 @@ bool replay_standard(const Tv &tv) {
   std::array<uint32_t, kp::kFusionLineMaxWidth> output{};
   size_t lines_a = 0, lines_b = 0, outputs = 0;
   bool dropped_b_row = false;
-  bool fused_after_drop = false;
+  bool clock_locked_for_drop = false;
+  bool fused_after_drop_in_same_field = false;
+  uint64_t same_field_fused_rows = 0;
+  int64_t max_fused_row_in_dropped_field = -1;
+  uint64_t first_fused_field_sequence = UINT64_MAX;
+  uint64_t last_fused_field_sequence = UINT64_MAX;
   int64_t dropped_b_picture_row = -1;
+  int dropped_b_field_parity = -1;
+  uint64_t dropped_b_field_sequence = 0;
   bool queue_rejected = false;
   constexpr size_t block_size = 4096;
   Path path_a(0.0, -35e-6, 0.0, 12.0, 11);
@@ -87,11 +94,17 @@ bool replay_standard(const Tv &tv) {
     size_t *const line_count_ptr = &line_count;
     return std::make_unique<FrontEnd>(
         kFs, 5e6, [](const Frame &) {}, DecoderOpts{}, PictureOpts{},
-        [path_ptr, line_count_ptr, &dropped_b_row, &dropped_b_picture_row, &queue_rejected, &runtime, lane_a](const CompletedLine &line) {
+        [path_ptr, line_count_ptr, &dropped_b_row, &dropped_b_picture_row,
+         &dropped_b_field_parity, &dropped_b_field_sequence, &queue_rejected,
+         &clock_locked_for_drop, &runtime, lane_a](const CompletedLine &line) {
           ++(*line_count_ptr);
-          if (!lane_a && !dropped_b_row && *line_count_ptr == 50) {
+          // Do not spend the recovery window while the runtime is still acquiring its
+          // minimum-span clock fit. Drop a row only after fusion is already clock-locked.
+          if (!lane_a && !dropped_b_row && clock_locked_for_drop && line.picture_row >= 50) {
             dropped_b_row = true;
             dropped_b_picture_row = line.picture_row;
+            dropped_b_field_parity = line.field_parity;
+            dropped_b_field_sequence = line.field_sequence;
             return;
           }
           const double jitter = (static_cast<int>(line.picture_row % 5) - 2) * 0.00002;
@@ -132,20 +145,37 @@ bool replay_standard(const Tv &tv) {
       const auto result = runtime.process(process_now, output);
       if (result.output == kp::fusion::FusionRuntimeOutput::None) break;
       ++outputs;
-      if (dropped_b_row && result.output == kp::fusion::FusionRuntimeOutput::Fused &&
-          result.picture_row > dropped_b_picture_row)
-        fused_after_drop = true;
+      if (result.output == kp::fusion::FusionRuntimeOutput::Fused) {
+        if (first_fused_field_sequence == UINT64_MAX) first_fused_field_sequence = result.field_sequence;
+        last_fused_field_sequence = result.field_sequence;
+        if (dropped_b_row && result.field_parity == dropped_b_field_parity &&
+            result.field_sequence == dropped_b_field_sequence) {
+          ++same_field_fused_rows;
+          max_fused_row_in_dropped_field = std::max(max_fused_row_in_dropped_field, result.picture_row);
+          if (result.picture_row > dropped_b_picture_row) fused_after_drop_in_same_field = true;
+        }
+      }
       if (result.width != 720 || result.picture_row < 0 ||
           result.field_parity < 0 || result.field_parity > 1) {
         std::fprintf(stderr, "invalid %s output row metadata\n", tv.std.name);
         return false;
       }
     }
+    clock_locked_for_drop = runtime.clock_lock_status(process_now).state == kp::FusionClockLockState::Locked;
   }
 
   const double host_end = 200.0 + static_cast<double>(signal.d.size() - 1) / kFs + 0.003;
   const auto status = runtime.clock_lock_status(host_end);
   const auto &diag = runtime.diagnostics();
+  if (!fused_after_drop_in_same_field) {
+    std::fprintf(stderr, "%s dropped B identity: field=%llu parity=%d row=%lld; same-field fused=%llu max-row=%lld; fused field-sequence range=%llu..%llu\n",
+                 tv.std.name, static_cast<unsigned long long>(dropped_b_field_sequence),
+                 dropped_b_field_parity, static_cast<long long>(dropped_b_picture_row),
+                 static_cast<unsigned long long>(same_field_fused_rows),
+                 static_cast<long long>(max_fused_row_in_dropped_field),
+                 static_cast<unsigned long long>(first_fused_field_sequence),
+                 static_cast<unsigned long long>(last_fused_field_sequence));
+  }
   const bool ok = check(fe_a->stats().acquisitions > 0 && fe_a->stats().losses == 0,
                         "A decoder locks without losses") &&
                    check(fe_b->stats().acquisitions > 0 && fe_b->stats().losses == 0,
@@ -157,8 +187,8 @@ bool replay_standard(const Tv &tv) {
                         "independent receiver timestamp clocks acquire relative lock") &&
                    check(diag.fused_rows > 0 && outputs > 0,
                         "runtime emits fused rows during independent IQ replay") &&
-                   check(fused_after_drop,
-                        "runtime resumes fused output after the deliberately dropped B callback") &&
+                   check(fused_after_drop_in_same_field,
+                        "runtime resumes fused output on a later B row in the same field") &&
                    check(runtime.queue_depth_a() <= kp::fusion::FusionLineRuntime::kQueueCapacity &&
                          runtime.queue_depth_b() <= kp::fusion::FusionLineRuntime::kQueueCapacity,
                         "both completed-row queues remain bounded");
