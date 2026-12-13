@@ -65,12 +65,14 @@ class FusionFieldAssembler {
       _input_generation = result.input_generation;
       _next_row = 0;
       _part_y = 0;
+      _last_source_time = 0;
       _strips = strips;
       _smooth_lines = smooth_lines;
       _active = true;
     }
 
-    if (result.picture_row != _next_row) {
+    if (result.picture_row != _next_row ||
+        (_next_row > 0 && result.source_time_seconds < _last_source_time)) {
       // A missing or duplicate row invalidates this field. Do not patch over it with a
       // later row; wait for a clean row-zero boundary.
       _active = false;
@@ -82,6 +84,7 @@ class FusionFieldAssembler {
     const std::size_t row = static_cast<std::size_t>(result.picture_row);
     std::copy_n(pixels, _width, _field_pixels.begin() + row * static_cast<std::size_t>(_width));
     _row_times[row] = result.source_time_seconds;
+    _last_source_time = result.source_time_seconds;
     ++_next_row;
 
     const bool final_row = _next_row == field_rows;
@@ -114,6 +117,7 @@ class FusionFieldAssembler {
     _active = false;
     _next_row = 0;
     _part_y = 0;
+    _last_source_time = 0;
   }
   int next_row() const noexcept { return _next_row; }
 
@@ -140,6 +144,7 @@ class FusionFieldAssembler {
   std::array<double, 288> _row_times{};
   int _max_width = 0, _width = 0, _height = 0, _next_row = 0, _part_y = 0, _field_parity = -1;
   bool _pal = false, _active = false, _strips = true, _smooth_lines = false;
+  double _last_source_time = 0;
   uint64_t _input_generation = 0;
 };
 
