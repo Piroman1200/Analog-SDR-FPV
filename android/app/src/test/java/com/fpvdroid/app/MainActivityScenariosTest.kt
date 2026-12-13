@@ -368,6 +368,16 @@ class MainActivityScenariosTest : AppHarness() {
         assertEquals(Diversity.OFF, savedSettings().diversity)
 
         fake.clearCalls()
+        pick(control("Diversity") as Segmented, 3, 4)   // Fusion
+        assertChanges(at20, auto, call("setDiversity", Diversity.FUSION.code), repair, call("setOffsetTuning", true))
+        assertEquals(Diversity.FUSION, savedSettings().diversity)
+
+        fake.clearCalls()
+        pick(control("Diversity") as Segmented, 0, 4)   // restore Off
+        assertChanges(at20, auto, off, repair, call("setOffsetTuning", true))
+        assertEquals(Diversity.OFF, savedSettings().diversity)
+
+        fake.clearCalls()
         pick(control("Sample rate") as Segmented, 0, 2)   // back to 40
         assertChanges(at40, auto, off, repair, call("setOffsetTuning", true), call("watch", f2, false))
 
