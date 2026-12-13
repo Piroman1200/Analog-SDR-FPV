@@ -426,7 +426,7 @@ class MainActivityScenariosTest : AppHarness() {
 
         plug(adapter())
         assertEquals(State.RUNNING, link.state)
-        assertEquals(2, fake.count("open"))
+        assertEquals("the replacement adapter is opened once after the earlier calls were cleared", 1, fake.count("open"))
         assertEquals(Diversity.FUSION.code, fake.calls("setDiversity").lastOrNull()?.args?.firstOrNull())
         val applied = fake.calls.indexOfLast { it.name == "setDiversity" }
         val watched = fake.calls.indexOfLast { it.name == "watch" }
