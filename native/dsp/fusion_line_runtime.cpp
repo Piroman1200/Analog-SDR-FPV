@@ -55,7 +55,8 @@ bool FusionLineRuntime::copy_candidate(const Candidate &c, std::span<uint32_t> o
 }
 
 FusionRuntimeResult FusionLineRuntime::fallback(double now, std::span<uint32_t> output,
-                                                bool force) noexcept {
+                                                bool force, uint64_t expected_a_epoch,
+                                                uint64_t expected_b_epoch) noexcept {
   FusionRuntimeResult result{};
   const auto *ra = _a.front();
   const auto *rb = _b.front();
@@ -97,10 +98,20 @@ FusionRuntimeResult FusionLineRuntime::fallback(double now, std::span<uint32_t> 
   const bool choose_a = a.valid && (!b.valid || a.common_completion_time >= b.common_completion_time);
   const Candidate &chosen = choose_a ? a : b;
   const auto source = choose_a ? FusionRuntimeOutput::SingleA : FusionRuntimeOutput::SingleB;
-  if (!copy_candidate(chosen, output, result, source)) return {};
+  if (output.size() < static_cast<std::size_t>(chosen.row->width) ||
+      !copy_candidate(chosen, std::span<uint32_t>(_staging), result, source)) return {};
+  // The row pointer is borrowed from an SPSC slot. Stage it first, then consume only
+  // if neither producer crossed a generation boundary during the copy.
+  if (_a.generation_epoch() != expected_a_epoch || _b.generation_epoch() != expected_b_epoch)
+    return {};
+  auto &queue = choose_a ? _a : _b;
+  if (!queue.pop_if_generation_epoch(choose_a ? expected_a_epoch : expected_b_epoch) ||
+      _a.generation_epoch() != expected_a_epoch || _b.generation_epoch() != expected_b_epoch)
+    return {};
+  std::copy_n(_staging.begin(), result.width, output.begin());
   result.source_age_seconds = now - chosen.common_completion_time;
-  if (choose_a) { _a.pop(); ++_diagnostics.fallback_a_rows; }
-  else { _b.pop(); ++_diagnostics.fallback_b_rows; }
+  if (choose_a) ++_diagnostics.fallback_a_rows;
+  else ++_diagnostics.fallback_b_rows;
   return result;
 }
 
@@ -111,11 +122,14 @@ FusionRuntimeResult FusionLineRuntime::process(double now, std::span<uint32_t> o
     return none;
   }
 
+  const uint64_t process_a_epoch = _a.generation_epoch();
+  const uint64_t process_b_epoch = _b.generation_epoch();
+
   if (_use_live_clock_lock) {
   // A receiver restart invalidates the learned time mapping as well as queued rows.
   // Flush both sides before attempting to learn from the new stream generations.
-  const uint64_t a_epoch = _a.generation_epoch();
-  const uint64_t b_epoch = _b.generation_epoch();
+  const uint64_t a_epoch = process_a_epoch;
+  const uint64_t b_epoch = process_b_epoch;
   if (a_epoch != _clock_a_epoch || b_epoch != _clock_b_epoch) {
     _clock_a_epoch = a_epoch;
     _clock_b_epoch = b_epoch;
@@ -153,16 +167,21 @@ FusionRuntimeResult FusionLineRuntime::process(double now, std::span<uint32_t> o
           const Candidate &chosen = choose_a ? a : b;
           FusionRuntimeResult result{};
           const bool copied = chosen.valid && copy_candidate(
-              chosen, output, result,
+              chosen, std::span<uint32_t>(_staging), result,
               choose_a ? FusionRuntimeOutput::SingleA : FusionRuntimeOutput::SingleB);
           // Both heads describe the same decoded row identity. Consume them as one
-          // acquisition sample even when one lane is unsuitable for display.
-          _a.pop();
-          _b.pop();
-          if (!copied) {
+          // acquisition sample even when one lane is unsuitable for display. Do not
+          // publish if either producer crossed a generation boundary while staging.
+          if (!copied || _a.generation_epoch() != process_a_epoch ||
+              _b.generation_epoch() != process_b_epoch ||
+              !_a.pop_if_generation_epoch(process_a_epoch) ||
+              !_b.pop_if_generation_epoch(process_b_epoch) ||
+              _a.generation_epoch() != process_a_epoch ||
+              _b.generation_epoch() != process_b_epoch) {
             ++_diagnostics.no_output_rows;
             return none;
           }
+          std::copy_n(_staging.begin(), result.width, output.begin());
           result.source_age_seconds = now - chosen.common_completion_time;
           if (choose_a) ++_diagnostics.fallback_a_rows;
           else ++_diagnostics.fallback_b_rows;
@@ -205,7 +224,7 @@ FusionRuntimeResult FusionLineRuntime::process(double now, std::span<uint32_t> o
     const auto *a_head = _a.front();
     const double age = now - a_head->arrival_time_s;
     if (!std::isfinite(age) || age < _config.max_pair_wait_seconds) return none;
-    auto result = fallback(now, output, true);
+    auto result = fallback(now, output, true, process_a_epoch, process_b_epoch);
     if (result.output == FusionRuntimeOutput::None) ++_diagnostics.no_output_rows;
     return result;
   }
@@ -217,7 +236,7 @@ FusionRuntimeResult FusionLineRuntime::process(double now, std::span<uint32_t> o
     _diagnostics.last_clock_offset_s = 0;
     _diagnostics.last_clock_drift_ppm = 0;
     _diagnostics.last_clock_uncertainty_s = std::numeric_limits<double>::infinity();
-    auto result = fallback(now, output, true);
+    auto result = fallback(now, output, true, process_a_epoch, process_b_epoch);
     if (result.output == FusionRuntimeOutput::None) ++_diagnostics.no_output_rows;
     return result;
   }
@@ -337,7 +356,7 @@ FusionRuntimeResult FusionLineRuntime::process(double now, std::span<uint32_t> o
   if (status != FusionPairStatus::NeedMore) ++_diagnostics.pair_rejections;
   const auto *a_head = _a.front();
   const auto *b_head = _b.front();
-  auto result = fallback(now, output, status != FusionPairStatus::NeedMore);
+  auto result = fallback(now, output, status != FusionPairStatus::NeedMore, process_a_epoch, process_b_epoch);
   if (result.output != FusionRuntimeOutput::None && status == FusionPairStatus::NeedMore)
     ++_diagnostics.fallback_wait_expiries;
   if (result.output == FusionRuntimeOutput::None && status != FusionPairStatus::NeedMore && (a_head || b_head))
