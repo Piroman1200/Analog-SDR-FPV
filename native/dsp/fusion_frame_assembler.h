@@ -8,13 +8,13 @@
 #include <vector>
 
 #include "fusion_line_runtime.h"
+#include "video.h"
 
 namespace kp::fusion {
 
-// Converts one selected/fused decoder row into the same line-doubled field-strip contract
-// emitted by FrontEnd when PictureOpts::strips is enabled. Rows must arrive in field order.
-// The first row of a field establishes its identity; gaps, duplicates and mixed fields are
-// rejected rather than exposing a partially stale picture.
+// Converts selected/fused decoder rows into the line-doubled field-strip contract emitted
+// by FrontEnd. Match its kStripRows batching so the render thread is not woken once per
+// decoded line. Rows must arrive in field order; gaps and identity changes fail closed.
 class FusionFieldAssembler {
  public:
   // Allocate the maximum PAL field buffer before the live row callback starts.
@@ -43,10 +43,9 @@ class FusionFieldAssembler {
       // A new field may begin only at row zero. This also prevents a source switch or
       // generation change halfway through a field from mixing old and new rows.
       if (result.picture_row != 0) {
-        // An identity change inside an active field invalidates that field, even if rows
-        // from the previous identity appear again later. Resume only at a clean row-zero boundary.
         _active = false;
         _next_row = 0;
+        _strip_start_row = 0;
         return false;
       }
       _width = result.width;
@@ -57,12 +56,17 @@ class FusionFieldAssembler {
       _input_generation = result.input_generation;
       _decoder_generation = result.decoder_generation;
       _next_row = 0;
+      _strip_start_row = 0;
       _strips = strips;
       _first_time = result.source_time_seconds;
+      _strip_first_time = result.source_time_seconds;
       _last_time = result.source_time_seconds;
       _active = true;
       const std::size_t count = static_cast<std::size_t>(_width) * _height;
-      if (_pixels.size() < count) return false;
+      if (_pixels.size() < count) {
+        _active = false;
+        return false;
+      }
       std::fill_n(_pixels.begin(), count, 0u);
     }
 
@@ -70,22 +74,28 @@ class FusionFieldAssembler {
       // A missing or duplicate row invalidates this field. Do not patch over it with a
       // later row; wait for a clean row-zero boundary.
       _active = false;
+      _next_row = 0;
+      _strip_start_row = 0;
       return false;
     }
 
+    if (_next_row == _strip_start_row) _strip_first_time = result.source_time_seconds;
     const std::size_t row = static_cast<std::size_t>(result.picture_row) * 2u;
     const std::size_t stride = static_cast<std::size_t>(_width);
     std::copy_n(pixels, _width, _pixels.begin() + row * stride);
     std::copy_n(pixels, _width, _pixels.begin() + (row + 1u) * stride);
 
     _last_time = result.source_time_seconds;
-    if (_strips) {
-      Frame frame{reinterpret_cast<const uint8_t *>(_pixels.data()), _width, _height,
-                  static_cast<int>(row), static_cast<int>(row + 2u),
-                  LineTimes{result.source_time_seconds, result.source_time_seconds}};
-      sink(frame);
-    }
     ++_next_row;
+    if (_strips && (_next_row - _strip_start_row >= kStripRows || _next_row == field_rows)) {
+      const int y0 = _strip_start_row * 2;
+      const int y1 = _next_row * 2;
+      Frame frame{reinterpret_cast<const uint8_t *>(_pixels.data()), _width, _height, y0, y1,
+                  LineTimes{_strip_first_time, _last_time}};
+      sink(frame);
+      _strip_start_row = _next_row;
+    }
+
     if (_next_row == field_rows) {
       if (!_strips) {
         Frame frame{reinterpret_cast<const uint8_t *>(_pixels.data()), _width, _height, 0, _height,
@@ -97,14 +107,18 @@ class FusionFieldAssembler {
     return true;
   }
 
-  void reset() noexcept { _active = false; _next_row = 0; }
+  void reset() noexcept {
+    _active = false;
+    _next_row = 0;
+    _strip_start_row = 0;
+  }
   int next_row() const noexcept { return _next_row; }
 
  private:
-  std::vector<uint32_t> _pixels;  // grows only on the first field/width, never in the row hot path
-  int _width = 0, _height = 0, _next_row = 0, _field_parity = -1;
+  std::vector<uint32_t> _pixels;  // grows only on prepare(), never in the row hot path
+  int _width = 0, _height = 0, _next_row = 0, _strip_start_row = 0, _field_parity = -1;
   bool _pal = false, _active = false, _strips = true;
-  double _first_time = 0, _last_time = 0;
+  double _first_time = 0, _strip_first_time = 0, _last_time = 0;
   uint64_t _field_sequence = 0, _input_generation = 0, _decoder_generation = 0;
 };
 
