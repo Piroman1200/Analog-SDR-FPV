@@ -21,9 +21,6 @@ struct FusionRuntimeConfig {
   SelectorOptions selector{};
   double max_pair_wait_seconds = 0.003;
   double max_single_age_seconds = 0.050;
-  // The RTL8812BU A/B paths are stamped from the same host steady-clock Bank interval. Enable only for that
-  // explicitly shared source; generic independent receivers must leave this false until calibrated.
-  bool allow_unaligned_a_fallback = false;
 };
 
 struct FusionRuntimeResult {
@@ -80,8 +77,12 @@ class FusionLineRuntime {
   explicit FusionLineRuntime(FusionClockCalibration a_to_b,
                              FusionRuntimeConfig config = {});
 
-  bool push_a(const CompletedLine &line) noexcept { return _a.push(line); }
-  bool push_b(const CompletedLine &line) noexcept { return _b.push(line); }
+  bool push_a(const CompletedLine &line, double arrival_time_s = std::numeric_limits<double>::quiet_NaN()) noexcept {
+    return _a.push(line, arrival_time_s);
+  }
+  bool push_b(const CompletedLine &line, double arrival_time_s = std::numeric_limits<double>::quiet_NaN()) noexcept {
+    return _b.push(line, arrival_time_s);
+  }
 
   // Returns None when no fresh, trustworthy row is available. Does not wait or allocate.
   FusionRuntimeResult process(double now_seconds, std::span<uint32_t> output) noexcept;
