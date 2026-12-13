@@ -409,6 +409,9 @@ class MainActivityScenariosTest : AppHarness() {
 
     @Test
     fun fusionSelectionIsReappliedAfterUsbDetachAndReattach() {
+        // Reopening should resume the saved channel (and therefore issue watch after applying Fusion),
+        // rather than performing the first-run scan used when no channel has ever been selected.
+        saveChannel(5760, 'F')
         val d = adapter()
         plug(d, broadcast = false)
         launch()
