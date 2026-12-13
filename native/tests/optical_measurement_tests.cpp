@@ -69,7 +69,7 @@ bool finish_run_flushes_the_final_buffered_field() {
   // The first row of field 2 finalizes field 1, but field 2 remains buffered.
   m.push_line(line(2, 100, 16, 1.02));
   for (int r = 101; r < 132; ++r)
-    m.push_line(line(2, r, 16, 1.02 + (r - 100) * 64e-6));
+    m.push_line(line(2, r, 230, 1.02 + (r - 100) * 64e-6));
   if (!check(m.stats().full_observations == 0,
              "one complete field is not a reconstructed frame")) return false;
   m.finish_run();
