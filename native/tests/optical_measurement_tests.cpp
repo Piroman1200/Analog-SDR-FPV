@@ -126,6 +126,18 @@ bool abort_and_clear_keep_state_consistent() {
   m.clear();
   return check(m.stats().lines_in == 0 && m.summary().completed_runs == 0, "clear resets stats and samples");
 }
+
+bool mixed_presentation_sources_invalidate_only_the_current_run() {
+  kp::OpticalMeasurement m(cfg());
+  if (!m.record_presented(0.5, false, false)) return false;
+  if (!check(!m.record_presented(0.8, true, true),
+             "a run cannot mix HWUI commit proxy and SurfaceFlinger present-fence time")) return false;
+  if (!check(!m.finish_run() && m.stats().transitions_rejected == 1,
+             "mixed-source run is rejected without a latency result")) return false;
+  return check(m.record_presented(1.0, false, true),
+               "the next run can select one consistent timestamp source");
+}
+
 bool invalid_config_is_inert() {
   auto c = cfg(); c.roi.bin_end = 99;
   kp::OpticalMeasurement m(c);
@@ -140,6 +152,7 @@ int main() {
   ok = no_presented_timestamps_means_no_result() && ok;
   ok = source_restart_discards_the_run() && ok;
   ok = abort_and_clear_keep_state_consistent() && ok;
+  ok = mixed_presentation_sources_invalidate_only_the_current_run() && ok;
   ok = invalid_config_is_inert() && ok;
   if (!ok) return 1;
   std::cout << "optical measurement tests passed\n";
