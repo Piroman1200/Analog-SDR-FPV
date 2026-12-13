@@ -56,6 +56,8 @@ bool full_run_recovers_delay_and_next_run_starts_clean() {
   if (!check(s.completed_runs == 1 && std::abs(s.first_pixel.samples.median_ms - 150.0) <= 4.0 &&
                  std::abs(s.full_frame.samples.median_ms - 150.0) <= 5.0,
              "median recovers the injected 150 ms delay (synthetic only)")) return false;
+  if (!check(s.first_pixel.latest.valid && s.full_frame.latest.valid,
+             "last-run correlation quality survives the automatic next-run reset")) return false;
   return check(!m.finish_run(), "the next run starts clean and, with no data, yields nothing");
 }
 bool no_presented_timestamps_means_no_result() {
