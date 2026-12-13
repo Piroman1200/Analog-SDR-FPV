@@ -106,7 +106,7 @@ bool replay_standard(const Tv &tv) {
     // Independent receiver-local time bases. Arrival times remain in the common host domain.
     const double source_a = 200.0 + (static_cast<double>(at + count - 1) / kFs) *
                                        (1.0 + path_a.timestamp_drift);
-    const double source_b = 200.0 + (static_cast<double>(at + count - 1) / kFs) *
+    const double source_b = 200.003 + (static_cast<double>(at + count - 1) / kFs) *
                                        (1.0 + path_b.timestamp_drift);
     const double host_now = 200.0 + static_cast<double>(at + count - 1) / kFs;
     path_a.host_now = host_now;
