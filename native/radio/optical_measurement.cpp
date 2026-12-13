@@ -34,7 +34,10 @@ void OpticalMeasurement::push_line(const OpticalLineSample &line) {
     _seen_generation_resets = _roi.generation_resets();
     return;  // the finished field belonged to the discarded stream
   }
-  if (!field_done) return;
+  if (field_done) consume_observation(obs);
+}
+
+void OpticalMeasurement::consume_observation(const OpticalRoiObservation &obs) {
   if (obs.first_valid) {
     if (_session.observe_first_pixel(obs.first_time_s, obs.first_white)) ++_stats.first_observations;
     else ++_stats.rejected_observations;
@@ -46,6 +49,10 @@ void OpticalMeasurement::push_line(const OpticalLineSample &line) {
 }
 
 bool OpticalMeasurement::finish_run() {
+  // The final decoded field has no following field boundary to trigger push() completion.
+  // Flush it before evaluating so its observations are not silently lost at stop/restart.
+  OpticalRoiObservation final_field;
+  if (_roi.flush(final_field)) consume_observation(final_field);
   const bool accepted = _session.finish_run();
   // finish_run() is followed by a reset for the next sample. Preserve this attempt's
   // correlation diagnostics separately so callers can display its confidence alongside
