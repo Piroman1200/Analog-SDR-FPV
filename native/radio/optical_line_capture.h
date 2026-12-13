@@ -23,7 +23,7 @@ struct OpticalLineSample {
   std::array<uint8_t, kLumaBins> luma{};
 };
 
-// Single-producer (decoder thread), single-consumer (JNI polling thread) fixed-capacity queue.
+// Single-producer (decoder thread), single serialized JNI-side consumer, fixed-capacity queue.
 // The decoder callback copies 32 luma summaries and metadata: no allocation, JNI call or waiting.
 class OpticalLineCapture {
  public:
