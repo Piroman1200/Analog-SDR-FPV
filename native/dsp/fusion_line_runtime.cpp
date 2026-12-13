@@ -20,7 +20,7 @@ FusionLineRuntime::FusionLineRuntime(FusionClockCalibration a_to_b,
 }
 
 FusionLineRuntime::Candidate FusionLineRuntime::candidate(
-    const FusionLineRecord *row, bool is_a, double now) const noexcept {
+    const FusionLineRecord *row, double now) const noexcept {
   Candidate out{};
   if (!row || !row->valid || row->width <= 0 || row->width > kFusionLineMaxWidth ||
       !row->samples_valid || !row->hsync_locked || row->holdover ||
@@ -59,7 +59,7 @@ FusionRuntimeResult FusionLineRuntime::fallback(double now, std::span<uint32_t> 
   FusionRuntimeResult result{};
   const auto *ra = _a.front();
   const auto *rb = _b.front();
-  const auto discard_unusable = [&](const FusionLineRecord *row, bool is_a,
+  const auto discard_unusable = [&](const FusionLineRecord *row,
                                     FusionLineQueue<kQueueCapacity> &queue) {
     if (!row) return;
     const bool malformed = !row->valid || row->width <= 0 ||
@@ -73,12 +73,12 @@ FusionRuntimeResult FusionLineRuntime::fallback(double now, std::span<uint32_t> 
       ++_diagnostics.stale_fallback_rejections;
     }
   };
-  discard_unusable(ra, true, _a);
-  discard_unusable(rb, false, _b);
+  discard_unusable(ra, _a);
+  discard_unusable(rb, _b);
   ra = _a.front();
   rb = _b.front();
-  const Candidate a = candidate(ra, true, now);
-  const Candidate b = candidate(rb, false, now);
+  const Candidate a = candidate(ra, now);
+  const Candidate b = candidate(rb, now);
 
   if (!force) {
     // Give the other independent decoder a short bounded opportunity to complete its row.
@@ -218,8 +218,8 @@ FusionRuntimeResult FusionLineRuntime::process(double now, std::span<uint32_t> o
     _diagnostics.last_registration_error = processed.registration_error;
 
     // If registration/quality fails, stage the freshest eligible member as the safe fallback.
-    Candidate a = candidate(pair.a, true, now);
-    Candidate b = candidate(pair.b, false, now);
+    Candidate a = candidate(pair.a, now);
+    Candidate b = candidate(pair.b, now);
     const bool choose_a = a.valid && (!b.valid || a.common_completion_time >= b.common_completion_time);
     const Candidate &chosen = choose_a ? a : b;
     _diagnostics.last_clock_offset_s = _a_to_b.offset_s;
