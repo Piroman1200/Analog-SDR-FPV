@@ -55,3 +55,10 @@ This is a usable monotonic presentation-boundary proxy for subsequent integratio
 need true display-present timing still require a platform API exposing actual present-fence/present
 timestamps for the app window surface. The EGL frame-timestamp extension currently used by the native
 video SurfaceView measures a different surface and cannot be substituted for the overlay's target.
+
+
+## Current observer semantics (2026-12-13)
+
+The active observer consumes every captured decoded line (the current queue is 1024 records, each with 32 horizontal luma bins; the older 1:16 / 256-row description above is stale). The picture_row coordinate is field-local and restarts for each field. field_parity must be known (0 or 1) and identical for every accepted row in a field; an unknown or mixed-parity field is rejected as a whole. A source/decoder generation change also invalidates the established target state.
+
+The observer full_valid observation means the configured ROI was consistently covered within one field. It is not a reconstructed two-field frame. The correlator's legacy metric name full_frame must not be presented to users as a complete reconstructed frame until a parity-aware two-field assembler exists. Likewise, first_valid is earliest changed-row evidence from 32 horizontal luma bins, not a horizontal pixel timestamp; it is line-quantized and must be labelled accordingly. No physical latency accuracy is established by these software tests.
