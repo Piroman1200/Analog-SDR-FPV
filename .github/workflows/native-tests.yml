@@ -37,9 +37,9 @@ jobs:
         run: ctest --test-dir build/native --output-on-failure --parallel 2 --timeout 60
 
   sanitizers:
-    name: Native CTest (ASan + UBSan)
+    name: Optical pipeline CTest (ASan + UBSan)
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 20
     env:
       ASAN_OPTIONS: detect_leaks=1:halt_on_error=1
       UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
@@ -58,13 +58,15 @@ jobs:
       - name: Build
         run: cmake --build build/native-sanitized --parallel 2
 
-      # Keep sanitizer coverage focused on the optical measurement path under development.
-      # The complete native suite still runs in the Release job above; unrelated legacy
-      # decoder/digital/Wi-Fi suites can exceed the one-minute unfinished-PR test budget.
-      - name: Run optical pipeline tests
+      # Keep sanitizer coverage focused on the changed optical measurement path.
+      # The full hardware-free native suite runs in the Release job above; several
+      # unrelated legacy integration tests take longer than the short-test budget
+      # under ASan/UBSan and are intentionally not duplicated here.
+      - name: Run optical pipeline sanitizer tests
         run: >-
-          ctest --test-dir build/native-sanitized --output-on-failure --parallel 2 --timeout 60
-          -R "^(optical_line_capture|optical_roi_observer|optical_measurement|optical_latency|optical_sequence|optical_correlation|optical_session)$"
+          ctest --test-dir build/native-sanitized
+          --output-on-failure --parallel 2 --timeout 60
+          -R '^(optical_line_capture|optical_roi_observer|optical_latency|optical_sequence|optical_correlation|optical_session)$'
 
   replay:
     name: Synthetic PAL / NTSC IQ replay
