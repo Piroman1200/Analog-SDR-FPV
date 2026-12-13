@@ -25,12 +25,12 @@ import kotlin.math.min
 internal class OpticalLatencyOverlay(
     context: Context,
     private val onStop: () -> Unit,
-    private val onStartMeasurement: () -> Boolean,
+    private val onStartMeasurement: (OpticalRoiAlignment.Bounds) -> Boolean,
     private val onFinishMeasurement: () -> String,
     private val onFrameCommit: (white: Boolean, frameTimeNs: Long, commitTimeNs: Long) -> Unit,
 ) : FrameLayout(context) {
     private val target = TargetView(context, onFrameCommit, ::completeRun)
-    private val instructions = "OPTICAL LOOPBACK TEST\nAim the camera at the centre of the screen. Keep the black/white target filling the camera view; avoid reflections and hold still. The lower-right inset is masked from the target.\n\nROI is fixed to field rows 100–131 and horizontal luma bins 8–21. First-change timing is line-quantized. Full ROI means one field, not a reconstructed frame. HWUI frame commit is a presentation proxy, not physical panel scanout."
+    private val instructions = "OPTICAL LOOPBACK TEST\nAim the camera at the centre of the screen. Keep the black/white target filling the camera view; avoid reflections and hold still. The lower-right inset is masked from the target.\n\nFirst run performs automatic ROI alignment from decoded black/white contrast; keep the camera still until it finishes. The detected region is then used for measurement. First-change timing is line-quantized; full ROI means one field. HWUI frame commit is a presentation proxy, not physical panel scanout."
     private var captureSummary = "Decoder telemetry: waiting for decoded raster rows."
     private var generation: Pair<Long, Long>? = null
     private var rowsSeen = 0L
@@ -39,6 +39,9 @@ internal class OpticalLatencyOverlay(
     private var timestampedRows = 0L
     private var frameCommits = 0L
     private var presentationDrops = 0L
+    private var aligning = false
+    private var alignment = OpticalRoiAlignment()
+    private var alignedBounds: OpticalRoiAlignment.Bounds? = null
     @Volatile private var resultDisplayed = false
     private val status = TextView(context).apply {
         text = "$instructions\n\n$captureSummary"
@@ -48,7 +51,7 @@ internal class OpticalLatencyOverlay(
         setBackgroundColor(0xCC101418.toInt())
     }
     private val start = TextView(context).apply {
-        text = "Start optical measurement"
+        text = "Align camera ROI"
         textSize = 15f
         setTextColor(Color.BLACK)
         gravity = android.view.Gravity.CENTER
@@ -58,13 +61,13 @@ internal class OpticalLatencyOverlay(
         isFocusable = true
         setOnClickListener {
             resultDisplayed = false
-            if (!onStartMeasurement()) {
-                captureSummary = "Measurement could not start: the ROI configuration is invalid."
-                status.text = "$instructions\n\n$captureSummary"
-                return@setOnClickListener
-            }
+            alignment = OpticalRoiAlignment()
+            alignedBounds = null
+            aligning = true
+            captureSummary = "Aligning: hold the camera steady while the target alternates black and white."
+            status.text = "$instructions\n\n$captureSummary"
             target.startSequence()
-            text = "Sequence running"
+            text = "Aligning camera…"
             isEnabled = false
             alpha = 0.65f
         }
@@ -92,6 +95,32 @@ internal class OpticalLatencyOverlay(
     }
 
     private fun completeRun() {
+        if (aligning) {
+            aligning = false
+            val bounds = alignment.detect()
+            if (bounds == null) {
+                captureSummary = "ROI alignment failed: no large, contiguous region followed the black/white target. Improve focus/lighting, fill more of the camera view with the target, hold still, and retry."
+                status.post { if (isAttachedToWindow) status.text = "$instructions\n\n$captureSummary" }
+                start.text = "Retry ROI alignment"
+                start.isEnabled = true
+                start.alpha = 1f
+                return
+            }
+            if (!onStartMeasurement(bounds)) {
+                captureSummary = "ROI alignment found rows \${bounds.rowBegin}–\${bounds.rowEnd - 1}, bins \${bounds.binBegin}–\${bounds.binEnd - 1}, but the native measurement could not start."
+                status.post { if (isAttachedToWindow) status.text = "$instructions\n\n$captureSummary" }
+                start.text = "Retry ROI alignment"
+                start.isEnabled = true
+                start.alpha = 1f
+                return
+            }
+            alignedBounds = bounds
+            captureSummary = "ROI aligned: field rows \${bounds.rowBegin}–\${bounds.rowEnd - 1}, luma bins \${bounds.binBegin}–\${bounds.binEnd - 1}. Starting measurement sequence; keep the camera still."
+            status.post { if (isAttachedToWindow) status.text = "$instructions\n\n$captureSummary" }
+            target.startSequence()
+            start.text = "Measurement running"
+            return
+        }
         resultDisplayed = true
         val result = try { JSONObject(onFinishMeasurement()) } catch (_: Exception) { JSONObject() }
         val first = result.optJSONObject("firstChangedRow")
@@ -111,7 +140,7 @@ internal class OpticalLatencyOverlay(
             append(if (accepted) "Run accepted ($completed completed).\n" else "Run rejected: insufficient or ambiguous optical evidence.\n")
             append(metric("First changed row (line-quantized)", first)).append('\n')
             append(metric("Full ROI within one field", full)).append('\n')
-            append("Scope: optical loopback. HWUI commit proxy and decoder line timestamps; not panel scanout or a reconstructed full-frame metric.")
+            append("Aligned ROI: rows ${alignedBounds?.rowBegin}–${(alignedBounds?.rowEnd ?: 1) - 1}, bins ${alignedBounds?.binBegin}–${(alignedBounds?.binEnd ?: 1) - 1}. Scope: optical loopback; HWUI commit proxy, not panel scanout or a reconstructed full-frame metric.")
         }
         status.post { if (isAttachedToWindow) status.text = "$instructions\n\n$captureSummary" }
         start.text = "Run another sample"
@@ -136,6 +165,14 @@ internal class OpticalLatencyOverlay(
                     timestampedRows = 0
                 }
                 val flags = row.optInt("flags")
+                if (aligning && (flags and 0x76) == 0x76 && (flags and 0x08) == 0 &&
+                    row.optInt("fieldParity", -1) in 0..1) {
+                    val lumaJson = row.optJSONArray("luma")
+                    if (lumaJson != null && lumaJson.length() == OpticalRoiAlignment.BINS) {
+                        val luma = IntArray(OpticalRoiAlignment.BINS) { bin -> lumaJson.optInt(bin, -1) }
+                        if (luma.all { it in 0..255 }) alignment.add(row.optInt("row", -1), luma)
+                    }
+                }
                 rowsSeen++
                 if ((flags and 0x04) != 0 && (flags and 0x08) == 0) synchronizedRows++
                 if ((flags and 0x10) != 0) validPixelRows++
@@ -146,6 +183,12 @@ internal class OpticalLatencyOverlay(
         if (presentations != null) frameCommits += presentations.length()
         presentationDrops = root.optLong("presentationDrops")
         val dropped = root.optLong("dropped")
+        if (aligning) {
+            captureSummary = "ROI alignment in progress: \${rowsSeen} decoded rows sampled; wait for the alternating target sequence to finish."
+            val summary = "$instructions\n\n$captureSummary"
+            status.post { if (isAttachedToWindow && aligning) status.text = summary }
+            return
+        }
         captureSummary = "Decoder raster telemetry (all lines, 32 horizontal bins): $rowsSeen rows; " +
             "$synchronizedRows sync-locked; $validPixelRows with valid pixels; " +
             "$timestampedRows with both decoder timestamps; $dropped decoder drops. " +
