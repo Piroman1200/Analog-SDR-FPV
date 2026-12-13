@@ -73,6 +73,9 @@ bool OpticalRoiObserver::flush(OpticalRoiObservation &out) {
   if (!_valid || !_have_field) return false;
   const bool produced = finish_field(out);
   _have_field = false;
+  // flush() ends a capture epoch. Do not let a later capture inherit the old
+  // image state, even if its first sample arrives before a new field boundary.
+  _has_prev = false;
   return produced;
 }
 
