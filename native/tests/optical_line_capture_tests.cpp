@@ -84,6 +84,41 @@ bool every_completed_line_is_preserved() {
   while (capture.pop(sample)) ++drained;
   return check(drained == 32, "all raster rows remain drainable in source order");
 }
+bool sustained_pal_ntsc_rate_drain_has_headroom() {
+  kp::OpticalLineCapture capture;
+  capture.set_enabled(true);
+  std::array<uint32_t, 64> pixels{};
+  auto source = line(pixels);
+  constexpr uint64_t kDurationUs = 30'000'000;
+  constexpr uint64_t kPollUs = 33'000;
+  constexpr size_t kDrainBatch = 2048;
+  constexpr uint64_t kNtscLinesPerSecond = 15'734;
+  uint64_t next_poll_us = kPollUs;
+  size_t max_backlog = 0;
+  size_t drained = 0;
+  for (uint64_t index = 0;; ++index) {
+    const uint64_t arrival_us = (index * 1'000'000) / kNtscLinesPerSecond;
+    if (arrival_us >= kDurationUs) break;
+    source.decoder_line_index = index;
+    if (!capture.push(source)) return check(false, "sustained NTSC producer never overflows");
+    if (arrival_us >= next_poll_us) {
+      kp::OpticalLineSample sample;
+      size_t batch = 0;
+      while (batch < kDrainBatch && capture.pop(sample)) { ++batch; ++drained; }
+      const uint64_t poll_number = next_poll_us / kPollUs;
+      next_poll_us += (poll_number % 61 == 0) ? 100'000 : kPollUs;
+      const size_t backlog = static_cast<size_t>(index + 1) - drained;
+      if (backlog > max_backlog) max_backlog = backlog;
+    }
+  }
+  kp::OpticalLineSample sample;
+  while (capture.pop(sample)) ++drained;
+  const size_t produced = static_cast<size_t>((kDurationUs * kNtscLinesPerSecond) / 1'000'000);
+  if (!check(drained == produced, "all sustained PAL/NTSC-rate rows drain exactly once")) return false;
+  if (!check(capture.dropped() == 0, "sustained polling has no queue drops")) return false;
+  return check(max_backlog < kp::OpticalLineCapture::kCapacity,
+               "queue remains bounded through periodic 100 ms poll stalls");
+}
 bool disabled_capture_is_inert() {
   kp::OpticalLineCapture capture;
   std::array<uint32_t, 64> pixels{};
@@ -99,7 +134,8 @@ bool disabled_capture_is_inert() {
 }
 int main() {
   if (!captures_luma_and_metadata() || !bounded_overflow_and_invalid_rows() ||
-      !every_completed_line_is_preserved() || !disabled_capture_is_inert()) return 1;
+      !every_completed_line_is_preserved() || !sustained_pal_ntsc_rate_drain_has_headroom() ||
+      !disabled_capture_is_inert()) return 1;
   std::cout << "Optical line capture tests passed\n";
   return 0;
 }
