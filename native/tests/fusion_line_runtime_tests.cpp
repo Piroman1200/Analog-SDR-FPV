@@ -1,5 +1,6 @@
 #include "fusion_line_runtime.h"
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstdint>
@@ -12,11 +13,11 @@ bool check(bool value, const char *message) {
 }
 
 kp::CompletedLine line(std::array<uint32_t, 720> &pixels, double source_time,
-                       double completion_time, int row, uint64_t input_generation = 1) {
+                       double completion_time, int row, uint64_t input_generation = 1, bool pal = false) {
   kp::CompletedLine out{};
   out.pixels = pixels.data();
   out.width = static_cast<int>(pixels.size());
-  out.pal = false;
+  out.pal = pal;
   out.field_parity = 0;
   out.picture_row = row;
   out.identity_valid = true;
@@ -130,43 +131,52 @@ bool test_stale_and_future_rows_never_fallback() {
 }
 
 bool test_live_clock_acquisition_consumes_matching_rows_in_lockstep() {
-  kp::fusion::FusionLineRuntime runtime({});
-  std::array<uint32_t, 720> a{}, b{}, output{};
-  uint32_t state = 0x12345678u;
-  for (auto &pixel : a) {
-    state = state * 1664525u + 1013904223u;
-    const uint32_t y = (state >> 24) & 0xffu;
-    pixel = 0xff000000u | (y << 16) | (y << 8) | y;
+  for (int standard = 0; standard < 2; ++standard) {
+    const bool pal = standard == 1;
+    kp::fusion::FusionLineRuntime runtime({});
+    std::array<uint32_t, 720> a{}, b{}, output{};
+    uint32_t state = 0x12345678u;
+    for (auto &pixel : a) {
+      state = state * 1664525u + 1013904223u;
+      const uint32_t y = (state >> 24) & 0xffu;
+      pixel = 0xff000000u | (y << 16) | (y << 8) | y;
+    }
+    b = a;
+
+    double now = 10.0;
+    for (int i = 0; i < 11; ++i) {
+      const double source_a = 100.0 + i * 0.025;
+      const double source_b = source_a + 0.003 + i * 0.025 * 150e-6;
+      // Deterministic callback jitter is deliberately independent of the receiver-local
+      // source clocks. One A row is dropped; the runtime must resynchronise by row identity.
+      const double base_arrival = 10.0 + i * 0.025;
+      const double arrival_a = base_arrival + ((i * 7) % 5 - 2) * 0.00005;
+      const double arrival_b = base_arrival + 0.0001 + ((i * 3) % 5 - 2) * 0.00007;
+      if (i != 4 &&
+          !check(runtime.push_a(line(a, source_a, source_a + 0.0002, i, 1, pal), arrival_a),
+                 "enqueue jittered A acquisition row")) return false;
+      if (!check(runtime.push_b(line(b, source_b, source_b + 0.0002, i, 1, pal), arrival_b),
+                 "enqueue jittered B acquisition row")) return false;
+
+      now = (i == 4 ? arrival_b : std::max(arrival_a, arrival_b)) + 0.001;
+      const auto result = runtime.process(now, output);
+      if (!check(result.output == kp::fusion::FusionRuntimeOutput::SingleA ||
+                 result.output == kp::fusion::FusionRuntimeOutput::SingleB ||
+                 result.output == kp::fusion::FusionRuntimeOutput::Fused,
+                 "jittered/missing-row input produces safe output")) return false;
+      if (!check(runtime.queue_depth_a() <= 8 && runtime.queue_depth_b() <= 8,
+                 "unmatched rows remain bounded during clock acquisition")) return false;
+    }
+
+    const auto lock = runtime.clock_lock_status(now);
+    if (!check(lock.state == kp::FusionClockLockState::Locked,
+               pal ? "PAL rows acquire relative source-clock lock" : "NTSC rows acquire relative source-clock lock")) return false;
+    if (!check(runtime.diagnostics().clock_observations >= 8,
+               "clock fit receives enough independent row observations")) return false;
+    if (!check(runtime.diagnostics().fused_rows > 0,
+               "rows fuse after relative clock mapping becomes valid")) return false;
   }
-  b = a;
-
-  double now = 10.0;
-  for (int i = 0; i < 10; ++i) {
-    const double source_a = 100.0 + i * 0.025;
-    const double source_b = source_a + 0.003 + i * 0.025 * 150e-6;
-    const double arrival_a = 10.0 + i * 0.025;
-    const double arrival_b = arrival_a + 0.0001;
-    if (!check(runtime.push_a(line(a, source_a, source_a + 0.0002, i), arrival_a),
-               "enqueue A acquisition row")) return false;
-    if (!check(runtime.push_b(line(b, source_b, source_b + 0.0002, i), arrival_b),
-               "enqueue B acquisition row")) return false;
-
-    now = arrival_b + 0.001;
-    const auto result = runtime.process(now, output);
-    if (!check(result.output == kp::fusion::FusionRuntimeOutput::SingleB ||
-               result.output == kp::fusion::FusionRuntimeOutput::Fused,
-               "matched acquisition row produces safe output")) return false;
-    if (!check(runtime.queue_depth_a() <= 8 && runtime.queue_depth_b() <= 8,
-               "unmatched rows remain bounded while independent clocks acquire lock")) return false;
-  }
-
-  const auto lock = runtime.clock_lock_status(now);
-  if (!check(lock.state == kp::FusionClockLockState::Locked,
-             "matching rows accumulate enough observations to lock relative clocks")) return false;
-  if (!check(runtime.diagnostics().clock_observations >= 8,
-             "clock fit receives the required independent row observations")) return false;
-  return check(runtime.diagnostics().fused_rows > 0,
-               "rows fuse after the relative clock mapping becomes valid");
+  return true;
 }
 
 bool test_unlocked_live_clock_uses_b_fallback() {
