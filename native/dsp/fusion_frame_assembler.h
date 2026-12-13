@@ -66,13 +66,13 @@ class FusionFieldAssembler {
       _next_row = 0;
       _part_y = 0;
       _last_source_time = 0;
+      _timing_valid = true;
       _strips = strips;
       _smooth_lines = smooth_lines;
       _active = true;
     }
 
-    if (result.picture_row != _next_row ||
-        (_next_row > 0 && result.source_time_seconds < _last_source_time)) {
+    if (result.picture_row != _next_row) {
       // A missing or duplicate row invalidates this field. Do not patch over it with a
       // later row; wait for a clean row-zero boundary.
       _active = false;
@@ -80,6 +80,14 @@ class FusionFieldAssembler {
       _part_y = 0;
       return false;
     }
+
+    // A/B fallback can switch between independent callback streams. Their host-arrival
+    // timestamps are individually monotonic but are not guaranteed to be monotonic when
+    // interleaved. Preserve valid video rows; once timing reverses, mark this whole field's
+    // LineTimes unknown so downstream latency diagnostics fail closed instead of dropping
+    // otherwise displayable video.
+    if (_next_row > 0 && result.source_time_seconds < _last_source_time)
+      _timing_valid = false;
 
     const std::size_t row = static_cast<std::size_t>(result.picture_row);
     std::copy_n(pixels, _width, _field_pixels.begin() + row * static_cast<std::size_t>(_width));
@@ -118,6 +126,7 @@ class FusionFieldAssembler {
     _next_row = 0;
     _part_y = 0;
     _last_source_time = 0;
+    _timing_valid = true;
   }
   int next_row() const noexcept { return _next_row; }
 
@@ -132,6 +141,7 @@ class FusionFieldAssembler {
   }
 
   LineTimes line_times(int y0, int y1, int field_rows) const noexcept {
+    if (!_timing_valid) return {};
     const int first = std::clamp(y0 / 2, 0, field_rows - 1);
     const int last = std::clamp((y1 - 1) / 2, 0, field_rows - 1);
     return LineTimes{_row_times[static_cast<std::size_t>(first)],
@@ -144,6 +154,7 @@ class FusionFieldAssembler {
   std::array<double, 288> _row_times{};
   int _max_width = 0, _width = 0, _height = 0, _next_row = 0, _part_y = 0, _field_parity = -1;
   bool _pal = false, _active = false, _strips = true, _smooth_lines = false;
+  bool _timing_valid = true;
   double _last_source_time = 0;
   uint64_t _input_generation = 0;
 };
