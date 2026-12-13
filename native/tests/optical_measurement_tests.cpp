@@ -70,12 +70,32 @@ bool finish_run_flushes_the_final_buffered_field() {
   m.push_line(line(2, 100, 16, 1.02));
   for (int r = 101; r < 132; ++r)
     m.push_line(line(2, r, 16, 1.02 + (r - 100) * 64e-6));
-  if (!check(m.stats().full_observations == 1,
-             "only the first field has been emitted before finish")) return false;
+  if (!check(m.stats().full_observations == 0,
+             "one complete field is not a reconstructed frame")) return false;
   m.finish_run();
-  return check(m.stats().full_observations == 2,
-               "finish_run flushes and consumes the final complete field");
+  return check(m.stats().full_observations == 1,
+               "finish_run pairs the final field with its adjacent opposite-parity field");
 }
+
+bool full_frame_requires_adjacent_opposite_parity_fields() {
+  kp::OpticalMeasurement m(cfg());
+  // First two fields deliberately claim the same parity. They must not be paired.
+  for (int field = 1; field <= 3; ++field) {
+    const int parity = field == 3 ? 1 : 0;
+    for (int row = 100; row < 132; ++row) {
+      auto sample = line(static_cast<uint64_t>(field), row, 230,
+                         2.0 + field * 0.02 + (row - 100) * 64e-6);
+      sample.field_parity = static_cast<int8_t>(parity);
+      m.push_line(sample);
+    }
+  }
+  if (!check(m.stats().full_observations == 0,
+             "a same-parity pair is rejected before the final field is flushed")) return false;
+  m.finish_run();
+  return check(m.stats().full_observations == 1,
+               "the next adjacent opposite-parity pair produces one reconstructed frame observation");
+}
+
 bool no_presented_timestamps_means_no_result() {
   kp::OpticalMeasurement m(cfg());
   uint64_t field = 0;
@@ -114,6 +134,7 @@ bool invalid_config_is_inert() {
 int main() {
   bool ok = full_run_recovers_delay_and_next_run_starts_clean();
   ok = finish_run_flushes_the_final_buffered_field() && ok;
+  ok = full_frame_requires_adjacent_opposite_parity_fields() && ok;
   ok = no_presented_timestamps_means_no_result() && ok;
   ok = source_restart_discards_the_run() && ok;
   ok = abort_and_clear_keep_state_consistent() && ok;
