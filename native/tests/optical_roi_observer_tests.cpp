@@ -19,7 +19,7 @@ kp::OpticalLineSample line(uint64_t field, int row, uint8_t luma, double t, uint
                            uint64_t decoder = 1, uint8_t flags = kGood) {
   kp::OpticalLineSample s;
   s.input_stream_generation = stream; s.decoder_instance_generation = decoder;
-  s.field_sequence = field; s.picture_row = row; s.flags = flags;
+  s.field_sequence = field; s.picture_row = row; s.field_parity = 0; s.flags = flags;
   s.source_line_time_s = t; s.row_completion_time_s = t + 30e-6;
   s.luma.fill(luma);
   return s;
@@ -82,6 +82,28 @@ bool generation_change_drops_established_state() {
   return check(o.generation_resets() >= 1 && !out.first_valid && !out.full_valid,
                "state is not carried across source/decoder generations");
 }
+
+bool mixed_or_unknown_field_parity_is_rejected() {
+  kp::OpticalRoiObserver o(cfg());
+  kp::OpticalRoiObservation out;
+  feed_field(o, 1, 1.00, 230, 230, 132, out);
+  // One row from the same field reports the opposite parity. The whole field must be poisoned,
+  // rather than accepting the remaining 31 rows as a complete ROI.
+  for (int r = 100; r < 132; ++r) {
+    auto sample = line(2, r, 20, 1.02 + (r - 100) * 64e-6);
+    sample.field_parity = (r == 115) ? 1 : 0;
+    o.push(sample, out);
+  }
+  o.push(line(3, 100, 20, 1.04), out);
+  if (!check(!out.first_valid && !out.full_valid, "mixed-parity field cannot produce a latency observation")) return false;
+  kp::OpticalRoiObserver unknown(cfg());
+  auto invalid = line(1, 100, 230, 1.0);
+  invalid.field_parity = -1;
+  unknown.push(invalid, out);
+  unknown.push(line(2, 100, 230, 1.02), out);
+  return check(!out.first_valid && !out.full_valid, "unknown field parity cannot produce a latency observation");
+}
+
 bool invalid_config_rejected() {
   auto c = cfg(); c.black_max = 200; c.white_min = 100;
   auto d = cfg(); d.bin_end = 40;
@@ -131,6 +153,7 @@ int main() {
   ok = mid_field_transition_reports_first_only() && ok;
   ok = undecided_missing_and_flagged_rows_are_omitted() && ok;
   ok = generation_change_drops_established_state() && ok;
+  ok = mixed_or_unknown_field_parity_is_rejected() && ok;
   ok = invalid_config_rejected() && ok;
   ok = end_to_end_synthetic_pal_fields_recover_delay() && ok;
   if (!ok) return 1;
