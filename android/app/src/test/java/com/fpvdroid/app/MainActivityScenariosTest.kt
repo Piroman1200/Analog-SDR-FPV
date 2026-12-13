@@ -49,11 +49,16 @@ class MainActivityScenariosTest : AppHarness() {
         layOut()
         click(control("Open optical latency test"))
 
-        val run = views().filterIsInstance<TextView>().firstOrNull { it.text == "Start optical measurement" }
-            ?: throw AssertionError("optical target start control was not shown")
-        assertTrue(run.performClick())
-        assertEquals(call("startOpticalMeasurement", 100, 132, 8, 22), fake.last("startOpticalMeasurement"))
+        // The first target sequence is calibration, not a measurement run. Robolectric
+        // does not provide a hardware-accelerated frame-commit callback, so verify that the
+        // UI enters alignment without prematurely starting native measurement, then exercise
+        // the supported cancellation path.
+        val align = views().filterIsInstance<TextView>().firstOrNull { it.text == "Align camera ROI" }
+            ?: throw AssertionError("optical ROI alignment control was not shown")
         assertEquals(call("setOpticalCapture", true), fake.last("setOpticalCapture"))
+        assertTrue(align.performClick())
+        assertEquals("Aligning camera…", align.text.toString())
+        assertNull("native measurement must wait for successful ROI alignment", fake.last("startOpticalMeasurement"))
 
         val stop = views().filterIsInstance<TextView>().firstOrNull { it.text == "Stop" }
             ?: throw AssertionError("optical stop control was not shown")
