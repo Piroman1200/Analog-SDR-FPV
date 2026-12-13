@@ -33,11 +33,11 @@ class FusionFieldAssembler {
     const int field_rows = height / 2;
     if (result.picture_row >= field_rows) return false;
 
-    // A row-zero callback starts the next output field. Decoder-local field_sequence and
-    // decoder_generation values can change on an A/B fallback switch even for the same
-    // logical field, so only shared stream generation and decoded field coordinates matter.
-    const bool row_zero_boundary = _active && _next_row > 0 && result.picture_row == 0;
-    const bool new_field = !_active || row_zero_boundary || result.pal != _pal ||
+    // Output-field identity uses shared stream generation and decoded field coordinates.
+    // Decoder-local field_sequence/decoder_generation may change on an A/B fallback switch.
+    // A repeated row zero with unchanged parity is a duplicate, not a new field: interlaced
+    // output fields alternate parity, and accepting it would silently discard a partial field.
+    const bool new_field = !_active || result.pal != _pal ||
         result.field_parity != _field_parity ||
         result.input_generation != _input_generation ||
         result.width != _width;
