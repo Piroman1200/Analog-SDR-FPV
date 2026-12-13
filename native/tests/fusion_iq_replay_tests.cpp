@@ -1,0 +1,149 @@
+// Independent two-path IQ replay through separate FrontEnds and the FUS-008 runtime.
+// The paths carry the same transmitter picture but have distinct RF delay/noise/fade and
+// independent receiver-local timestamp rates. This is a deterministic synthetic test, not
+// a claim about physical RTL8812BU path skew.
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <complex>
+#include <cstdint>
+#include <cstdio>
+#include <random>
+#include <vector>
+
+#include "decoder_tests.h"
+#include "fusion_line_runtime.h"
+
+namespace {
+using kp::cf;
+
+bool check(bool value, const char *message) {
+  if (!value) std::fprintf(stderr, "FAIL: %s\n", message);
+  return value;
+}
+
+struct Path {
+  double delay_samples = 0;
+  double timestamp_drift = 0;
+  double callback_delay_s = 0;
+  double noise_sd = 0.1;
+  uint64_t seed = 1;
+  double phase = 0;
+  std::mt19937 rng{1};
+  std::normal_distribution<float> noise{0.0f, 1.0f};
+
+  Path(double delay, double drift, double callback_delay, double noise_level, uint32_t random_seed)
+      : delay_samples(delay), timestamp_drift(drift), callback_delay_s(callback_delay),
+        noise_sd(noise_level), seed(random_seed), rng(random_seed) {}
+};
+
+std::vector<cf> make_iq_block(const Signal &signal, size_t first, size_t count, Path &path) {
+  std::vector<cf> iq(count);
+  constexpr double tuned_mhz = 5.0;
+  constexpr double step = 2.0 * M_PI * 1e6 / kFs;
+  for (size_t n = 0; n < count; ++n) {
+    const double source = static_cast<double>(first + n) - path.delay_samples;
+    const size_t lo = static_cast<size_t>(std::max(0.0, std::floor(source)));
+    const size_t hi = std::min(lo + 1, signal.d.size() - 1);
+    const double fraction = std::clamp(source - std::floor(source), 0.0, 1.0);
+    const double video = signal.d[lo] + (signal.d[hi] - signal.d[lo]) * fraction;
+    // A slow deterministic fade and independent additive receiver noise model antenna-path
+    // amplitude variation without changing the common transmitted line/field identity.
+    const double t = static_cast<double>(first + n) / kFs;
+    const double fade = 0.78 + 0.22 * std::sin(2.0 * M_PI * 2.3 * t + path.seed * 0.01);
+    const double amplitude = 1000.0 * fade;
+    path.phase = std::remainder(path.phase + step * (tuned_mhz + video), 2.0 * M_PI);
+    const float re = static_cast<float>(amplitude * std::cos(path.phase) + path.noise_sd * path.noise(path.rng));
+    const float im = static_cast<float>(amplitude * std::sin(path.phase) + path.noise_sd * path.noise(path.rng));
+    iq[n] = cf(re, im);
+  }
+  return iq;
+}
+
+bool replay_standard(const Tv &tv) {
+  const Signal signal = moving_stripes(0.22, tv);
+  kp::fusion::FusionLineRuntime runtime({});
+  std::array<uint32_t, kp::fusion::kFusionLineMaxWidth> output{};
+  size_t lines_a = 0, lines_b = 0, outputs = 0;
+  constexpr size_t block_size = 4096;
+  Path path_a(0.0, -35e-6, 0.0, 0.08, 11);
+  Path path_b(3.25, 145e-6, 0.00012, 0.18, 29);
+
+  const auto make_frontend = [&](Path &path, unsigned decoder_generation, size_t &line_count, bool lane_a) {
+    return std::make_unique<FrontEnd>(
+        kFs, 5e6, [](const Frame &) {}, DecoderOpts{}, PictureOpts{},
+        [&](const CompletedLine &line) {
+          ++line_count;
+          const double host_arrival = 200.0 + line.row_completion_time_estimate - kT0 +
+                                      path.callback_delay_s;
+          const bool accepted = lane_a ? runtime.push_a(line, host_arrival)
+                                       : runtime.push_b(line, host_arrival);
+          if (!accepted) std::fprintf(stderr, "queue rejected %s completed row\n", lane_a ? "A" : "B");
+        },
+        LineSinkIdentity{1, decoder_generation, true});
+  };
+
+  auto fe_a = make_frontend(path_a, 101, lines_a, true);
+  auto fe_b = make_frontend(path_b, 202, lines_b, false);
+
+  for (size_t at = 0; at < signal.d.size(); at += block_size) {
+    const size_t count = std::min(block_size, signal.d.size() - at);
+    auto iq_a = make_iq_block(signal, at, count, path_a);
+    auto iq_b = make_iq_block(signal, at, count, path_b);
+    std::vector<float> demod_a, demod_b;
+    fe_a->demod(iq_a.data(), iq_a.size(), demod_a);
+    fe_b->demod(iq_b.data(), iq_b.size(), demod_b);
+
+    // Independent receiver-local time bases. Arrival times remain in the common host domain.
+    const double source_a = 100.0 + (static_cast<double>(at + count - 1) / kFs) *
+                                       (1.0 + path_a.timestamp_drift);
+    const double source_b = 100.0 + (static_cast<double>(at + count - 1) / kFs) *
+                                       (1.0 + path_b.timestamp_drift);
+    fe_a->decode(demod_a, source_a);
+    fe_b->decode(demod_b, source_b);
+
+    const double host_now = 200.0 + static_cast<double>(at + count - 1) / kFs + 0.003;
+    for (int drain = 0; drain < 16; ++drain) {
+      const auto result = runtime.process(host_now, output);
+      if (result.output == kp::fusion::FusionRuntimeOutput::None) break;
+      ++outputs;
+      if (result.width != 720 || result.picture_row < 0 ||
+          result.field_parity < 0 || result.field_parity > 1) {
+        std::fprintf(stderr, "invalid %s output row metadata\n", tv.std.name);
+        return false;
+      }
+    }
+  }
+
+  const auto status = runtime.clock_lock_status(200.23);
+  const auto &diag = runtime.diagnostics();
+  const bool ok = check(fe_a->stats().acquisitions > 0 && fe_a->stats().losses == 0,
+                        "A decoder locks without losses") &&
+                   check(fe_b->stats().acquisitions > 0 && fe_b->stats().losses == 0,
+                        "B decoder locks without losses") &&
+                   check(lines_a > 100 && lines_b > 100, "both paths produce completed rows") &&
+                   check(status.state == kp::FusionClockLockState::Locked,
+                        "independent receiver timestamp clocks acquire relative lock") &&
+                   check(diag.fused_rows > 0 && outputs > 0,
+                        "runtime emits fused rows after independent IQ replay") &&
+                   check(runtime.queue_depth_a() <= kp::fusion::FusionLineRuntime::kQueueCapacity &&
+                         runtime.queue_depth_b() <= kp::fusion::FusionLineRuntime::kQueueCapacity,
+                        "both completed-row queues remain bounded");
+
+  if (ok) {
+    std::printf("%s dual-IQ replay: A=%zu rows B=%zu rows fused=%llu drift=%.1f ppm max-skew=%.3f ms\n",
+                tv.std.name, lines_a, lines_b,
+                static_cast<unsigned long long>(diag.fused_rows), diag.last_clock_drift_ppm,
+                diag.maximum_absolute_pair_skew_s * 1000.0);
+  }
+  return ok;
+}
+}  // namespace
+
+int main() {
+  const bool ntsc = replay_standard(kNtscTv);
+  const bool pal = replay_standard(kPalTv);
+  if (!ntsc || !pal) return 1;
+  std::puts("Independent dual-IQ fusion replay passed");
+  return 0;
+}
