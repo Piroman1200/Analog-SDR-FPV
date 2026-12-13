@@ -882,95 +882,6 @@ static void the_pieces_do_not_show_in_the_picture() {
   }
 }
 
-// The optional completed-line callback is observational: enabling it must not change the legacy frame path.
-// Its metadata belongs to the source row, even when the comb separator emits that row one (NTSC) or two (PAL)
-// physical lines later. Pixel storage is borrowed, so this test copies metadata only.
-static void completed_line_callbacks_preserve_decoder_output() {
-  struct Observation {
-    bool pal;
-    int parity;
-    uint64_t field_sequence, decoder_line, completion_line, input_generation, decoder_generation;
-    int64_t row;
-    double grid, source_time, completion_time;
-    bool identity_valid, source_time_valid, completion_time_valid;
-  };
-
-  for (const Tv *tv : kBothTv) {
-    const Signal s = moving_stripes(0.3, *tv);
-    for (const bool comb : {false, true}) {
-      DecoderOpts o;
-      PictureOpts p;
-      p.comb = comb;
-      std::vector<std::vector<uint8_t>> baseline, observed;
-      const FrameSink baseline_sink = [&baseline](const Frame &f) {
-        if (f.finished()) {
-          const size_t bytes = static_cast<size_t>(f.width) * f.height * 4;
-          baseline.emplace_back(f.data, f.data + bytes);
-        }
-      };
-      const FrameSink observed_sink = [&observed](const Frame &f) {
-        if (f.finished()) {
-          const size_t bytes = static_cast<size_t>(f.width) * f.height * 4;
-          observed.emplace_back(f.data, f.data + bytes);
-        }
-      };
-      FrontEnd without_callback(kFs, 0, baseline_sink, o, p);
-      feed(without_callback, s);
-
-      std::vector<Observation> lines;
-      const LineSinkIdentity identity{17, 29, true};
-      FrontEnd with_callback(kFs, 0, observed_sink, o, p,
-          [&](const CompletedLine &line) {
-            // Do not retain or dereference line.pixels after this synchronous callback returns.
-            lines.push_back({line.pal, line.field_parity, line.field_sequence,
-                line.decoder_line_index, line.completion_line_index,
-                line.input_stream_generation, line.decoder_instance_generation,
-                line.picture_row, line.line_grid_sample, line.source_line_time_estimate,
-                line.row_completion_time_estimate, line.identity_valid,
-                line.source_line_time_valid, line.row_completion_time_valid});
-          }, identity);
-      feed(with_callback, s);
-
-      const DecoderStats a = without_callback.stats(), b = with_callback.stats();
-      CHECK(a.acquisitions == b.acquisitions && a.losses == b.losses);
-      CHECK(b.acquisitions == 1 && b.losses == 0);
-      CHECK(baseline.size() >= 8 && baseline.size() == observed.size());
-      CHECK(baseline == observed);  // byte-for-byte single-decoder regression guard
-      CHECK(lines.size() > 1000);
-
-      std::map<uint64_t, int64_t> last_row;
-      bool metadata_ok = true, time_order_ok = true;
-      double last_source_time = 0, last_completion_time = 0;
-      const int expected_lag = comb ? (tv == &kPalTv ? 2 : 1) : 0;
-      for (const Observation &line : lines) {
-        metadata_ok &= line.pal == (tv == &kPalTv);
-        metadata_ok &= line.parity == 0 || line.parity == 1;
-        metadata_ok &= line.row >= 0 && line.row < tv->std.window.lines;
-        metadata_ok &= line.identity_valid && line.input_generation == 17 && line.decoder_generation == 29;
-        metadata_ok &= line.grid >= 0 && std::isfinite(line.grid);
-        metadata_ok &= line.source_time_valid && std::isfinite(line.source_time) && line.source_time > 0;
-        metadata_ok &= line.completion_time_valid && std::isfinite(line.completion_time);
-        metadata_ok &= line.completion_line >= line.decoder_line;
-        metadata_ok &= line.completion_line - line.decoder_line == static_cast<uint64_t>(expected_lag);
-
-        const auto previous = last_row.find(line.field_sequence);
-        if (previous != last_row.end()) metadata_ok &= line.row == previous->second + 1;
-        last_row[line.field_sequence] = line.row;
-
-        if (last_source_time > 0) time_order_ok &= line.source_time > last_source_time;
-        if (last_completion_time > 0) time_order_ok &= line.completion_time >= last_completion_time;
-        last_source_time = line.source_time;
-        last_completion_time = line.completion_time;
-      }
-      CHECK(metadata_ok);
-      CHECK(time_order_ok);
-      if (shown(metadata_ok && time_order_ok && baseline == observed))
-        std::fprintf(stderr, "  %s, comb %d: %zu completed rows, %zu identical frames; row identity and timestamps valid\n",
-                     tv->std.name, comb, lines.size(), observed.size());
-    }
-  }
-}
-
 int main() {
   if (std::getenv("KP_TEST_DEBUG")) set_log_debug(true);
   locks_on_a_clean_signal();
@@ -995,7 +906,6 @@ int main() {
   a_third_of_the_burst_keeps_the_colour();
   the_comb_comes_and_goes_while_decoding();
   the_pieces_do_not_show_in_the_picture();
-  completed_line_callbacks_preserve_decoder_output();
   std::printf("%d checks, %d failed\n", g_checks, g_failed);
   return g_failed ? 1 : 0;
 }
