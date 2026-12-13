@@ -324,7 +324,7 @@ internal class OpticalLatencyOverlay(
                                 } finally {
                                     fence.close()
                                 }
-                                if (presentNs > 0L) accepted(presentNs, true)
+                                if (presentNs > 0L && presentNs != Long.MAX_VALUE) accepted(presentNs, true)
                                 else accepted(System.nanoTime(), false)
                             }
                             if (root.applyTransactionOnDraw(transaction)) {
