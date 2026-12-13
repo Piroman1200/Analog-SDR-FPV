@@ -45,6 +45,42 @@ bool stable_fields_give_first_and_full() {
                    std::abs(out.first_time_s - 1.00) < 1e-9,
                "consistent field: full time is latest row completion, first time earliest row");
 }
+bool flush_emits_final_buffered_field_once() {
+  kp::OpticalRoiObserver o(cfg());
+  kp::OpticalRoiObservation out;
+  for (int r = 100; r < 132; ++r)
+    o.push(line(7, r, 230, 2.0 + (r - 100) * 64e-6), out);
+  if (!check(o.flush(out), "flush final field without requiring a following field")) return false;
+  if (!check(out.full_valid && out.full_white && out.first_valid && out.first_white,
+             "flush returns the final complete field's observations")) return false;
+  return check(!o.flush(out) && !out.full_valid && !out.first_valid,
+               "flush is idempotent and cannot replay a field");
+}
+bool flush_emits_final_midfield_transition() {
+  kp::OpticalRoiObserver o(cfg());
+  kp::OpticalRoiObservation out;
+  feed_field(o, 20, 3.0, 230, 230, 132, out);
+  // Start field 21 so the baseline field is finalized and establishes the old state.
+  o.push(line(21, 100, 230, 3.02), out);
+  for (int r = 101; r < 132; ++r)
+    o.push(line(21, r, r >= 116 ? 16 : 230, 3.02 + (r - 100) * 64e-6), out);
+  if (!check(o.flush(out), "flush final field containing an in-field transition")) return false;
+  return check(out.first_valid && !out.first_white && !out.full_valid &&
+                   std::abs(out.first_time_s - (3.02 + 16 * 64e-6)) < 1e-9,
+               "final mixed field retains line-quantized first-change evidence only");
+}
+bool flush_does_not_carry_image_state_into_next_capture() {
+  kp::OpticalRoiObserver o(cfg());
+  kp::OpticalRoiObservation out;
+  for (int r = 100; r < 132; ++r)
+    o.push(line(1, r, 230, 4.0 + (r - 100) * 64e-6), out);
+  if (!o.flush(out) || !out.full_valid || !out.full_white) return false;
+  for (int r = 100; r < 132; ++r)
+    o.push(line(2, r, r >= 116 ? 16 : 230, 5.0 + (r - 100) * 64e-6, 2, 2), out);
+  if (!check(o.flush(out), "flush first field of the next capture")) return false;
+  return check(!out.first_valid && !out.full_valid,
+               "image state from a completed capture is not reused as a transition baseline");
+}
 bool mid_field_transition_reports_first_only() {
   kp::OpticalRoiObserver o(cfg());
   kp::OpticalRoiObservation out;
@@ -189,6 +225,9 @@ bool end_to_end_synthetic_pal_fields_recover_delay() {
 }  // namespace
 int main() {
   bool ok = stable_fields_give_first_and_full();
+  ok = flush_emits_final_buffered_field_once() && ok;
+  ok = flush_emits_final_midfield_transition() && ok;
+  ok = flush_does_not_carry_image_state_into_next_capture() && ok;
   ok = mid_field_transition_reports_first_only() && ok;
   ok = undecided_missing_and_flagged_rows_are_omitted() && ok;
   ok = generation_change_drops_established_state() && ok;
