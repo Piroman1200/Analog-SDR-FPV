@@ -71,6 +71,8 @@ bool test_pair_registration_rejection_falls_back_to_freshest_source() {
              "registration rejection selects freshest valid row")) return false;
   if (!check(result.width == 720 && output[0] == b[0],
              "fallback row is copied without blending")) return false;
+  if (!check(std::abs(result.source_time_seconds - 20.0004) < 1e-9,
+             "registration fallback uses the selected row host-arrival timestamp")) return false;
   const auto &diag = runtime.diagnostics();
   if (!check(diag.registration_rejections == 1 && diag.registration_fallbacks == 1,
              "registration rejection and fallback are diagnosed")) return false;
