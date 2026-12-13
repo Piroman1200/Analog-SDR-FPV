@@ -91,6 +91,18 @@ std::string Radio::status_json() {
       << ",\"a_fade\":" << num(d.a_fade) << ",\"rescued\":" << num(d.rescued) << ",\"coherence\":" << num(d.coherence)
       << ",\"lag\":" << d.lag << ",\"lag_measured\":" << (d.lag_measured ? "true" : "false") << "}";
   }
+  const auto &fd = _fusion_status.diagnostics;
+  o << ",\"fusion\":{\"active\":" << (_fusion_status.active ? "true" : "false")
+    << ",\"queue_a\":" << _fusion_status.queue_depth_a << ",\"queue_b\":" << _fusion_status.queue_depth_b
+    << ",\"overflow_a\":" << _fusion_status.overflow_a << ",\"overflow_b\":" << _fusion_status.overflow_b
+    << ",\"fused_rows\":" << fd.fused_rows << ",\"fallback_a_rows\":" << fd.fallback_a_rows
+    << ",\"fallback_b_rows\":" << fd.fallback_b_rows << ",\"no_output_rows\":" << fd.no_output_rows
+    << ",\"pair_rejections\":" << fd.pair_rejections << ",\"registration_rejections\":" << fd.registration_rejections
+    << ",\"pair_skew_us\":" << num(fd.last_pair_skew_s * 1e6)
+    << ",\"clock_offset_us\":" << num(fd.last_clock_offset_s * 1e6)
+    << ",\"clock_drift_ppm\":" << num(fd.last_clock_drift_ppm)
+    << ",\"clock_uncertainty_us\":" << num(fd.last_clock_uncertainty_s * 1e6)
+    << ",\"registration_confidence\":" << num(fd.last_registration_confidence) << "}";
   o << ",\"test\":" << (_test_result.empty() ? "null" : _test_result);
   o << ",\"pilots\":[";
   const auto &pilots = _pilots.list();
