@@ -396,6 +396,13 @@ JNIEXPORT void JNICALL Java_com_fpvdroid_app_Native_setOpticalCapture(JNIEnv *, 
       g_optical_frame_commit_head = g_optical_frame_commit_tail = g_optical_frame_commit_count = 0;
       g_optical_frame_commit_drops = 0;
     }
+    // A new overlay session will perform a fresh alignment and may select different bounds.
+    // Do not reuse the previous session's ROI or cumulative samples.
+    {
+      std::lock_guard<std::mutex> lock(g_optical_measurement_mutex);
+      g_optical_measurement_active = false;
+      g_optical_measurement.reset();
+    }
     g_optical_lines.set_enabled(true);
   } else {
     {
@@ -425,6 +432,13 @@ JNIEXPORT jboolean JNICALL Java_com_fpvdroid_app_Native_startOpticalMeasurement(
     g_optical_measurement = std::move(measurement);
   OpticalLineSample stale;
   while (g_optical_lines.pop(stale)) {}
+  // Calibration has its own target transitions. Drop any that have not yet been polled so
+  // only the measurement sequence can enter the correlator.
+  {
+    std::lock_guard<std::mutex> frame_lock(g_optical_frame_commit_mutex);
+    g_optical_frame_commit_head = g_optical_frame_commit_tail = g_optical_frame_commit_count = 0;
+    g_optical_frame_commit_drops = 0;
+  }
   g_optical_measurement_active = g_optical_measurement && g_optical_measurement->valid();
   return g_optical_measurement_active ? JNI_TRUE : JNI_FALSE;
 }
