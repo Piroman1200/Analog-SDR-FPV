@@ -76,12 +76,36 @@ bool pal_uses_full_pal_field_height() {
   return check(assembler.push(row(0, true), pixels.data(), sink) && height == 576,
                "PAL field strips use 576-line frame dimensions");
 }
+
+bool full_frame_mode_waits_for_complete_field() {
+  kp::fusion::FusionFieldAssembler assembler;
+  assembler.prepare();
+  std::array<uint32_t, 4> pixels{0xff010203u, 0xff040506u, 0xff070809u, 0xff0a0b0cu};
+  int calls = 0, y0 = -1, y1 = -1;
+  kp::LineTimes times{};
+  kp::FrameSink sink = [&](const kp::Frame &f) {
+    ++calls;
+    y0 = f.y0;
+    y1 = f.y1;
+    times = f.times;
+  };
+  for (int i = 0; i < 241; ++i) {
+    if (!check(assembler.push(row(i), pixels.data(), sink, false), "accept row in full-frame mode")) return false;
+    if (!check(calls == 0, "do not publish partial field in full-frame mode")) return false;
+  }
+  if (!check(assembler.push(row(241), pixels.data(), sink, false), "complete full field")) return false;
+  return check(calls == 1 && y0 == 0 && y1 == 484 &&
+               std::abs(times.first - 1.0) < 1e-12 &&
+               std::abs(times.last - (1.0 + 241 * 0.000064)) < 1e-9,
+               "publish one complete frame with first/last row timestamps");
+}
 }  // namespace
 
 int main() {
   if (!field_strips_are_line_doubled_and_complete() ||
       !reject_gaps_duplicates_and_mid_field_identity_changes() ||
-      !pal_uses_full_pal_field_height()) return 1;
+      !pal_uses_full_pal_field_height() ||
+      !full_frame_mode_waits_for_complete_field()) return 1;
   std::cout << "Fusion frame assembler tests passed\n";
   return 0;
 }
