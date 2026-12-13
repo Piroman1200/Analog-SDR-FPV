@@ -61,6 +61,9 @@ class RadioStatus private constructor(s: JSONObject) {
     /** Live diagnostics for the independent same-frequency A/B fusion runtime. */
     class Fusion(o: JSONObject) {
         val active = o.optBoolean("active")
+        val clockState = o.optString("clock_state", "unlocked").let { state ->
+            state.takeIf { it in setOf("unlocked", "acquiring", "locked", "holdover") } ?: "unlocked"
+        }
         val queueA = o.optInt("queue_a").coerceAtLeast(0)
         val queueB = o.optInt("queue_b").coerceAtLeast(0)
         val overflowA = o.optLong("overflow_a").coerceAtLeast(0L)
