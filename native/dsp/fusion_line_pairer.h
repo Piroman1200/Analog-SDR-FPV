@@ -7,7 +7,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
-#include <chrono>
+#include <limits>
 #include <utility>
 #include "video.h"
 
@@ -102,8 +102,7 @@ class FusionLineQueue {
     slot.record.decoder_generation = line.decoder_instance_generation;
     slot.record.source_time_s = line.source_line_time_estimate;
     slot.record.completion_time_s = line.row_completion_time_estimate;
-    slot.record.arrival_time_s = std::isfinite(arrival_time_s) ? arrival_time_s
-        : std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
+    slot.record.arrival_time_s = arrival_time_s;  // NaN means caller supplied no common host-clock arrival time
     slot.record.valid = true;
     _head.store(head + 1, std::memory_order_release);
     return true;
