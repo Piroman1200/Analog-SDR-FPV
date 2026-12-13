@@ -730,7 +730,7 @@ class MenuView(ctx: Context, private val s: Settings, private val on: Listener) 
                 on.onSignal()
             }.sized(dpi(184f))))
         p.addView(divider(context))
-        p.addView(SettingRow(context, "Diversity", "Best and Combine use the adapter's antennas before decoding. Fusion decodes A/B independently and selects or blends corresponding rows; A/B are same-frequency antenna observations, not two tuners.",
+        p.addView(SettingRow(context, "Diversity", "Best and Combine use the adapter's antennas before decoding. Fusion (analog only) decodes A/B independently and selects or blends corresponding rows; A/B are same-frequency antenna observations, not two tuners.",
             Segmented(context, listOf("Off", "Best", "Combine", "Fusion"), Diversity.entries.indexOf(s.diversity)) { i ->
                 s.diversity = Diversity.entries[i]
                 on.onSignal()
