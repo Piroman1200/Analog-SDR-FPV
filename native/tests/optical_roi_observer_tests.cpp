@@ -46,6 +46,17 @@ bool stable_fields_give_first_and_full() {
                    std::abs(out.first_time_s - 1.00) < 1e-9,
                "consistent field: full time is latest row completion, first time earliest row");
 }
+bool flush_emits_final_buffered_field_once() {
+  kp::OpticalRoiObserver o(cfg());
+  kp::OpticalRoiObservation out;
+  for (int r = 100; r < 132; ++r)
+    o.push(line(7, r, 230, 2.0 + (r - 100) * 64e-6), out);
+  if (!check(o.flush(out), "flush final field without requiring a following field")) return false;
+  if (!check(out.full_valid && out.full_white && out.first_valid && out.first_white,
+             "flush returns the final complete field's observations")) return false;
+  return check(!o.flush(out) && !out.full_valid && !out.first_valid,
+               "flush is idempotent and cannot replay a field");
+}
 bool mid_field_transition_reports_first_only() {
   kp::OpticalRoiObserver o(cfg());
   kp::OpticalRoiObservation out;
@@ -165,6 +176,7 @@ bool end_to_end_synthetic_pal_fields_recover_delay() {
 }  // namespace
 int main() {
   bool ok = stable_fields_give_first_and_full();
+  ok = flush_emits_final_buffered_field_once() && ok;
   ok = mid_field_transition_reports_first_only() && ok;
   ok = undecided_missing_and_flagged_rows_are_omitted() && ok;
   ok = generation_change_drops_established_state() && ok;
