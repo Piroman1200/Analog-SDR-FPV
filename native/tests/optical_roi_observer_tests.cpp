@@ -65,8 +65,17 @@ bool flush_emits_final_midfield_transition() {
   feed_field(o, 20, 3.00, 230, 230, 132, out);
   if (!check(feed_field(o, 21, 3.02, 230, 16, 116, out), "next field completes baseline")) return false;
   if (!check(o.flush(out), "flush final field containing an in-field transition")) return false;
+  const double expected_first_time = 3.02 + 16 * 64e-6;
+  if (!(out.first_valid && !out.first_white && !out.full_valid &&
+        std::abs(out.first_time_s - expected_first_time) < 1e-9)) {
+    std::cerr << "flush transition detail: first_valid=" << out.first_valid
+              << " first_white=" << out.first_white << " full_valid=" << out.full_valid
+              << " first_time_s=" << out.first_time_s
+              << " expected_first_time_s=" << expected_first_time
+              << " rejected_lines=" << o.rejected_lines() << '\\n';
+  }
   return check(out.first_valid && !out.first_white && !out.full_valid &&
-                   std::abs(out.first_time_s - (3.02 + 16 * 64e-6)) < 1e-9,
+                   std::abs(out.first_time_s - expected_first_time) < 1e-9,
                "final mixed field retains line-quantized first-change evidence only");
 }
 bool flush_does_not_carry_image_state_into_next_capture() {
