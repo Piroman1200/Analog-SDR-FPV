@@ -62,6 +62,8 @@ bool full_run_recovers_delay_and_next_run_starts_clean() {
 }
 bool finish_run_flushes_the_final_buffered_field() {
   kp::OpticalMeasurement m(cfg());
+  if (!m.record_presented(0.5, false) || !m.record_presented(0.8, true) ||
+      !m.record_presented(1.01, false)) return false;
   for (int r = 100; r < 132; ++r)
     m.push_line(line(1, r, 230, 1.0 + (r - 100) * 64e-6));
   // The first row of field 2 finalizes field 1, but field 2 remains buffered.
