@@ -964,8 +964,12 @@ void Radio::decode_loop() {
       for (int rows = 0; rows < 16; ++rows) {
         const auto result = context->runtime.process(now_s, context->output);
         if (result.output == fusion::FusionRuntimeOutput::None) break;
-        context->assembler.push(result, context->output.data(), context->output_sink,
-                                _picture.load(std::memory_order_relaxed).strips);
+        if (!context->assembler.push(result, context->output.data(), context->output_sink,
+                                     _picture.load(std::memory_order_relaxed).strips)) {
+          // A decoder-row gap or identity change can tear a field without a USB-bank gap.
+          // Tell FrameGate too: otherwise already-emitted strips remain mixed with stale rows.
+          _gate.gap(now_ms());
+        }
       }
     } else if (!blk.fusion_context && current_fusion) {
       current_fusion->assembler.reset();
