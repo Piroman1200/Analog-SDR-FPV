@@ -74,7 +74,7 @@ if(FPVDROID_RADIO)
       radio/combine.cpp
       radio/fallback_policy.cpp radio/frame_gate.cpp radio/gain_control.cpp radio/hdz_scan.cpp radio/hdz_watch.cpp
       radio/osd_draw.cpp radio/pilots.cpp radio/recording.cpp radio/retune.cpp radio/scan.cpp radio/steps.cpp radio/sweep.cpp
-      radio/thread_placement.cpp radio/optical_line_capture.cpp radio/optical_roi_observer.cpp radio/optical_measurement.cpp)
+      radio/thread_placement.cpp radio/optical_line_capture.cpp radio/optical_roi_observer.cpp)
   add_library(fpvdroid_radio STATIC ${FPVDROID_RADIO_SOURCES})
   target_include_directories(fpvdroid_radio PUBLIC radio)
   target_link_libraries(fpvdroid_radio PUBLIC fpvdroid_dsp hdz_dsp wsdrcore)
@@ -301,7 +301,8 @@ endif()
 
 # ---- Android JNI ----
 if(ANDROID)
-  add_library(fpvdroid SHARED jni/fpvdroid_jni.cpp)
+  add_library(fpvdroid SHARED jni/fpvdroid_jni.cpp radio/optical_measurement.cpp)
+  target_include_directories(fpvdroid PRIVATE radio render)
   target_link_libraries(fpvdroid PRIVATE fpvdroid_radio fpvdroid_render android log)
   if(FPVDROID_LIBUSB_RUNTIME_TEST)
     target_compile_definitions(fpvdroid PRIVATE FPVDROID_LIBUSB_RUNTIME_TEST=1)
