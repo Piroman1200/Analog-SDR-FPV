@@ -189,7 +189,7 @@ internal class OpticalLatencyOverlay(
                             if (isAttachedToWindow && !aligning && alignedBounds == null) {
                                 target.stopSequence()
                                 captureSummary = "The video source or decoder restarted. The previous ROI is no longer trusted; align the camera again."
-                                status.text = "$instructions\\n\\n$captureSummary"
+                                status.text = "$instructions\n\n$captureSummary"
                                 start.text = "Align camera ROI"
                                 start.isEnabled = true
                                 start.alpha = 1f
