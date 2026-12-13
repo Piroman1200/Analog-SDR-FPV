@@ -22,7 +22,8 @@ Branch: `agent/claude-1/lat-001-slices`.
 ## Tests
 - Native observer tests cover stable fields, within-field transitions, final-field flush (including a final in-field transition), missing/undecided/flagged rows, generation changes, invalid configurations, non-finite/reversed timestamps, and unknown/mixed field parity.
 - A synthetic PAL-field end-to-end sequence recovers an injected 140 ms delay through `OpticalLatencySession`. This validates the native classifier/correlator path only, not Android or physical measurement.
-- Full repository CI is required for acceptance; no physical camera/display validation is claimed.
+- The hardware-free Release CTest job runs the complete native suite with a 60-second per-test cap. The ASan/UBSan job is intentionally limited to the six optical-pipeline tests (`optical_line_capture`, `optical_roi_observer`, `optical_latency`, `optical_sequence`, `optical_correlation`, `optical_session`), each capped at 60 seconds; unrelated long-running integration tests are not duplicated under sanitizers.
+- No physical camera/display validation is claimed.
 
 ## Remaining work
 - The observer is not yet connected through JNI to `OpticalLatencySession`.
