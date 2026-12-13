@@ -65,14 +65,19 @@ class FusionLineQueue {
         !std::isfinite(line.row_completion_time_estimate) ||
         line.row_completion_time_estimate < line.source_line_time_estimate) {
       _invalid.fetch_add(1, std::memory_order_relaxed);
+      _invalid_payload.fetch_add(1, std::memory_order_relaxed);
       return false;
     }
     // Decoder callbacks are ordered. Reject time regressions within one runtime generation:
     // otherwise the pairer can mistake an old row for the oldest pending row and discard good data.
-    if (_producer_has_time &&
-        (line.source_line_time_estimate < _producer_last_source_time ||
-         line.row_completion_time_estimate < _producer_last_completion_time)) {
+    if (_producer_has_time && line.source_line_time_estimate < _producer_last_source_time) {
       _invalid.fetch_add(1, std::memory_order_relaxed);
+      _source_time_regressions.fetch_add(1, std::memory_order_relaxed);
+      return false;
+    }
+    if (_producer_has_time && line.row_completion_time_estimate < _producer_last_completion_time) {
+      _invalid.fetch_add(1, std::memory_order_relaxed);
+      _completion_time_regressions.fetch_add(1, std::memory_order_relaxed);
       return false;
     }
     // Track every valid callback, including rows rejected for capacity, so a later callback
@@ -132,6 +137,9 @@ class FusionLineQueue {
   }
   uint64_t overflow_count() const noexcept { return _overflow.load(std::memory_order_relaxed); }
   uint64_t invalid_count() const noexcept { return _invalid.load(std::memory_order_relaxed); }
+  uint64_t invalid_payload_count() const noexcept { return _invalid_payload.load(std::memory_order_relaxed); }
+  uint64_t source_time_regression_count() const noexcept { return _source_time_regressions.load(std::memory_order_relaxed); }
+  uint64_t completion_time_regression_count() const noexcept { return _completion_time_regressions.load(std::memory_order_relaxed); }
   // Changes as soon as the producer observes a new stream/decoder generation, even if its row
   // cannot be enqueued. The consumer uses this out-of-band signal to flush stale queued rows.
   uint64_t generation_epoch() const noexcept { return _generation_epoch.load(std::memory_order_acquire); }
@@ -146,7 +154,8 @@ class FusionLineQueue {
   bool _producer_generation_known = false, _producer_has_time = false;
   alignas(64) std::atomic<size_t> _head{0};
   alignas(64) std::atomic<size_t> _tail{0};
-  std::atomic<uint64_t> _overflow{0}, _invalid{0};
+  std::atomic<uint64_t> _overflow{0}, _invalid{0}, _invalid_payload{0};
+  std::atomic<uint64_t> _source_time_regressions{0}, _completion_time_regressions{0};
   std::atomic<uint64_t> _generation_epoch{0};
 };
 
