@@ -113,7 +113,18 @@ bool replay_standard(const Tv &tv) {
                                        : runtime.push_b(line, host_arrival);
           if (!accepted) {
             queue_rejected = true;
-            std::fprintf(stderr, "queue rejected %s completed row\n", lane_a ? "A" : "B");
+            static bool logged_a = false, logged_b = false;
+            bool &logged = lane_a ? logged_a : logged_b;
+            if (!logged) {
+              logged = true;
+              std::fprintf(stderr,
+                  "queue rejected %s row: id=%d parity=%d row=%lld src=%.9f completion=%.9f "
+                  "valid=%d pixels=%d samples=%d src_valid=%d completion_valid=%d\n",
+                  lane_a ? "A" : "B", line.identity_valid, line.field_parity,
+                  static_cast<long long>(line.picture_row), line.source_line_time_estimate,
+                  line.row_completion_time_estimate, line.identity_valid, line.pixels != nullptr,
+                  line.samples_valid, line.source_line_time_valid, line.row_completion_time_valid);
+            }
           }
         },
         LineSinkIdentity{1, decoder_generation, true});
