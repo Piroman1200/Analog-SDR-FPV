@@ -63,7 +63,16 @@ std::vector<cf> make_iq_block(const Signal &signal, size_t first, size_t count, 
 }
 
 bool replay_standard(const Tv &tv) {
-  const Signal signal = moving_stripes(0.40, tv);
+  const Signal signal = video(0.40, on_the_grid, [&](Signal &s, int64_t line, double start) {
+    // Deterministic, line-specific texture gives the live clock correlator an unambiguous
+    // horizontal signature (unlike a flat grey test card).
+    uint32_t state = static_cast<uint32_t>(line + 1) * 0x9e3779b9u;
+    for (double us = tv.pic0; us < tv.pic1; us += 0.1) {
+      state ^= state << 13; state ^= state >> 17; state ^= state << 5;
+      const float level = 0.25f + static_cast<float>((state >> 24) & 0xffu) * (1.2f / 255.0f);
+      s.put(start + us * kUs, start + (us + 0.1) * kUs, level);
+    }
+  }, tv);
   kp::fusion::FusionRuntimeConfig config{};
   config.quality.require_colour = false;  // the deterministic grey IQ fixture has no colour burst
   kp::fusion::FusionLineRuntime runtime({}, config);
