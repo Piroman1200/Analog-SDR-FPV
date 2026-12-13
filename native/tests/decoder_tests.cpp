@@ -901,22 +901,25 @@ static void completed_line_callbacks_preserve_decoder_output() {
       DecoderOpts o;
       PictureOpts p;
       p.comb = comb;
-      const auto collect_frames = [](std::vector<std::vector<uint8_t>> &out) {
-        return [&out](const Frame &f) {
-          if (f.finished()) {
-            const size_t bytes = static_cast<size_t>(f.width) * f.height * 4;
-            out.emplace_back(f.data, f.data + bytes);
-          }
-        };
-      };
-
       std::vector<std::vector<uint8_t>> baseline, observed;
-      FrontEnd without_callback(kFs, 0, collect_frames(baseline), o, p);
+      const FrameSink baseline_sink = [&baseline](const Frame &f) {
+        if (f.finished()) {
+          const size_t bytes = static_cast<size_t>(f.width) * f.height * 4;
+          baseline.emplace_back(f.data, f.data + bytes);
+        }
+      };
+      const FrameSink observed_sink = [&observed](const Frame &f) {
+        if (f.finished()) {
+          const size_t bytes = static_cast<size_t>(f.width) * f.height * 4;
+          observed.emplace_back(f.data, f.data + bytes);
+        }
+      };
+      FrontEnd without_callback(kFs, 0, baseline_sink, o, p);
       feed(without_callback, s);
 
       std::vector<Observation> lines;
       const LineSinkIdentity identity{17, 29, true};
-      FrontEnd with_callback(kFs, 0, collect_frames(observed), o, p,
+      FrontEnd with_callback(kFs, 0, observed_sink, o, p,
           [&](const CompletedLine &line) {
             // Do not retain or dereference line.pixels after this synchronous callback returns.
             lines.push_back({line.pal, line.field_parity, line.field_sequence,
