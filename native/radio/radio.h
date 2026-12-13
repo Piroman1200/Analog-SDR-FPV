@@ -113,8 +113,9 @@ public:
   void set_line_capture_enabled(bool on) { _line_capture_enabled.store(on, std::memory_order_relaxed); }
   // The hardware centre off-centre tuning picks for a pilot at hz, streaming at fs.
   static double offset_centre(double hz, double fs);
-  // Two-antenna video (diversity.h). Takes effect at once (no retune; HDZero starts its decoder again, which locks
-  // within a frame or two). Off by default.
+  // Antenna handling. Off/Combine/Best retain the legacy pre-demodulator path. Fusion independently decodes
+  // the two same-frequency antenna observations and combines completed rows; it is not a second RF tuner.
+  // Takes effect on the next bank, without retuning. Off by default.
   void set_diversity(Diversity d) { _diversity = d; }
   // HDZero's OSD, drawn into its pictures (osd_draw.h): the font (0xAARRGGBB pixels, w x h; false: too small), and
   // whether it is drawn (on by default; without a font it is not). Any thread, at once.
