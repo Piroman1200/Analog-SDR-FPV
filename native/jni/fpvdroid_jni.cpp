@@ -423,8 +423,14 @@ JNIEXPORT jboolean JNICALL Java_com_fpvdroid_app_Native_startOpticalMeasurement(
 }
 
 JNIEXPORT jstring JNICALL Java_com_fpvdroid_app_Native_finishOpticalMeasurement(JNIEnv *env, jclass) {
+  // Drain the bounded tail before evaluating so the final presented transition is not judged
+  // against a queue that the 33 ms background poll has not reached yet.
+  std::lock_guard<std::mutex> poll_lock(g_optical_line_poll_mutex);
   std::lock_guard<std::mutex> lock(g_optical_measurement_mutex);
-  if (!g_optical_measurement) return env->NewStringUTF("{\"accepted\":false,\"reason\":\"measurement_not_started\"}");
+  if (!g_optical_measurement) return env->NewStringUTF("{\\"accepted\\":false,\\"reason\\":\\"measurement_not_started\\"}");
+  OpticalLineSample pending;
+  for (size_t i = 0; i < OpticalLineCapture::kCapacity && g_optical_lines.pop(pending); ++i)
+    if (g_optical_measurement_active) g_optical_measurement->push_line(pending);
   const bool accepted = g_optical_measurement->finish_run();
   g_optical_measurement_active = false;
   const auto summary = g_optical_measurement->summary();
