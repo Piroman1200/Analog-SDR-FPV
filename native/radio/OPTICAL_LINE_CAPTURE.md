@@ -25,7 +25,7 @@ The UI now performs a guided automatic ROI alignment before starting a measureme
 The two displayed measurements are deliberately named to avoid overstating their precision:
 
 - **First changed row (line-quantized):** earliest source-line timestamp among accepted ROI rows showing the new target state. The 32 horizontal bins do not provide horizontal pixel timing, so this is not pixel-accurate first-pixel latency.
-- **Full ROI within one field:** latest row-completion timestamp after all required rows in one field agree on the new state. This is not a reconstructed two-field full-frame completion metric. A parity-aware two-field assembler is still required before claiming full-frame latency.
+- **Full frame (two opposite-parity fields):** the later row-completion timestamp after two adjacent, complete fields with opposite parity both agree on the new target state. A missing/invalid field, sequence gap, source restart, parity mismatch, or state transition between fields breaks the pair. Pairs are non-overlapping, so each field contributes to at most one reconstructed frame observation. This is a field-quantized full-frame completion estimate; it is not pixel-accurate.
 
 The PRBS run records 56 actual state transitions. The correlator searches a bounded delay window and rejects low-agreement or ambiguous peaks. Accepted repeated runs accumulate bounded per-metric samples and report median, MAD and a normal-equivalent 95% spread (2.96 × MAD). Agreement and peak margin are correlation-quality diagnostics, not calibrated statistical confidence intervals.
 
@@ -43,7 +43,7 @@ Consequently, all reported values are labelled **optical loopback** and include 
 ## Remaining acceptance work
 
 - Validate the automatic contrast-based ROI detector against physical cameras, aspect ratios, decoder standards, low-light scenes and picture-in-picture layouts. The current detector deliberately fails closed when it cannot find a sufficiently large responsive rectangle.
-- Implement parity-aware two-field ROI reconstruction before reporting true full-frame completion.
+- Validate parity-aware two-field ROI reconstruction against PAL/NTSC captures and decoder field sequencing.
 - Obtain a trustworthy app-window present-fence/panel presentation timestamp where supported, or explicitly characterize the frame-commit proxy's uncertainty on each device.
 - Add broader Android UI/lifecycle tests for source loss, interruption, repeated runs and restoration, then run exact-head Android/native CI.
 - Perform physical bench validation with the actual camera, display, receiver and decoder chain. Repeat runs and document accuracy and uncertainty. Synthetic tests do not establish physical measurement accuracy.
