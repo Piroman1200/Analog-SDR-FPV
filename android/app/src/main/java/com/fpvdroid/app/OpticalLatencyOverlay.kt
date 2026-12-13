@@ -159,6 +159,8 @@ internal class OpticalLatencyOverlay(
                 val key = row.optLong("streamGeneration") to row.optLong("decoderGeneration")
                 if (generation != key) {
                     generation = key
+                    // Never combine calibration evidence across a USB/source/decoder restart.
+                    if (aligning) alignment = OpticalRoiAlignment()
                     rowsSeen = 0
                     synchronizedRows = 0
                     validPixelRows = 0
