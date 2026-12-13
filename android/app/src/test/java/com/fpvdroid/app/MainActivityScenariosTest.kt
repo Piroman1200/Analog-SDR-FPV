@@ -407,6 +407,35 @@ class MainActivityScenariosTest : AppHarness() {
         assertEquals(Diversity.FUSION.code, fake.calls("setDiversity").lastOrNull()?.args?.firstOrNull())
     }
 
+    @Test
+    fun fusionSelectionIsReappliedAfterUsbDetachAndReattach() {
+        // Reopening should resume the saved channel (and therefore issue watch after applying Fusion),
+        // rather than performing the first-run scan used when no channel has ever been selected.
+        saveChannel(5760, 'F')
+        val d = adapter()
+        plug(d, broadcast = false)
+        launch()
+        assertEquals(State.RUNNING, link.state)
+
+        showTab("Signal")
+        pick(control("Diversity") as Segmented, 3, 4)
+        assertEquals(Diversity.FUSION, savedSettings().diversity)
+        fake.clearCalls()
+
+        unplug(d)
+        settle()
+        assertEquals(State.NO_ADAPTER, link.state)
+        assertEquals(1, fake.count("close"))
+
+        plug(adapter())
+        assertEquals(State.RUNNING, link.state)
+        assertEquals("the replacement adapter is opened once after the earlier calls were cleared", 1, fake.count("open"))
+        assertEquals(Diversity.FUSION.code, fake.calls("setDiversity").lastOrNull()?.args?.firstOrNull())
+        val applied = fake.calls.indexOfLast { it.name == "setDiversity" }
+        val watched = fake.calls.indexOfLast { it.name == "watch" }
+        assertTrue("Fusion must be restored before the channel is watched: ${fake.calls}", applied >= 0 && watched > applied)
+    }
+
     /**
      * The Signal tab's line for the antennas: on Combine each and the two together (HDZero combines in its decoder, with
      * no figure for the two), on Best each and the one in use, on Fusion independently decoded A/B, on Off none.

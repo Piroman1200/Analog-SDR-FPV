@@ -263,28 +263,26 @@ FusionRuntimeResult FusionLineRuntime::process(double now, std::span<uint32_t> o
       std::copy_n(chosen.row->pixels.begin(), chosen.row->width, _staging.begin());
     }
 
-    // Never publish the staged row unless the pairer confirms the borrowed pair survived
-    // any concurrent generation boundary through the release operation.
-    if (!_pairer.consume_pair()) {
-      ++_diagnostics.pair_rejections;
-      ++_diagnostics.no_output_rows;
-      return none;
-    }
+    // Queue slots become producer-owned as soon as consume_pair() returns. Stage every
+    // pixel and metadata field while the borrowed row pointers are still valid, then release
+    // the pair and publish only if the generation boundary remained stable.
     if (fused) {
-      if (output.size() < static_cast<std::size_t>(pair.a->width) ||
+      const int width = pair.a->width;
+      if (output.size() < static_cast<std::size_t>(width) ||
           processed.overlap_x_a < 0 ||
-          processed.overlap_x_a + processed.output_width > pair.a->width) {
+          processed.overlap_x_a + processed.output_width > width) {
+        if (!_pairer.consume_pair()) ++_diagnostics.pair_rejections;
         ++_diagnostics.no_output_rows;
         return none;
       }
       // Preserve the full decoder width. The registered overlap replaces its aligned region;
       // the non-overlap margins remain from A rather than cropping the FrameSink geometry.
-      std::copy_n(pair.a->pixels.begin(), pair.a->width, output.begin());
+      std::copy_n(pair.a->pixels.begin(), width, output.begin());
       std::copy_n(_staging.begin(), processed.output_width,
                   output.begin() + processed.overlap_x_a);
       FusionRuntimeResult result{};
       result.output = FusionRuntimeOutput::Fused;
-      result.width = pair.a->width;
+      result.width = width;
       result.pal = pair.b->pal;
       result.field_parity = pair.b->field_parity;
       result.field_sequence = pair.b->field_sequence;
@@ -293,16 +291,23 @@ FusionRuntimeResult FusionLineRuntime::process(double now, std::span<uint32_t> o
       result.decoder_generation = pair.b->decoder_generation;
       result.source_time_seconds = std::max(pair.a->arrival_time_s, pair.b->arrival_time_s);
       result.fusion = processed;
+      if (!_pairer.consume_pair()) {
+        ++_diagnostics.pair_rejections;
+        ++_diagnostics.no_output_rows;
+        return none;
+      }
       ++_diagnostics.fused_rows;
       return result;
     }
+
     ++_diagnostics.registration_rejections;
     ++_diagnostics.registration_fallbacks;
     if (chosen.valid && output.size() >= static_cast<std::size_t>(chosen.row->width)) {
-      std::copy_n(_staging.begin(), chosen.row->width, output.begin());
+      const int width = chosen.row->width;
+      std::copy_n(_staging.begin(), width, output.begin());
       FusionRuntimeResult result{};
       result.output = choose_a ? FusionRuntimeOutput::SingleA : FusionRuntimeOutput::SingleB;
-      result.width = chosen.row->width;
+      result.width = width;
       result.source_age_seconds = now - chosen.common_completion_time;
       result.pal = chosen.row->pal;
       result.field_parity = chosen.row->field_parity;
@@ -310,11 +315,18 @@ FusionRuntimeResult FusionLineRuntime::process(double now, std::span<uint32_t> o
       result.picture_row = chosen.row->picture_row;
       result.input_generation = chosen.row->input_generation;
       result.decoder_generation = chosen.row->decoder_generation;
-      result.source_time_seconds = chosen.row->source_time_s;
+      // FrameSink timestamps use the common host clock for both fused and single-source rows.
+      result.source_time_seconds = chosen.row->arrival_time_s;
+      if (!_pairer.consume_pair()) {
+        ++_diagnostics.pair_rejections;
+        ++_diagnostics.no_output_rows;
+        return none;
+      }
       if (choose_a) ++_diagnostics.fallback_a_rows;
       else ++_diagnostics.fallback_b_rows;
       return result;
     }
+    if (!_pairer.consume_pair()) ++_diagnostics.pair_rejections;
     ++_diagnostics.no_output_rows;
     return none;
   }

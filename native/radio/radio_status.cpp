@@ -91,8 +91,16 @@ std::string Radio::status_json() {
       << ",\"a_fade\":" << num(d.a_fade) << ",\"rescued\":" << num(d.rescued) << ",\"coherence\":" << num(d.coherence)
       << ",\"lag\":" << d.lag << ",\"lag_measured\":" << (d.lag_measured ? "true" : "false") << "}";
   }
+  const char *fusion_clock_state = "unlocked";
+  switch (_fusion_status.clock_state) {
+    case FusionClockLockState::Unlocked: fusion_clock_state = "unlocked"; break;
+    case FusionClockLockState::Acquiring: fusion_clock_state = "acquiring"; break;
+    case FusionClockLockState::Locked: fusion_clock_state = "locked"; break;
+    case FusionClockLockState::Holdover: fusion_clock_state = "holdover"; break;
+  }
   const auto &fd = _fusion_status.diagnostics;
   o << ",\"fusion\":{\"active\":" << (_fusion_status.active ? "true" : "false")
+    << ",\"clock_state\":" << jstr(fusion_clock_state)
     << ",\"queue_a\":" << _fusion_status.queue_depth_a << ",\"queue_b\":" << _fusion_status.queue_depth_b
     << ",\"overflow_a\":" << _fusion_status.overflow_a << ",\"overflow_b\":" << _fusion_status.overflow_b
     << ",\"fused_rows\":" << fd.fused_rows << ",\"fallback_a_rows\":" << fd.fallback_a_rows

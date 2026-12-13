@@ -55,6 +55,27 @@ bool test_standard_parity_vswitch_and_generation_are_not_crossmatched(){
   push(a, line(px,3.02,7,1,true,true,11,4));push(b, line(px,3.0201,7,0,true,true,12,8));
   return check(p.next(3.03,out)==kp::FusionPairStatus::DroppedMismatch,"field parity mismatch rejected");
 }
+bool test_video_standard_and_width_mismatches_are_rejected() {
+  kp::FusionLineQueue<4> a, b;
+  std::array<uint32_t, 720> pixels_a{}, pixels_b{};
+  auto pal = line(pixels_a, 7.0, 12, 0, true, false);
+  auto ntsc = line(pixels_b, 7.0001, 12, 0, false, false);
+  if (!check(push(a, pal) && push(b, ntsc), "enqueue PAL/NTSC mismatch")) return false;
+  kp::FusionLinePairer<4> pairer(a, b, {0.0, 0.0, 0.0, 0.0, true});
+  kp::FusionLinePair pair;
+  if (!check(pairer.next(7.01, pair) == kp::FusionPairStatus::DroppedMismatch,
+             "PAL and NTSC rows are never paired")) return false;
+
+  a.clear_consumer();
+  b.clear_consumer();
+  auto narrow = line(pixels_a, 8.0, 13);
+  auto full = line(pixels_b, 8.0001, 13);
+  narrow.width = 640;
+  if (!check(push(a, narrow) && push(b, full), "enqueue width mismatch")) return false;
+  return check(pairer.next(8.01, pair) == kp::FusionPairStatus::DroppedMismatch,
+               "different decoded row widths are never paired");
+}
+
 bool test_queue_is_bounded_and_validates_input(){
   kp::FusionLineQueue<3>q;std::array<uint32_t,720>px{};
   auto l=line(px,4.0,0);
@@ -214,6 +235,7 @@ bool test_callback_arrival_freshness_is_enforced(){
 }
 int main(){
  if(!test_pair_with_clock_offset_and_drift()||!test_mismatch_and_skew_drop()||
+    !test_video_standard_and_width_mismatches_are_rejected()||
     !test_standard_parity_vswitch_and_generation_are_not_crossmatched()||
     !test_queue_is_bounded_and_validates_input()||!test_generation_change_flushes_both_queues()||
     !test_generation_change_is_signalled_when_new_row_overflows()||
