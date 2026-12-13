@@ -36,11 +36,14 @@ void OpticalRoiObserver::begin_field(const OpticalLineSample &line) {
   _stream = line.input_stream_generation;
   _decoder = line.decoder_instance_generation;
   _field = line.field_sequence;
+  _field_parity = line.field_parity;
+  _field_parity_valid = line.field_parity == 0 || line.field_parity == 1;
 }
 
 bool OpticalRoiObserver::finish_field(OpticalRoiObservation &out) {
   out = OpticalRoiObservation{};
-  const bool covered = _rows_seen >= _cfg.min_rows;
+  // picture_row restarts within each field. Never combine rows with unknown or mixed parity.
+  const bool covered = _field_parity_valid && _rows_seen >= _cfg.min_rows;
   const bool consistent = covered && (_white_rows == 0 || _black_rows == 0) &&
                           (_white_rows + _black_rows) >= _cfg.min_rows;
   if (consistent) {
@@ -85,6 +88,11 @@ bool OpticalRoiObserver::push(const OpticalLineSample &line, OpticalRoiObservati
   if ((line.flags & _cfg.flags_required) != _cfg.flags_required || (line.flags & 8u) ||
       line.picture_row < _cfg.row_begin || line.picture_row >= _cfg.row_end) {
     if (line.picture_row >= _cfg.row_begin && line.picture_row < _cfg.row_end) ++_rejected;
+    return finished;
+  }
+  if (line.field_parity < 0 || line.field_parity > 1 || line.field_parity != _field_parity) {
+    _field_parity_valid = false;  // poison the whole field; partial parity mixtures are not measurable
+    ++_rejected;
     return finished;
   }
   int sum = 0;
