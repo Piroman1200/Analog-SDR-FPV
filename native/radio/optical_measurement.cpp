@@ -99,6 +99,7 @@ void OpticalMeasurement::clear() {
   _session.clear();
   _session.begin_next_run(_seed);
   _roi.reset();
+  _pending_field_valid = false;
   _stats = {};
   _last_first = {};
   _last_full = {};
