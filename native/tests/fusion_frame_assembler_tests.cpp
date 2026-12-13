@@ -106,10 +106,18 @@ bool reject_gaps_duplicates_and_mid_field_stream_generation_changes() {
   kp::FrameSink sink = [](const kp::Frame &) {};
   if (!check(!assembler.push(row(1), pixels.data(), sink), "do not start from a partial field")) return false;
   if (!check(assembler.push(row(0), pixels.data(), sink), "start at row zero")) return false;
-  if (!check(!assembler.push(row(2), pixels.data(), sink), "reject a missing row")) return false;
-  if (!check(!assembler.push(row(3), pixels.data(), sink), "do not resume a torn field")) return false;
-  if (!check(assembler.push(row(0, false, 8), pixels.data(), sink), "restart cleanly at next field")) return false;
-  auto changed = row(1, false, 8);
+  auto duplicate_zero = row(0, false, 999);
+  duplicate_zero.decoder_generation++;
+  if (!check(!assembler.push(duplicate_zero, pixels.data(), sink),
+             "reject duplicate row zero with unchanged field parity")) return false;
+  if (!check(!assembler.push(row(1), pixels.data(), sink),
+             "do not resume after duplicate row zero tore the field")) return false;
+  auto next_field = row(0, false, 8);
+  next_field.field_parity = 1;
+  if (!check(assembler.push(next_field, pixels.data(), sink),
+             "restart cleanly at the next opposite-parity field")) return false;
+  auto changed = next_field;
+  changed.picture_row = 1;
   changed.input_generation++;
   if (!check(!assembler.push(changed, pixels.data(), sink),
              "reject input stream generation change mid-field")) return false;
