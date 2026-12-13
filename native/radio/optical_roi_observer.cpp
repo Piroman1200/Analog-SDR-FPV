@@ -45,6 +45,10 @@ void OpticalRoiObserver::begin_field(const OpticalLineSample &line) {
 
 bool OpticalRoiObserver::finish_field(OpticalRoiObservation &out) {
   out = OpticalRoiObservation{};
+  out.stream_generation = _stream;
+  out.decoder_generation = _decoder;
+  out.field_sequence = _field;
+  out.field_parity = static_cast<int8_t>(_field_parity);
   // picture_row restarts within each field. Never combine rows with unknown or mixed parity.
   const bool covered = _field_parity_valid && _rows_seen >= _cfg.min_rows;
   const bool consistent = covered && (_white_rows == 0 || _black_rows == 0) &&
