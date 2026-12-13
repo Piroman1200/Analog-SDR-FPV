@@ -235,14 +235,20 @@ FusionRuntimeResult FusionLineRuntime::process(double now, std::span<uint32_t> o
       return none;
     }
     if (fused) {
-      if (output.size() < static_cast<std::size_t>(processed.output_width)) {
+      if (output.size() < static_cast<std::size_t>(pair.a->width) ||
+          processed.overlap_x_a < 0 ||
+          processed.overlap_x_a + processed.output_width > pair.a->width) {
         ++_diagnostics.no_output_rows;
         return none;
       }
-      std::copy_n(_staging.begin(), processed.output_width, output.begin());
+      // Preserve the full decoder width. The registered overlap replaces its aligned region;
+      // the non-overlap margins remain from A rather than cropping the FrameSink geometry.
+      std::copy_n(pair.a->pixels.begin(), pair.a->width, output.begin());
+      std::copy_n(_staging.begin(), processed.output_width,
+                  output.begin() + processed.overlap_x_a);
       FusionRuntimeResult result{};
       result.output = FusionRuntimeOutput::Fused;
-      result.width = processed.output_width;
+      result.width = pair.a->width;
       result.pal = pair.b->pal;
       result.field_parity = pair.b->field_parity;
       result.field_sequence = pair.b->field_sequence;
