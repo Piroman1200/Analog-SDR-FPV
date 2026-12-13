@@ -43,5 +43,6 @@ The current implementation now has an explicit Android Signal-tab Fusion setting
 - The assembler is prepared before callbacks and emits the existing line-doubled strip contract. Source/generation changes, row gaps and field identity changes fail closed until a clean field boundary.
 - The existing Off/Best/Combine paths remain separate. Fusion requires two physical antenna IQ paths; HDZero deliberately keeps its existing decoder path.
 - Status now includes queue depth/overflow, fused/fallback/no-output totals, pair skew, relative clock offset/drift/uncertainty and registration confidence.
+- Each callback also records host steady-clock arrival separately from receiver-local source timestamps. Arrival time drives freshness and deterministic fallback without assuming the two source clocks are shared; calibrated source timestamps drive pair alignment. The current fused FrameSink `LineTimes` value is therefore a callback-to-display proxy, not an RF-to-display measurement.
 
 This is implementation progress, not acceptance. Exact-head native Release + ASan/UBSan + Android CI must pass; add independent A/B IQ replay with controlled delay/drift/jitter/fades; verify single-receiver output is unchanged; and measure real adapter path skew and sustained latency. No hardware calibration or production-ready fusion claim is made until those gates pass.
