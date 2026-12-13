@@ -59,11 +59,11 @@ bool flush_emits_final_buffered_field_once() {
 bool flush_emits_final_midfield_transition() {
   kp::OpticalRoiObserver o(cfg());
   kp::OpticalRoiObservation out;
-  for (int r = 100; r < 132; ++r)
-    o.push(line(20, r, 230, 3.0 + (r - 100) * 64e-6), out);
-  if (!o.flush(out) || !out.full_valid) return false;
-  for (int r = 100; r < 132; ++r)
-    o.push(line(21, r, r >= 116 ? 16 : 230, 3.02 + (r - 100) * 64e-6), out);
+  // Establish the baseline within this capture epoch. flush() deliberately
+  // ends an epoch and clears that baseline, so it must only be used on the
+  // final mixed field below.
+  feed_field(o, 20, 3.00, 230, 230, 132, out);
+  if (!check(feed_field(o, 21, 3.02, 230, 16, 116, out), "next field completes baseline")) return false;
   if (!check(o.flush(out), "flush final field containing an in-field transition")) return false;
   return check(out.first_valid && !out.first_white && !out.full_valid &&
                    std::abs(out.first_time_s - (3.02 + 16 * 64e-6)) < 1e-9,
