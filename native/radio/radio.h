@@ -138,6 +138,12 @@ public:
     Diversity mode = Diversity::Off;
     Combiner::Stats s;  // the last second; the time offset between the paths as of its end (none while Off)
   };
+  struct FusionStatus {
+    bool active = false;
+    size_t queue_depth_a = 0, queue_depth_b = 0;
+    uint64_t overflow_a = 0, overflow_b = 0;
+    fusion::FusionRuntimeDiagnostics diagnostics{};
+  };
   ComboStatus combine_status();
   // Debug switches (the app's "env" extra: KP_CONCEAL, KP_FAST_CPUS, KP_APP_GAIN and the decoder's helps,
   // kDecoderHelps in decoder_helps.h; kp_live reads the same variables once, before open()). All on by default; any
@@ -353,6 +359,8 @@ private:
   Combiner _combiner;
   int64_t _comb_t0_ms = 0;
   ComboStatus _comb_status;  // under _m
+  FusionStatus _fusion_status;  // published by the decode worker, read under _m
+  int64_t _fusion_status_t_ms = 0;  // decode worker only
   // scan, and sweep
   Steps _steps;  // the retunes of the scan or of the sweep's pass, and the capture of the one under way
   ScanPlan _scan;  // the scan's plan, and its extra steps for signals its steps see cut by an edge
