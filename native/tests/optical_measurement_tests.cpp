@@ -60,6 +60,20 @@ bool full_run_recovers_delay_and_next_run_starts_clean() {
              "last-run correlation quality survives the automatic next-run reset")) return false;
   return check(!m.finish_run(), "the next run starts clean and, with no data, yields nothing");
 }
+bool finish_run_flushes_the_final_buffered_field() {
+  kp::OpticalMeasurement m(cfg());
+  for (int r = 100; r < 132; ++r)
+    m.push_line(line(1, r, 230, 1.0 + (r - 100) * 64e-6));
+  // The first row of field 2 finalizes field 1, but field 2 remains buffered.
+  m.push_line(line(2, 100, 16, 1.02));
+  for (int r = 101; r < 132; ++r)
+    m.push_line(line(2, r, 16, 1.02 + (r - 100) * 64e-6));
+  if (!check(m.stats().full_observations == 1,
+             "only the first field has been emitted before finish")) return false;
+  m.finish_run();
+  return check(m.stats().full_observations == 2,
+               "finish_run flushes and consumes the final complete field");
+}
 bool no_presented_timestamps_means_no_result() {
   kp::OpticalMeasurement m(cfg());
   uint64_t field = 0;
@@ -97,6 +111,7 @@ bool invalid_config_is_inert() {
 }  // namespace
 int main() {
   bool ok = full_run_recovers_delay_and_next_run_starts_clean();
+  ok = finish_run_flushes_the_final_buffered_field() && ok;
   ok = no_presented_timestamps_means_no_result() && ok;
   ok = source_restart_discards_the_run() && ok;
   ok = abort_and_clear_keep_state_consistent() && ok;
