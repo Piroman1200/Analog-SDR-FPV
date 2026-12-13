@@ -32,6 +32,14 @@ The existing `Radio` path combines or selects these lanes before one `FrontEnd`.
 - Synthetic A/B IQ replay must apply independently configurable delay, clock offset/drift, jitter, noise and fades; identical duplicated IQ alone is not sufficient.
 - Hardware acceptance must measure path-specific delay/skew and sustained output latency on a real RTL8812BU adapter. Synthetic tests must not be described as hardware calibration.
 
-## Implementation boundary
+## Implementation status
 
-The native pairing, registration, quality selection, runtime fallback and live relative clock-lock primitives are already in the main branch (FUS-008 native foundation). This document specifies the next Android acquisition/decode/render integration slice; it does not claim that slice is implemented.
+The native pairing, registration, quality selection, bounded fallback and live relative clock-lock primitives are in the main branch. This PR adds a reusable field-strip assembler in `native/dsp/fusion_frame_assembler.h`, and extends `FusionRuntimeResult` to carry the selected row's PAL/NTSC, field, row, generation and common-clock timestamp metadata. The assembler emits the existing line-doubled `FrameSink` strip contract and rejects partial fields, row gaps, duplicates and mid-field identity changes. Hardware-free tests cover these boundaries.
+
+This is still a native rendering primitive, not a completed Android runtime. The following work remains before issue #76 can close:
+
+- Split each adapter bank into raw A and B IQ paths and demodulate them through two independent `FrontEnd` instances; the existing `Combiner` path remains untouched when fusion is disabled.
+- Route both decoder callbacks into separate `FusionLineRuntime` SPSC queues and run its consumer on a bounded worker path.
+- Feed selected rows into `FusionFieldAssembler` and the existing `FrameGate`/screen sink, including coordinated reset on retune, stream restart, close/open and mode changes.
+- Expose an explicit Android enable/disable control and status/diagnostics without blocking the UI thread.
+- Add Android lifecycle/single-receiver regression tests and synthetic independent A/B IQ replay. Hardware timing/skew acceptance remains separate.
