@@ -138,8 +138,8 @@ FusionRuntimeResult FusionLineRuntime::process(double now, std::span<uint32_t> o
       if (same_identity) {
         if (_live_clock.observe(*a_head, *b_head, now)) ++_diagnostics.clock_observations;
         else ++_diagnostics.clock_rejections;
-        // Keep the heads available until the calibration decision below. If lock is not
-        // ready, fallback() discards the unmappable A row and publishes the valid B row.
+        // Keep both heads available for the clock fit. If lock is not ready, fallback()
+        // may publish one source using host arrival time, but never pairs source clocks.
       } else {
         ++_diagnostics.clock_rejections;
         if (a_head->pal == b_head->pal &&
@@ -182,8 +182,8 @@ FusionRuntimeResult FusionLineRuntime::process(double now, std::span<uint32_t> o
     return result;
   }
   if (!live_calibration.valid) {
-    // Never let an expired/uncalibrated A clock be compared with B's clock. Clear the
-    // old transform, then keep the established single-source behavior by publishing B.
+    // Never compare an expired/uncalibrated A source clock with B's. Clear the old
+    // transform; fallback() uses host callback arrivals until a new mapping is valid.
     _a_to_b = {};
     _pairer.set_clock_calibration({});
     _diagnostics.last_clock_offset_s = 0;
