@@ -13,7 +13,7 @@ The existing `Radio` path combines or selects these lanes before one `FrontEnd`.
 3. Demodulate A and B independently on the DSP thread. Queue each discriminator block with its matching `FrontEnd` owner and source identity; preserve ordering and mark both streams discontinuous on a bank gap, stream restart, retune, rate change or mode transition.
 4. Decode each block on the existing decode worker. Each completed-line callback copies its borrowed pixels immediately through `FusionLineRuntime::push_a()` or `push_b()`. The callback must not retain `CompletedLine::pixels`.
 5. Run `FusionLineRuntime::process()` on one consumer thread only. Keep the existing live clock lock; never infer shared clocks or feed corrections into either decoder.
-6. Assemble selected/fused rows into a frame/strip output with the same dimensions, field semantics and `LineTimes` contract as the current `FrameSink`. A frame assembler must reject mixed PAL/NTSC, field, picture-row, field-sequence or generation identities and must never publish partially stale rows.
+6. Assemble selected/fused rows into a frame/strip output with the same dimensions, field semantics and `LineTimes` contract as the current `FrameSink`. Reject mixed PAL/NTSC, field parity, picture-row order or shared input-stream generation; do not compare decoder-local `field_sequence` or `decoder_generation` across A/B sources. Honor `PictureOpts::strips` and `PictureOpts::smooth_lines`, and never publish partially stale rows.
 7. If either lane is unavailable, the runtime must produce deterministic single-source output within the bounded wait/age policy. If neither source is eligible, emit no new row; do not stall or block the decoder.
 
 ## Lifecycle and compatibility
@@ -27,20 +27,20 @@ The existing `Radio` path combines or selects these lanes before one `FrontEnd`.
 
 ## Validation gates
 
-- Native tests: independent decoder generation/gap handling, frame assembly across fields, PAL/NTSC and parity boundaries, one-lane loss/recovery, queue overflow, source restart, stale rows and deterministic fallback.
+- Native tests: independent decoder generation/gap handling, frame assembly across fields, PAL/NTSC and parity boundaries, 32-row strip cadence, smooth upper/lower field interpolation, one-lane loss/recovery, queue overflow, source restart, stale rows and deterministic fallback.
 - Android tests: enable/disable lifecycle, retune and reopen lifecycle, output frame dimensions/strips, UI-thread nonblocking behavior, and single-receiver regression.
 - Synthetic A/B IQ replay must apply independently configurable delay, clock offset/drift, jitter, noise and fades; identical duplicated IQ alone is not sufficient.
 - Hardware acceptance must measure path-specific delay/skew and sustained output latency on a real RTL8812BU adapter. Synthetic tests must not be described as hardware calibration.
 
 ## Implementation status
 
-The native pairing, registration, quality selection, bounded fallback and live relative clock-lock primitives are in the main branch. This PR adds a reusable field-strip assembler in `native/dsp/fusion_frame_assembler.h`, and extends `FusionRuntimeResult` to carry the selected row's PAL/NTSC, field, row, generation and common-clock timestamp metadata. The assembler emits the existing line-doubled `FrameSink` strip contract and rejects partial fields, row gaps, duplicates and mid-field identity changes. Hardware-free tests cover these boundaries.
+The native pairing, registration, quality selection, bounded fallback and live relative clock-lock primitives are in the main branch. This PR adds a reusable field assembler in `native/dsp/fusion_frame_assembler.h`, and extends `FusionRuntimeResult` to carry the selected row's PAL/NTSC, field, row, generation and common-clock timestamp metadata. The assembler preserves the existing `FrameSink` contract: line doubling or edge-based smooth interpolation, decoder-compatible 32-field-row strips, final partial strips, and first/last row timestamps. It rejects partial fields, row gaps, duplicate row-zero callbacks and mid-field shared-stream identity changes. Hardware-free tests cover these boundaries.
 
 The current implementation now has an explicit Android Signal-tab Fusion setting (analog only) and a native runtime path:
 
 - On a two-path RTL8812BU analog watch, raw A and B IQ are unpacked before the legacy combiner and demodulated by two independent `FrontEnd` instances. Each owns its own sync/flywheel/decoder and generation identity. No timing correction is fed back to either decoder.
 - Completed-line callbacks copy rows into the separate bounded `FusionLineRuntime` queues. The decode worker consumes them, learns relative offset/drift from corresponding rows, applies registered quality selection/fusion, and sends selected rows through `FusionFieldAssembler` to the existing `FrameGate`/screen sink.
-- The assembler is prepared before callbacks and honors the active `PictureOpts::strips` mode: it emits line-doubled row strips when enabled, or one complete field frame with first/last row times when disabled. Source/generation changes, row gaps and field identity changes fail closed until a clean field boundary.
+- The assembler is prepared before callbacks and honors the active `PictureOpts::strips` and `PictureOpts::smooth_lines` modes. It batches strips at the decoder's 32-field-row cadence (with the upper smooth field waiting for its interpolation support row), emits the final partial strip, and otherwise publishes one complete field frame. Source/generation changes, row gaps and field identity changes fail closed until a clean field boundary.
 - The existing Off/Best/Combine paths remain separate. Fusion requires two physical antenna IQ paths; HDZero deliberately keeps its existing decoder path.
 - Status now includes queue depth/overflow, fused/fallback/no-output totals, fallback/rejection reasons, per-lane pair age, pair skew, relative clock offset/drift/uncertainty validity, clock observation/rejection counts and registration validity/confidence/error.
 - Each callback also records host steady-clock arrival separately from receiver-local source timestamps. Arrival time drives freshness and deterministic fallback without assuming the two source clocks are shared; calibrated source timestamps drive pair alignment. The current fused FrameSink `LineTimes` value is therefore a callback-to-display proxy, not an RF-to-display measurement.
