@@ -112,11 +112,16 @@ independent third-party components. Exact pins and source-path provenance are tr
   The upstream `COPYING` file is retained in the submodule. The Android build compiles libusb as a separate `libusb-1.0.so` shared library and packages it beside
   `libfpvdroid.so`; the app library records a dynamic dependency on it. CI checks the matching
   shared object for every packaged app ABI. Debug distribution artifacts include this notice register
-  and the full LGPL-2.1 text. Because Android package-private native-library loading has not yet been
-  demonstrated to accept a user-substituted library on a non-rooted device, this project does not
-  claim that §6(b)'s runtime substitution test has passed. The supported verification/relink path is
-  to modify the pinned libusb source, rebuild the APK, and re-sign it; see `docs/development.md`.
-  A device/emulator substitution test remains a release-readiness item.
+  and the full LGPL-2.1 text. The Android workflow also verifies runtime substitution on an API 35
+  x86_64 emulator: it builds a modified, interface-compatible `libusb-1.0.so` from the pinned source,
+  substitutes it into the APK, installs the package, and runs
+  `LibusbRuntimeSubstitutionTest.modifiedSharedLibraryLoadsAndInitializes` (workflow run
+  [49138957137](https://github.com/Piroman1200/Analog-SDR-FPV/actions/runs/49138957137), 2026-12-13).
+  This is evidence for that tested emulator/package configuration only; it does not establish
+  compatibility with every Android version or physical device. The reproducible modification path
+  is to change the pinned `third_party/libusb` source, rebuild the APK, and re-sign it; see
+  `docs/development.md`. A fork-built release APK and physical-device compatibility remain separate
+  release-readiness checks.
 - **HDZero OSD font** — `android/app/src/main/assets/osd/BTFL_000.bmp`, the Betaflight OSD font
   from [hdzero-goggle](https://github.com/hd-zero/hdzero-goggle)
   (`mkapp/app/resource/OSD/FC/BTFL_000.bmp`), unmodified. Its blob matches the upstream file;
