@@ -241,12 +241,11 @@ JNIEXPORT void JNICALL Java_com_fpvdroid_app_Native_close(JNIEnv *, jclass) {
   g_optical_lines.set_enabled(false);
   if (g_radio) g_radio->close();
   {
+    // All queue consumers use poll -> measurement lock order. Keep close in that order too.
+    std::lock_guard<std::mutex> poll_lock(g_optical_line_poll_mutex);
     std::lock_guard<std::mutex> measurement_lock(g_optical_measurement_mutex);
     g_optical_measurement.reset();
     g_optical_measurement_active = false;
-  }
-  {
-    std::lock_guard<std::mutex> poll_lock(g_optical_line_poll_mutex);
     g_optical_lines.clear();
   }
   if (g_screen) g_screen->clear();
@@ -415,9 +414,13 @@ JNIEXPORT jboolean JNICALL Java_com_fpvdroid_app_Native_startOpticalMeasurement(
   config.roi.bin_end = bin_end;
   auto measurement = std::make_unique<OpticalMeasurement>(config);
   if (!measurement->valid()) return JNI_FALSE;
+  // Serialize against the line poller and discard pre-run rows before enabling correlation.
+  std::lock_guard<std::mutex> poll_lock(g_optical_line_poll_mutex);
   std::lock_guard<std::mutex> lock(g_optical_measurement_mutex);
   if (!g_optical_measurement || !g_optical_measurement->valid())
     g_optical_measurement = std::move(measurement);
+  OpticalLineSample stale;
+  while (g_optical_lines.pop(stale)) {}
   g_optical_measurement_active = g_optical_measurement && g_optical_measurement->valid();
   return g_optical_measurement_active ? JNI_TRUE : JNI_FALSE;
 }
@@ -457,9 +460,12 @@ JNIEXPORT jstring JNICALL Java_com_fpvdroid_app_Native_finishOpticalMeasurement(
 }
 
 JNIEXPORT void JNICALL Java_com_fpvdroid_app_Native_abortOpticalMeasurement(JNIEnv *, jclass) {
+  std::lock_guard<std::mutex> poll_lock(g_optical_line_poll_mutex);
   std::lock_guard<std::mutex> lock(g_optical_measurement_mutex);
   g_optical_measurement.reset();
   g_optical_measurement_active = false;
+  OpticalLineSample stale;
+  while (g_optical_lines.pop(stale)) {}
 }
 
 JNIEXPORT void JNICALL Java_com_fpvdroid_app_Native_recordOpticalFrameCommit(
@@ -488,20 +494,19 @@ JNIEXPORT void JNICALL Java_com_fpvdroid_app_Native_recordOpticalFrameCommit(
 // JSON formatting and allocation happen only on this caller/polling thread.
 JNIEXPORT jstring JNICALL Java_com_fpvdroid_app_Native_opticalLines(JNIEnv *env, jclass, jint max_rows) {
   const size_t limit = static_cast<size_t>(std::clamp(max_rows, 1, 4096));
-  // Pop under a short lock so setOpticalCapture's initial drain and Native.close's clear
-  // cannot become a second consumer or race the SPSC queue indices. Serialize after unlocking.
+  // Keep the queue pop and measurement feed in one serialized critical section. If the lock
+  // were released between them, finish/start could run first and old rows would leak into a new run.
   std::vector<OpticalLineSample> samples;
   samples.reserve(limit);
   {
     std::lock_guard<std::mutex> poll_lock(g_optical_line_poll_mutex);
-    OpticalLineSample sample;
-    while (samples.size() < limit && g_optical_lines.pop(sample)) samples.push_back(sample);
-  }
-
-  {
     std::lock_guard<std::mutex> measurement_lock(g_optical_measurement_mutex);
-    if (g_optical_measurement && g_optical_measurement_active)
-      for (const auto &sample : samples) g_optical_measurement->push_line(sample);
+    OpticalLineSample sample;
+    while (samples.size() < limit && g_optical_lines.pop(sample)) {
+      samples.push_back(sample);
+      if (g_optical_measurement && g_optical_measurement_active)
+        g_optical_measurement->push_line(sample);
+    }
   }
 
   std::string out = "{\"dropped\":" + std::to_string(g_optical_lines.dropped()) + ",\"rows\":[";
