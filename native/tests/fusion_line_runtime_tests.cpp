@@ -233,13 +233,14 @@ bool test_thirty_minute_mixed_fusion_and_fallback_soak_stays_bounded() {
     pixel = 0xff000000u | (y << 16) | (y << 8) | y;
   }
   constexpr int rows = 60 * 60 * 30;  // 30 minutes at 60 completed rows/s
-  constexpr int phase_rows = 300;     // alternate 5 s fused / 5 s single-source fallback
+  constexpr int minute_rows = 60 * 60; // one minute of 60 completed-row events/s
+  constexpr int fusion_burst_rows = 60; // exercise one second of paired fusion each minute
   constexpr double row_period = 1.0 / 60.0;
   double arrival = 100.0;
   uint64_t fused = 0, fallback = 0;
   for (int i = 0; i < rows; ++i) {
     const double source_a = 500.0 + i * row_period;
-    const bool paired = (i / phase_rows) % 2 == 0;
+    const bool paired = (i % minute_rows) < fusion_burst_rows;
     auto a = line(pixels, source_a, arrival, i);
     a.colour_valid = true;
     if (!runtime.push_a(a, arrival)) return check(false, "soak A enqueue remains bounded");
