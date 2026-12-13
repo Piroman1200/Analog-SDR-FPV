@@ -470,7 +470,7 @@ JNIEXPORT jstring JNICALL Java_com_fpvdroid_app_Native_finishOpticalMeasurement(
   const std::string out = std::string("{\"accepted\":") + (accepted ? "true" : "false") +
       ",\"completedRuns\":" + std::to_string(summary.completed_runs) +
       ",\"firstChangedRow\":" + metric_json(summary.first_pixel) +
-      ",\"fullRoiField\":" + metric_json(summary.full_frame) +
+      ",\"fullFrame\":" + metric_json(summary.full_frame) +
       ",\"linesIn\":" + std::to_string(stats.lines_in) +
       ",\"invalidatedRuns\":" + std::to_string(stats.invalidated_runs) +
       ",\"scope\":\"optical loopback; HWUI frame-commit timestamp proxy; line-quantized raster evidence\"}";
