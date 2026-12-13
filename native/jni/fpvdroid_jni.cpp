@@ -426,27 +426,27 @@ JNIEXPORT jstring JNICALL Java_com_fpvdroid_app_Native_opticalLines(JNIEnv *env,
     while (samples.size() < limit && g_optical_lines.pop(sample)) samples.push_back(sample);
   }
 
-  std::string out = "{\\"dropped\\":" + std::to_string(g_optical_lines.dropped()) + ",\\"rows\\":[";
+  std::string out = "{\"dropped\":" + std::to_string(g_optical_lines.dropped()) + ",\"rows\":[";
   for (size_t index = 0; index < samples.size(); ++index) {
     if (index) out += ",";
     const auto &sample = samples[index];
-    out += "{\\"streamGeneration\\":" + std::to_string(sample.input_stream_generation) +
-           ",\\"decoderGeneration\\":" + std::to_string(sample.decoder_instance_generation) +
-           ",\\"fieldSequence\\":" + std::to_string(sample.field_sequence) +
-           ",\\"lineIndex\\":" + std::to_string(sample.decoder_line_index) +
-           ",\\"row\\":" + std::to_string(sample.picture_row) +
-           ",\\"fieldParity\\":" + std::to_string(sample.field_parity) +
-           ",\\"flags\\":" + std::to_string(sample.flags) +
-           ",\\"sourceLineTimeS\\":" + std::to_string(sample.source_line_time_s) +
-           ",\\"rowCompletionTimeS\\":" + std::to_string(sample.row_completion_time_s) +
-           ",\\"luma\\":[";
+    out += "{\"streamGeneration\":" + std::to_string(sample.input_stream_generation) +
+           ",\"decoderGeneration\":" + std::to_string(sample.decoder_instance_generation) +
+           ",\"fieldSequence\":" + std::to_string(sample.field_sequence) +
+           ",\"lineIndex\":" + std::to_string(sample.decoder_line_index) +
+           ",\"row\":" + std::to_string(sample.picture_row) +
+           ",\"fieldParity\":" + std::to_string(sample.field_parity) +
+           ",\"flags\":" + std::to_string(sample.flags) +
+           ",\"sourceLineTimeS\":" + std::to_string(sample.source_line_time_s) +
+           ",\"rowCompletionTimeS\":" + std::to_string(sample.row_completion_time_s) +
+           ",\"luma\":[";
     for (size_t i = 0; i < sample.luma.size(); ++i) {
       if (i) out += ",";
       out += std::to_string(sample.luma[i]);
     }
     out += "]}";
   }
-  out += "],\\"presentations\\":[";
+  out += "],\"presentations\":[";
   std::array<OpticalFrameCommit, kOpticalFrameCommitCapacity> presentation_batch{};
   size_t presentation_count = 0;
   uint64_t presentation_drops = 0;
@@ -462,12 +462,12 @@ JNIEXPORT jstring JNICALL Java_com_fpvdroid_app_Native_opticalLines(JNIEnv *env,
   for (size_t i = 0; i < presentation_count; ++i) {
     const auto &event = presentation_batch[i];
     if (i) out += ",";
-    out += "{\\"white\\":";
+    out += "{\"white\":";
     out += event.white ? "true" : "false";
-    out += ",\\"frameTimeNs\\":" + std::to_string(event.frame_time_ns) +
-           ",\\"commitTimeNs\\":" + std::to_string(event.commit_time_ns) + "}";
+    out += ",\"frameTimeNs\":" + std::to_string(event.frame_time_ns) +
+           ",\"commitTimeNs\":" + std::to_string(event.commit_time_ns) + "}";
   }
-  out += "],\\"presentationDrops\\":" + std::to_string(presentation_drops) + "}";
+  out += "],\"presentationDrops\":" + std::to_string(presentation_drops) + "}";
   return env->NewStringUTF(out.c_str());
 }
 
