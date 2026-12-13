@@ -51,6 +51,14 @@ struct BankMeta;
 
 namespace kp {
 
+struct FusionDecodeContext {
+  explicit FusionDecodeContext(FrameSink sink) : output_sink(std::move(sink)) { assembler.prepare(); }
+  fusion::FusionLineRuntime runtime{fusion::FusionClockCalibration{}};  // acquire relative clock lock from rows
+  fusion::FusionFieldAssembler assembler;
+  FrameSink output_sink;
+  std::array<uint32_t, kFusionLineMaxWidth> output{};
+};
+
 class Radio {
 public:
   // frames: the watched channel's pictures, on the decode thread, past the FrameGate; in strips while
@@ -317,13 +325,6 @@ private:
   uint64_t _faults_seen = 0;  // the receiver's restart count as last logged
   std::shared_ptr<FrontEnd> _fe;
   std::shared_ptr<FrontEnd> _fe_b;  // independent antenna-B decoder, enabled only in fusion mode
-  struct FusionDecodeContext {
-    explicit FusionDecodeContext(FrameSink sink) : output_sink(std::move(sink)) { assembler.prepare(); }
-    fusion::FusionLineRuntime runtime{fusion::FusionClockCalibration{}};  // acquire relative clock lock from rows
-    fusion::FusionFieldAssembler assembler;
-    FrameSink output_sink;
-    std::array<uint32_t, kFusionLineMaxWidth> output{};
-  };
   std::shared_ptr<FusionDecodeContext> _fusion_context;
   LineSinkIdentity _line_identity_b{};
   uint32_t _watch_gen = ~0u;  // the stream the watch's last bank was of (either system's; none yet: ~0)
