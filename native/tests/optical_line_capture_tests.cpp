@@ -96,6 +96,7 @@ bool sustained_rate_drain_has_headroom(uint64_t line_rate) {
   uint64_t poll_number = 1;
   size_t max_backlog = 0;
   size_t max_residual = 0;
+  bool previous_poll_left_backlog = false;
   size_t drained = 0;
 
   // Deterministic producer/consumer cadence model: real PAL/NTSC row arrival times,
@@ -114,6 +115,9 @@ bool sustained_rate_drain_has_headroom(uint64_t line_rate) {
       while (batch < kDrainBatch && capture.pop(sample)) { ++batch; ++drained; }
       const size_t residual = backlog - batch;
       if (residual > max_residual) max_residual = residual;
+      if (previous_poll_left_backlog && residual != 0)
+        return check(false, "a delayed poll's residual backlog clears by the next poll");
+      previous_poll_left_backlog = residual != 0;
 
       ++poll_number;
       const uint64_t interval_us = (poll_number % 61 == 0) ? 150'000 :
