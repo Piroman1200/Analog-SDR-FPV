@@ -21,6 +21,9 @@ struct FusionRuntimeConfig {
   SelectorOptions selector{};
   double max_pair_wait_seconds = 0.003;
   double max_single_age_seconds = 0.050;
+  // The RTL8812BU A/B paths are stamped from the same host steady-clock Bank interval. Enable only for that
+  // explicitly shared source; generic independent receivers must leave this false until calibrated.
+  bool allow_unaligned_a_fallback = false;
 };
 
 struct FusionRuntimeResult {
