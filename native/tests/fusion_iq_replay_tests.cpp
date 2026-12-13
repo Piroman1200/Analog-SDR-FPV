@@ -84,19 +84,21 @@ bool replay_standard(const Tv &tv) {
   Path path_b(3.25, 145e-6, 0.00012, 24.0, 29);
 
   const auto make_frontend = [&](Path &path, unsigned decoder_generation, size_t &line_count, bool lane_a) {
+    Path *const path_ptr = &path;
+    size_t *const line_count_ptr = &line_count;
     return std::make_unique<FrontEnd>(
         kFs, 5e6, [](const Frame &) {}, DecoderOpts{}, PictureOpts{},
-        [&](const CompletedLine &line) {
-          ++line_count;
-          if (!lane_a && !dropped_b_row && line.picture_row == 37) {
+        [path_ptr, line_count_ptr, &dropped_b_row, lane_a](const CompletedLine &line) {
+          ++(*line_count_ptr);
+          if (!lane_a && !dropped_b_row && *line_count_ptr == 50) {
             dropped_b_row = true;  // deterministic single-row callback loss; runtime must resynchronise
             return;
           }
           const double jitter = (static_cast<int>(line.picture_row % 5) - 2) * 0.00002;
-          const double host_arrival = path.host_now + path.callback_delay_s + jitter;
+          const double host_arrival = path_ptr->host_now + path_ptr->callback_delay_s + jitter;
           const bool accepted = lane_a ? runtime.push_a(line, host_arrival)
                                        : runtime.push_b(line, host_arrival);
-          if (!accepted) std::fprintf(stderr, "queue rejected %s completed row\n", lane_a ? "A" : "B");
+          if (!accepted) std::fprintf(stderr, "queue rejected %s completed row\\n", lane_a ? "A" : "B");
         },
         LineSinkIdentity{1, decoder_generation, true});
   };
