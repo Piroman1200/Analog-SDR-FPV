@@ -57,6 +57,19 @@ bool flush_emits_final_buffered_field_once() {
   return check(!o.flush(out) && !out.full_valid && !out.first_valid,
                "flush is idempotent and cannot replay a field");
 }
+bool flush_emits_final_midfield_transition() {
+  kp::OpticalRoiObserver o(cfg());
+  kp::OpticalRoiObservation out;
+  for (int r = 100; r < 132; ++r)
+    o.push(line(20, r, 230, 3.0 + (r - 100) * 64e-6), out);
+  if (!o.flush(out) || !out.full_valid) return false;  // establish white state
+  for (int r = 100; r < 132; ++r)
+    o.push(line(21, r, r >= 116 ? 16 : 230, 3.02 + (r - 100) * 64e-6), out);
+  if (!check(o.flush(out), "flush final field containing an in-field transition")) return false;
+  return check(out.first_valid && !out.first_white && !out.full_valid &&
+                   std::abs(out.first_time_s - (3.02 + 16 * 64e-6)) < 1e-9,
+               "final mixed field retains line-quantized first-change evidence only");
+}
 bool mid_field_transition_reports_first_only() {
   kp::OpticalRoiObserver o(cfg());
   kp::OpticalRoiObservation out;
@@ -177,6 +190,7 @@ bool end_to_end_synthetic_pal_fields_recover_delay() {
 int main() {
   bool ok = stable_fields_give_first_and_full();
   ok = flush_emits_final_buffered_field_once() && ok;
+  ok = flush_emits_final_midfield_transition() && ok;
   ok = mid_field_transition_reports_first_only() && ok;
   ok = undecided_missing_and_flagged_rows_are_omitted() && ok;
   ok = generation_change_drops_established_state() && ok;
