@@ -44,11 +44,9 @@ internal class OpticalRoiAlignment {
             var top = -1
             for (bin in 0..BINS) {
                 val height = if (bin == BINS) 0 else heights[bin]
-                var start = bin
                 while (top >= 0 && heights[stack[top]] > height) {
                     val index = stack[top--]
                     val h = heights[index]
-                    start = index
                     val width = bin - index
                     val area = h * width
                     if (h >= MIN_ROWS && width >= MIN_BINS && area > bestArea) {
@@ -56,10 +54,11 @@ internal class OpticalRoiAlignment {
                         best = Bounds(row - h + 1, row + 1, index, bin)
                     }
                 }
-                if (bin < BINS) {
-                    if (top < 0 || heights[stack[top]] < height) {
-                        stack[++top] = start
-                    }
+                // Store the current bar's own index, not the index of a taller bar just
+                // popped. Zero-height sentinels are not retained in the stack.
+                if (bin < BINS && height > 0 &&
+                    (top < 0 || heights[stack[top]] < height)) {
+                    stack[++top] = bin
                 }
             }
         }
