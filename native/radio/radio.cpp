@@ -938,9 +938,11 @@ void Radio::decode_loop() {
     if (blk.gap) _gate.gap(now_ms());
     cur->decode(blk.d, blk.t_sampled);
 
-    if (blk.fusion_context) {
-      // Only this decode worker consumes the two completed-line queues and owns the
-      // assembler. Process repeatedly to drain rows already completed by this block;
+    if (blk.fusion_context && path == 1) {
+      // A and B blocks are queued consecutively for each bank. Wait until B has also
+      // decoded before consuming either line queue, so A is not mistaken for a missing
+      // B lane merely because its block was processed first. Only this worker owns the
+      // assembler; process repeatedly to drain rows completed by both blocks;
       // each iteration is bounded and performs no allocation.
       auto context = blk.fusion_context;
       if (context != current_fusion) {
@@ -954,7 +956,7 @@ void Radio::decode_loop() {
         if (result.output == fusion::FusionRuntimeOutput::None) break;
         context->assembler.push(result, context->output.data(), context->output_sink);
       }
-    } else if (current_fusion) {
+    } else if (!blk.fusion_context && current_fusion) {
       current_fusion->assembler.reset();
       current_fusion.reset();
     }
