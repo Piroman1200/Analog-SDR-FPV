@@ -112,12 +112,14 @@ internal class OpticalLatencyOverlay(
             "$synchronizedRows sync-locked; $validPixelRows with valid pixels; " +
             "$timestampedRows with both decoder timestamps; $dropped decoder drops. " +
             "$frameCommits target frame commits; $presentationDrops commit-queue drops. Commit time is not scanout."
-        status.text = "$instructions\n\n$captureSummary"
+        val summary = "$instructions\n\n$captureSummary"
+        status.post { if (isAttachedToWindow) status.text = summary }
     }
 
     fun updateCaptureError() {
         captureSummary = "Decoder telemetry unavailable; no latency result is produced."
-        status.text = "$instructions\n\n$captureSummary"
+        val summary = "$instructions\n\n$captureSummary"
+        status.post { if (isAttachedToWindow) status.text = summary }
     }
 
     fun stopSequence() = target.stopSequence()
