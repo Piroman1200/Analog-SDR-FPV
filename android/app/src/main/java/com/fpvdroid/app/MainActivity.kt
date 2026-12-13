@@ -948,6 +948,20 @@ class MainActivity : Activity(), MenuView.Listener, UsbLink.Events {
             if (mode == Mode.WATCH && locked) pictureDelay()?.let {
                 append("\n").append(if (st.antennas?.diversity == Diversity.FUSION) "Callback-to-display: $it" else it)
             }
+            st.fusion?.takeIf { it.active }?.let { f ->
+                append("\nFusion: ${f.fusedRows} fused · ${f.fallbackARows + f.fallbackBRows} fallback")
+                append(" · queues ${f.queueA}/${f.queueB}")
+                append(" · skew ${"%.1f".format(f.pairSkewUs)} µs")
+                if (f.clockUncertaintyValid) {
+                    append(" · clock ±${"%.1f".format(f.clockUncertaintyUs)} µs")
+                    append(" · ${"%.0f".format(f.clockDriftPpm)} ppm")
+                } else append(" · clock acquiring")
+                if (f.registrationValid) append(" · registration ${"%.0f".format(f.registrationConfidence * 100)}%")
+                if (f.overflowA + f.overflowB > 0) append(" · queue overflows ${f.overflowA + f.overflowB}")
+                if (f.pairRejections + f.registrationRejections + f.staleRejections > 0) {
+                    append("\nFusion rejects: ${f.pairRejections} pair · ${f.registrationRejections} registration · ${f.staleRejections} stale")
+                }
+            }
             st.antennas?.let { a ->
                 val each = "\nAntenna A %.0f dB · B %.0f dB".format(a.snrA, a.snrB)
                 when (a.diversity) {
