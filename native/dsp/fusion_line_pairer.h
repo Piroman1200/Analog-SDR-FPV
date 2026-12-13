@@ -173,6 +173,10 @@ struct FusionLinePair {
   double common_time_b_s = 0;
   double skew_s = 0;
   double uncertainty_s = 0;
+  // Completion timestamps are mapped into the same B source-clock domain as common_time_*.
+  // Host callback-arrival timestamps remain the separate freshness clock.
+  double common_completion_time_a_s = 0;
+  double common_completion_time_b_s = 0;
 };
 
 // Called only by the fusion consumer. Pair pointers remain valid until consume_pair() returns.
@@ -224,13 +228,15 @@ class FusionLinePairer {
       }
       const double ta = _clock.to_common(a->source_time_s);
       const double tb = b->source_time_s;
-      // Source-line time establishes row correspondence, but it is not the time at which
-      // the completed row became available. Freshness/future checks must use completion time
-      // (mapped through the same clock transform), otherwise a row with an old source-line
-      // timestamp and a future/stale completion timestamp can be accepted as current.
+      // Keep source-origin and row-completion timestamps in the calibrated B clock domain.
+      // The latter supplies the quality estimator's 'now'; host arrival is used only below
+      // for freshness and must never be mixed with receiver-local timestamps.
+      const double completion_a = _clock.to_common(a->completion_time_s);
+      const double completion_b = b->completion_time_s;
       const double arrival_a = a->arrival_time_s;
       const double arrival_b = b->arrival_time_s;
       if (!std::isfinite(ta) || !std::isfinite(tb) ||
+          !std::isfinite(completion_a) || !std::isfinite(completion_b) ||
           !std::isfinite(arrival_a) || !std::isfinite(arrival_b)) {
         _a.pop(); _b.pop();
         return FusionPairStatus::InvalidClock;
@@ -279,7 +285,7 @@ class FusionLinePairer {
       // A producer can restart while the pair is being checked. Recheck immediately before
       // exposing borrowed row pointers so a concurrent generation boundary cannot leak stale data.
       if (generation_epoch_changed()) return FusionPairStatus::DroppedMismatch;
-      out = {a, b, ta, tb, skew, _clock.uncertainty_s};
+      out = {a, b, ta, tb, skew, _clock.uncertainty_s, completion_a, completion_b};
       _pair_pending = true;
       return FusionPairStatus::Pair;
     }
