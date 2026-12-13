@@ -245,8 +245,23 @@ class FusionLinePairer {
       if (a->pal != b->pal || a->field_parity != b->field_parity ||
           a->picture_row != b->picture_row || a->pal_v_switched != b->pal_v_switched ||
           a->width != b->width) {
-        // The older row cannot become a match for the row at the other queue's head.
-        if (ta <= tb) _a.pop(); else _b.pop();
+        // When both heads are in the same video standard/parity/width and their calibrated
+        // source times are still within the pairing window, a small row-index mismatch is
+        // a dropped/late callback inside one field. The row index is then the reliable
+        // ordering signal: do not let residual clock-fit error discard the ahead lane and
+        // move the two queues farther out of phase. For different fields (same parity can
+        // recur two fields later), or a larger time separation, use calibrated time instead.
+        const bool same_field_window = a->pal == b->pal &&
+            a->field_parity == b->field_parity &&
+            a->pal_v_switched == b->pal_v_switched &&
+            a->width == b->width &&
+            std::abs(ta - tb) <= _cfg.max_skew_s + _clock.uncertainty_s;
+        if (same_field_window && a->picture_row != b->picture_row) {
+          if (a->picture_row < b->picture_row) _a.pop(); else _b.pop();
+        } else {
+          // The older calibrated row cannot become a match for the row at the other head.
+          if (ta <= tb) _a.pop(); else _b.pop();
+        }
         return FusionPairStatus::DroppedMismatch;
       }
       const double skew = ta - tb;
