@@ -63,7 +63,7 @@ These are runtime health indicators, not RF-to-display latency measurements. Cal
 
 ## Long-duration software soak
 
-The native runtime test suite includes a deterministic 30-minute simulated soak at 60 completed rows/s (108,000 rows), alternating five-second periods of paired fusion and single-source fallback. It checks ordered fused/fallback output, stable pixels, both paths being exercised, no stale-row rejects, and bounded fixed-capacity queues. This is a simulated scheduler/runtime soak, not a 30-minute USB or RF hardware test.
+The native runtime test suite includes a deterministic 30-minute simulated soak at 60 completed rows/s (108,000 rows), a one-second paired-fusion burst every minute, with single-source fallback between bursts. It checks ordered fused/fallback output, stable pixels, both paths being exercised, no stale-row rejects, and bounded fixed-capacity queues. This is a simulated scheduler/runtime soak, not a 30-minute USB or RF hardware test.
 
 Run it with the existing native test target:
 
