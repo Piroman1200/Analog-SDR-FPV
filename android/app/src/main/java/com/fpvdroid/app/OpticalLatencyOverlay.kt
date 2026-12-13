@@ -24,6 +24,23 @@ import kotlin.math.min
  * Captures a SurfaceFlinger present-fence signal for each target transition on API 35+ when available. Older or
  * unsupported devices use the HWUI frame-commit callback; native code refuses to mix timestamp sources in one run.
  */
+// Main-thread-confined token gate for asynchronous display callbacks. Tokens are never reused,
+// so a callback queued by an aborted run cannot become valid again after a retry.
+internal class OpticalSequenceGeneration {
+    private var value = 0L
+
+    fun begin(): Long {
+        value++
+        return value
+    }
+
+    fun invalidate() {
+        value++
+    }
+
+    fun isCurrent(token: Long): Boolean = token == value
+}
+
 internal class OpticalLatencyOverlay(
     context: Context,
     private val onStop: () -> Unit,
@@ -331,7 +348,8 @@ internal class OpticalLatencyOverlay(
         private var acceptedTransitions = 0
         // A callback from an earlier run must never be accepted by a retry, even when its
         // per-run transition ID happens to match. This generation is monotonic across runs.
-        private var sequenceGeneration = 0L
+        private val sequenceGeneration = OpticalSequenceGeneration()
+        private var activeGeneration = 0L
         private var nextTransitionId = 0L
         private var pendingTransitionId = 0L
         private var sequencePresentFence: Boolean? = null
@@ -352,14 +370,14 @@ internal class OpticalLatencyOverlay(
         private val transition = object : Runnable {
             override fun run() {
                 if (!running || !isAttachedToWindow) return
-                val runGeneration = sequenceGeneration
+                val runGeneration = activeGeneration
                 if (!isHardwareAccelerated) {
                     failRun("The optical target requires Android hardware acceleration. No latency result was produced.")
                     return
                 }
                 // Change state on a display-vsync callback, then timestamp the HW-renderer frame commit.
                 Choreographer.getInstance().postFrameCallback { frameTimeNs ->
-                    if (!running || !isAttachedToWindow || runGeneration != sequenceGeneration) return@postFrameCallback
+                    if (!running || !isAttachedToWindow || !sequenceGeneration.isCurrent(runGeneration)) return@postFrameCallback
                     // Match OpticalTransitionSequence::next(): one xorshift draw for the
                     // dwell, then a second draw for the next state. Keep unsigned modulo
                     // semantics identical to the native uint32_t implementation.
@@ -379,7 +397,7 @@ internal class OpticalLatencyOverlay(
                     handler.removeCallbacks(transitionWatchdog)
                     handler.postDelayed(transitionWatchdog, 2_000L)
                     fun accepted(presentationTimeNs: Long, presentFence: Boolean) {
-                        if (!running || !isAttachedToWindow || runGeneration != sequenceGeneration ||
+                        if (!running || !isAttachedToWindow || !sequenceGeneration.isCurrent(runGeneration) ||
                             pendingTransitionId != transitionId) return
                         pendingTransitionId = 0L
                         handler.removeCallbacks(transitionWatchdog)
@@ -421,7 +439,7 @@ internal class OpticalLatencyOverlay(
                                 }
                                 // A late completion from an aborted run may arrive after a retry.
                                 // It must neither complete nor fail that newer run.
-                                if (running && runGeneration == sequenceGeneration &&
+                                if (running && sequenceGeneration.isCurrent(runGeneration) &&
                                     pendingTransitionId == transitionId) {
                                     if (presentNs > 0L) {
                                         accepted(presentNs, true)
@@ -443,7 +461,7 @@ internal class OpticalLatencyOverlay(
                     }
 
                     viewTreeObserver.registerFrameCommitCallback {
-                        if (!running || !isAttachedToWindow || runGeneration != sequenceGeneration) return@registerFrameCommitCallback
+                        if (!running || !isAttachedToWindow || !sequenceGeneration.isCurrent(runGeneration)) return@registerFrameCommitCallback
                         accepted(System.nanoTime(), false)
                     }
                     postInvalidateOnAnimation()
@@ -468,7 +486,7 @@ internal class OpticalLatencyOverlay(
 
         fun startSequence() {
             if (running) return
-            sequenceGeneration++
+            activeGeneration = sequenceGeneration.begin()
             running = true
             nextTransitionId = 0L
             pendingTransitionId = 0L
@@ -492,7 +510,7 @@ internal class OpticalLatencyOverlay(
 
         private fun failRun(message: String) {
             if (!running) return
-            sequenceGeneration++
+            sequenceGeneration.invalidate()
             running = false
             closePendingSurfaceTransaction()
             pendingTransitionId = 0L
@@ -505,7 +523,7 @@ internal class OpticalLatencyOverlay(
         fun stopSequence() {
             // Invalidate queued Choreographer, SurfaceFlinger and HWUI callbacks before
             // releasing their pending work or allowing another sequence to start.
-            sequenceGeneration++
+            sequenceGeneration.invalidate()
             running = false
             closePendingSurfaceTransaction()
             pendingTransitionId = 0L
