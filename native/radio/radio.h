@@ -55,7 +55,7 @@ namespace kp {
 
 struct FusionDecodeContext {
   explicit FusionDecodeContext(FrameSink sink) : output_sink(std::move(sink)) { assembler.prepare(); }
-  fusion::FusionLineRuntime runtime{fusion::FusionClockCalibration{}};  // acquire relative clock lock from rows
+  fusion::FusionLineRuntime runtime{FusionClockCalibration{}};  // acquire relative clock lock from rows
   fusion::FusionFieldAssembler assembler;
   FrameSink output_sink;
   std::array<uint32_t, kFusionLineMaxWidth> output{};
