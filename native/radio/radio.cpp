@@ -960,7 +960,8 @@ void Radio::decode_loop() {
       for (int rows = 0; rows < 16; ++rows) {
         const auto result = context->runtime.process(now_s, context->output);
         if (result.output == fusion::FusionRuntimeOutput::None) break;
-        context->assembler.push(result, context->output.data(), context->output_sink);
+        context->assembler.push(result, context->output.data(), context->output_sink,
+                                _picture.load(std::memory_order_relaxed).strips);
       }
     } else if (!blk.fusion_context && current_fusion) {
       current_fusion->assembler.reset();
