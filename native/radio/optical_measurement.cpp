@@ -46,6 +46,24 @@ void OpticalMeasurement::push_line(const OpticalLineSample &line) {
 }
 
 bool OpticalMeasurement::finish_run() {
+  // The observer normally emits a field when the next field begins. At the end of a
+  // bounded PRBS sequence there may be no next field, so finalize and consume the tail
+  // before evaluating either correlator.
+  OpticalRoiObservation final_observation;
+  if (_roi.flush(final_observation)) {
+    if (final_observation.first_valid) {
+      if (_session.observe_first_pixel(final_observation.first_time_s, final_observation.first_white))
+        ++_stats.first_observations;
+      else
+        ++_stats.rejected_observations;
+    }
+    if (final_observation.full_valid) {
+      if (_session.observe_full_frame(final_observation.full_time_s, final_observation.full_white))
+        ++_stats.full_observations;
+      else
+        ++_stats.rejected_observations;
+    }
+  }
   const bool accepted = _session.finish_run();
   const auto completed = _session.summary();
   _last_first = completed.first_pixel.latest;
