@@ -1,6 +1,7 @@
 #include "optical_roi_observer.h"
 
 #include <algorithm>
+#include <cmath>
 
 namespace kp {
 
@@ -17,6 +18,7 @@ void OpticalRoiObserver::clear_field() {
   _seen.reset();
   _rows_seen = _white_rows = _black_rows = 0;
   _field_first_row_set = false;
+  _field_parity = -1;
   _field_first_time = 0;
   _full_time = 0;
   _first_set = false;
@@ -36,6 +38,7 @@ void OpticalRoiObserver::begin_field(const OpticalLineSample &line) {
   _stream = line.input_stream_generation;
   _decoder = line.decoder_instance_generation;
   _field = line.field_sequence;
+  _field_parity = line.field_parity;
 }
 
 bool OpticalRoiObserver::finish_field(OpticalRoiObservation &out) {
@@ -82,9 +85,22 @@ bool OpticalRoiObserver::push(const OpticalLineSample &line, OpticalRoiObservati
   }
   if (!_have_field) begin_field(line);
 
+  // Each decoder field has one parity (0 or 1). Do not combine rows from an unknown
+  // parity or from the opposite field if metadata is malformed or a field boundary was lost.
+  if ((line.field_parity != 0 && line.field_parity != 1) || line.field_parity != _field_parity) {
+    ++_rejected;
+    return finished;
+  }
   if ((line.flags & _cfg.flags_required) != _cfg.flags_required || (line.flags & 8u) ||
       line.picture_row < _cfg.row_begin || line.picture_row >= _cfg.row_end) {
     if (line.picture_row >= _cfg.row_begin && line.picture_row < _cfg.row_end) ++_rejected;
+    return finished;
+  }
+  // Validity flags are necessary but not sufficient: reject corrupted/non-finite clock values and
+  // impossible completion-before-source ordering before they can enter the correlator.
+  if (!std::isfinite(line.source_line_time_s) || !std::isfinite(line.row_completion_time_s) ||
+      line.row_completion_time_s < line.source_line_time_s) {
+    ++_rejected;
     return finished;
   }
   int sum = 0;
