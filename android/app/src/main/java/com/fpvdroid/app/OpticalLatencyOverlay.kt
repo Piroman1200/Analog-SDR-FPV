@@ -25,10 +25,12 @@ import kotlin.math.min
 internal class OpticalLatencyOverlay(
     context: Context,
     private val onStop: () -> Unit,
+    private val onStartMeasurement: () -> Boolean,
+    private val onFinishMeasurement: () -> String,
     private val onFrameCommit: (white: Boolean, frameTimeNs: Long, commitTimeNs: Long) -> Unit,
 ) : FrameLayout(context) {
-    private val target = TargetView(context, onFrameCommit)
-    private val instructions = "OPTICAL LOOPBACK SETUP\nAim the FPV camera at the screen. Keep the target visible; avoid reflections and hold still.\n\nFrame-commit timestamps are captured. They are not actual panel scanout timestamps, so no latency result is reported yet."
+    private val target = TargetView(context, onFrameCommit, ::completeRun)
+    private val instructions = "OPTICAL LOOPBACK TEST\nAim the camera at the centre of the screen. Keep the black/white target filling the camera view; avoid reflections and hold still. The lower-right inset is masked from the target.\n\nROI is fixed to field rows 100–131 and horizontal luma bins 8–23. First-change timing is line-quantized. Full ROI means one field, not a reconstructed frame. HWUI frame commit is a presentation proxy, not physical panel scanout."
     private var captureSummary = "Decoder telemetry: waiting for decoded raster rows."
     private var generation: Pair<Long, Long>? = null
     private var rowsSeen = 0L
@@ -54,8 +56,13 @@ internal class OpticalLatencyOverlay(
         isClickable = true
         isFocusable = true
         setOnClickListener {
+            if (!onStartMeasurement()) {
+                captureSummary = "Measurement could not start: the ROI configuration is invalid."
+                status.text = "$instructions\n\n$captureSummary"
+                return@setOnClickListener
+            }
             target.startSequence()
-            text = "Target sequence running"
+            text = "Sequence running"
             isEnabled = false
             alpha = 0.65f
         }
@@ -82,7 +89,34 @@ internal class OpticalLatencyOverlay(
             .apply { rightMargin = dp(16); bottomMargin = dp(18) })
     }
 
-    /** Update setup-only telemetry. This is deliberately not a latency or target-alignment result. */
+    private fun completeRun() {
+        val result = try { JSONObject(onFinishMeasurement()) } catch (_: Exception) { JSONObject() }
+        val first = result.optJSONObject("firstChangedRow")
+        val full = result.optJSONObject("fullRoiField")
+        fun metric(label: String, value: JSONObject?): String {
+            if (value == null || !value.optBoolean("valid")) return "$label: cannot measure (insufficient valid observations or ambiguous correlation)"
+            val quality = if (value.optBoolean("latestValid"))
+                "agreement %.1f%%, peak margin %.3f".format(value.optDouble("agreement") * 100.0, value.optDouble("peakMargin"))
+            else "quality unavailable"
+            return "$label: %.1f ms median, MAD %.1f ms, 95%% robust spread %.1f ms, n=%d; %s".format(
+                value.optDouble("medianMs"), value.optDouble("madMs"), value.optDouble("spread95Ms"),
+                value.optInt("samples"), quality)
+        }
+        val accepted = result.optBoolean("accepted")
+        val completed = result.optInt("completedRuns")
+        captureSummary = buildString {
+            append(if (accepted) "Run accepted ($completed completed).\n" else "Run rejected: insufficient or ambiguous optical evidence.\n")
+            append(metric("First changed row (line-quantized)", first)).append('\n')
+            append(metric("Full ROI within one field", full)).append('\n')
+            append("Scope: optical loopback. HWUI commit proxy and decoder line timestamps; not panel scanout or a reconstructed full-frame metric.")
+        }
+        status.post { if (isAttachedToWindow) status.text = "$instructions\n\n$captureSummary" }
+        start.text = "Run another sample"
+        start.isEnabled = true
+        start.alpha = 1f
+    }
+
+    /** Update bounded decoder telemetry; never infer a result from telemetry counts alone. */
     fun updateCapture(json: String) {
         val root = JSONObject(json)
         val rows = root.optJSONArray("rows")
@@ -127,7 +161,11 @@ internal class OpticalLatencyOverlay(
 
     private fun dp(value: Int) = (value * resources.displayMetrics.density + 0.5f).toInt()
 
-    private class TargetView(context: Context, private val onFrameCommit: (Boolean, Long, Long) -> Unit) : View(context) {
+    private class TargetView(
+        context: Context,
+        private val onFrameCommit: (Boolean, Long, Long) -> Unit,
+        private val onRunComplete: () -> Unit,
+    ) : View(context) {
         private val handler = Handler(Looper.getMainLooper())
         private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
         private val clear = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -137,6 +175,8 @@ internal class OpticalLatencyOverlay(
         private var white = true
         private var running = false
         private var rng = 0x6D2B79F5
+        private var acceptedTransitions = 0
+        private val requiredTransitions = 56
         private val transition = object : Runnable {
             override fun run() {
                 if (!running || !isAttachedToWindow || !isHardwareAccelerated) return
@@ -158,7 +198,11 @@ internal class OpticalLatencyOverlay(
                         if (!running || !isAttachedToWindow) return@registerFrameCommitCallback
                         // Timestamp immediately at the HWUI commit callback, before any UI/JNI work can add delay.
                         onFrameCommit(committedState, frameTimeNs, System.nanoTime())
-                        scheduleNext()
+                        acceptedTransitions++
+                        if (acceptedTransitions >= requiredTransitions) {
+                            running = false
+                            onRunComplete()
+                        } else scheduleNext()
                     }
                     postInvalidateOnAnimation()
                 }
@@ -174,6 +218,7 @@ internal class OpticalLatencyOverlay(
         fun startSequence() {
             if (running) return
             running = true
+            acceptedTransitions = 0
             handler.removeCallbacks(transition)
             handler.postDelayed(transition, 350L)
         }
