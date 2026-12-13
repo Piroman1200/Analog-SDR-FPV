@@ -102,7 +102,7 @@ class FusionLineRuntime {
     bool valid = false;
   };
 
-  Candidate candidate(const FusionLineRecord *row, bool is_a, double now) const noexcept;
+  Candidate candidate(const FusionLineRecord *row, double now) const noexcept;
   bool copy_candidate(const Candidate &candidate, std::span<uint32_t> output,
                       FusionRuntimeResult &result, FusionRuntimeOutput source) noexcept;
   FusionRuntimeResult fallback(double now, std::span<uint32_t> output,
