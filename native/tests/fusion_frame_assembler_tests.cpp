@@ -71,7 +71,35 @@ bool field_strips_match_decoder_batching_and_timestamps() {
                "NTSC field emits eight strips rather than one callback per row");
 }
 
-bool reject_gaps_duplicates_and_mid_field_identity_changes() {
+bool source_switches_keep_one_logical_field_contiguous() {
+  kp::fusion::FusionFieldAssembler assembler;
+  assembler.prepare();
+  std::array<uint32_t, 4> pixels{};
+  int calls = 0;
+  kp::FrameSink sink = [&](const kp::Frame &) { ++calls; };
+
+  for (int i = 0; i < 242; ++i) {
+    auto r = row(i, false, (i & 1) ? 501 : 101);
+    // These are intentionally different: A and B own independent field counters and
+    // decoder generations, but their matching row/parity belongs to one output field.
+    r.decoder_generation = (i & 1) ? 202 : 102;
+    pixels.fill(0xff000000u | static_cast<uint32_t>(i + 1));
+    if (!check(assembler.push(r, pixels.data(), sink), "accept row across A/B source switch")) return false;
+  }
+  if (!check(calls == 8, "source-local identity changes do not tear a field")) return false;
+
+  auto next = row(0, false, 777);
+  next.field_parity = 1;
+  next.decoder_generation = 303;
+  if (!check(assembler.push(next, pixels.data(), sink), "accept next opposite-parity field")) return false;
+  next.picture_row = 1;
+  next.field_sequence = 778;
+  next.decoder_generation = 404;
+  return check(assembler.push(next, pixels.data(), sink),
+               "continue next field across independent decoder identity");
+}
+
+bool reject_gaps_duplicates_and_mid_field_stream_generation_changes() {
   kp::fusion::FusionFieldAssembler assembler;
   assembler.prepare();
   std::array<uint32_t, 4> pixels{};
@@ -82,9 +110,9 @@ bool reject_gaps_duplicates_and_mid_field_identity_changes() {
   if (!check(!assembler.push(row(3), pixels.data(), sink), "do not resume a torn field")) return false;
   if (!check(assembler.push(row(0, false, 8), pixels.data(), sink), "restart cleanly at next field")) return false;
   auto changed = row(1, false, 8);
-  changed.decoder_generation++;
+  changed.input_generation++;
   if (!check(!assembler.push(changed, pixels.data(), sink),
-             "reject source generation change mid-field")) return false;
+             "reject input stream generation change mid-field")) return false;
   return check(!assembler.push(row(1, false, 8), pixels.data(), sink),
                "do not resume the old field after a mid-field generation change");
 }
@@ -133,7 +161,8 @@ bool full_frame_mode_waits_for_complete_field() {
 
 int main() {
   if (!field_strips_match_decoder_batching_and_timestamps() ||
-      !reject_gaps_duplicates_and_mid_field_identity_changes() ||
+      !source_switches_keep_one_logical_field_contiguous() ||
+      !reject_gaps_duplicates_and_mid_field_stream_generation_changes() ||
       !pal_uses_full_height_and_nine_batched_strips() ||
       !full_frame_mode_waits_for_complete_field()) return 1;
   std::cout << "Fusion frame assembler tests passed\n";
