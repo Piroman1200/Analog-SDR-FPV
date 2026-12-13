@@ -15,7 +15,7 @@ The two synthetic paths carry the same transmitted picture but have independentl
 - B-path callback-arrival delay: 120 microseconds; deterministic row-dependent callback jitter is applied to both paths.
 - Independent deterministic noise streams and different noise amplitudes (12 and 24 in the fixture's IQ amplitude units).
 - Slow deterministic amplitude fading with a path-specific phase offset.
-- One deliberately dropped B completed-line callback at picture row 37, exercising recovery after a missing observation.
+- One deliberately dropped B completed-line callback at the 50th B callback, followed by an explicit assertion that fused output resumes after the drop.
 
 The source is grayscale and has no colour burst. The test therefore disables the quality estimator's colour-validity requirement in this fixture only; production defaults are unchanged.
 
@@ -25,9 +25,10 @@ For both PAL and NTSC, the test requires:
 
 - Both FrontEnds acquire decoder lock without reported losses.
 - Both paths produce more than 100 completed rows.
-- The deliberate B-row drop occurs.
+- The deliberate B callback drop occurs and fused output is observed afterward.
+- Every completed row offered to the runtime is accepted (no queue rejection).
 - The live relative-clock estimator reaches its locked state.
-- The runtime emits at least one fused row.
+- The runtime emits fused rows, including after the dropped callback.
 - Both input queues remain within the configured fixed capacity.
 
 The test also checks output width and field metadata for every emitted row. A passing synthetic replay is evidence for these software invariants only; it is not calibration of a physical RTL8812BU adapter.
