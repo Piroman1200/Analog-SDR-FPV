@@ -222,8 +222,9 @@ bool test_live_clock_acquisition_drains_not_yet_locked_matching_rows() {
              "unlocked matching rows are not published")) return false;
   if (!check(runtime.queue_depth_a() == 0 && runtime.queue_depth_b() == 0,
              "unlocked matching rows are consumed so they cannot pin both queues")) return false;
-  return check(runtime.diagnostics().clock_observations == 1,
-               "unlocked matching rows still train the relative clock");
+  return check(runtime.diagnostics().clock_observations == 0 &&
+               runtime.diagnostics().clock_rejections == 1,
+               "unlocked matching rows are drained but rejected as clock observations");
 }
 
 bool test_unlocked_live_clock_uses_b_fallback() {
