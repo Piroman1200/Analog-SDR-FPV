@@ -89,12 +89,14 @@ class MainActivityScenariosTest : AppHarness() {
         val align = views().filterIsInstance<TextView>().first { it.text == "Align camera ROI" }
         assertTrue(align.performClick())
 
-        // Robolectric has no hardware renderer. The target must stop with an actionable
-        // error rather than remain in an alignment state forever or fabricate a result.
-        looper.idleFor(Duration.ofMillis(500))
+        // Robolectric may report a hardware-accelerated View while not dispatching the
+        // renderer's frame callbacks. Both conditions must fail closed within a bounded time.
+        looper.idleFor(Duration.ofMillis(2_500))
         assertEquals("Retry ROI alignment", align.text.toString())
         assertTrue(views().filterIsInstance<TextView>().any {
-            it.text.toString().contains("requires Android hardware acceleration")
+            val message = it.text.toString()
+            message.contains("requires Android hardware acceleration") ||
+                message.contains("did not deliver an initial presentation callback")
         })
         assertEquals(call("abortOpticalMeasurement"), fake.last("abortOpticalMeasurement"))
         assertTrue(align.isEnabled)
