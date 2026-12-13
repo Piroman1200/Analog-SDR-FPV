@@ -49,7 +49,7 @@ class MainActivityScenariosTest : AppHarness() {
         layOut()
         click(control("Open optical latency test"))
 
-        val run = views().filterIsInstance<TextView>().firstOrNull { it.text == "Run target preview" }
+        val run = views().filterIsInstance<TextView>().firstOrNull { it.text == "Start optical measurement" }
             ?: fail("optical target start control was not shown")
         assertTrue(run.performClick())
         assertEquals(call("startOpticalMeasurement", 100, 132, 8, 22), fake.last("startOpticalMeasurement"))
