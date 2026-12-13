@@ -7,6 +7,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <chrono>
 #include <utility>
 #include "video.h"
 
@@ -29,6 +30,7 @@ struct FusionLineRecord {
   uint64_t decoder_generation = 0;
   double source_time_s = 0;
   double completion_time_s = 0;
+  double arrival_time_s = 0;  // host steady-clock callback arrival; used only for freshness/fallback
   bool valid = false;
 };
 
@@ -38,7 +40,7 @@ template <size_t Capacity>
 class FusionLineQueue {
   static_assert(Capacity >= 2);
  public:
-  bool push(const CompletedLine &line) noexcept {
+  bool push(const CompletedLine &line, double arrival_time_s = std::numeric_limits<double>::quiet_NaN()) noexcept {
     // Generation is control-plane metadata, not row payload. Observe it before validating the
     // payload so even a malformed first callback after a restart flushes rows from the old
     // decoder epoch. Otherwise an invalid restart row could leave stale rows pairable.
@@ -100,6 +102,8 @@ class FusionLineQueue {
     slot.record.decoder_generation = line.decoder_instance_generation;
     slot.record.source_time_s = line.source_line_time_estimate;
     slot.record.completion_time_s = line.row_completion_time_estimate;
+    slot.record.arrival_time_s = std::isfinite(arrival_time_s) ? arrival_time_s
+        : std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
     slot.record.valid = true;
     _head.store(head + 1, std::memory_order_release);
     return true;
