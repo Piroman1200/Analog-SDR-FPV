@@ -94,6 +94,12 @@ class FusionLineRuntime {
   size_t queue_depth_b() const noexcept { return _b.size(); }
   uint64_t overflow_a() const noexcept { return _a.overflow_count(); }
   uint64_t overflow_b() const noexcept { return _b.overflow_count(); }
+  uint64_t invalid_payload_a() const noexcept { return _a.invalid_payload_count(); }
+  uint64_t invalid_payload_b() const noexcept { return _b.invalid_payload_count(); }
+  uint64_t source_time_regressions_a() const noexcept { return _a.source_time_regression_count(); }
+  uint64_t source_time_regressions_b() const noexcept { return _b.source_time_regression_count(); }
+  uint64_t completion_time_regressions_a() const noexcept { return _a.completion_time_regression_count(); }
+  uint64_t completion_time_regressions_b() const noexcept { return _b.completion_time_regression_count(); }
 
  private:
   struct Candidate {
