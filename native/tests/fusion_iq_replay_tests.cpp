@@ -29,6 +29,7 @@ struct Path {
   double noise_sd = 0.1;
   uint64_t seed = 1;
   double phase = 0;
+  double host_now = 200.0;
   std::mt19937 rng{1};
   std::normal_distribution<float> noise{0.0f, 1.0f};
 
@@ -66,16 +67,15 @@ bool replay_standard(const Tv &tv) {
   std::array<uint32_t, kp::fusion::kFusionLineMaxWidth> output{};
   size_t lines_a = 0, lines_b = 0, outputs = 0;
   constexpr size_t block_size = 4096;
-  Path path_a(0.0, -35e-6, 0.0, 0.08, 11);
-  Path path_b(3.25, 145e-6, 0.00012, 0.18, 29);
+  Path path_a(0.0, -35e-6, 0.0, 12.0, 11);
+  Path path_b(3.25, 145e-6, 0.00012, 24.0, 29);
 
   const auto make_frontend = [&](Path &path, unsigned decoder_generation, size_t &line_count, bool lane_a) {
     return std::make_unique<FrontEnd>(
         kFs, 5e6, [](const Frame &) {}, DecoderOpts{}, PictureOpts{},
         [&](const CompletedLine &line) {
           ++line_count;
-          const double host_arrival = 200.0 + line.row_completion_time_estimate - kT0 +
-                                      path.callback_delay_s;
+          const double host_arrival = path.host_now + path.callback_delay_s;
           const bool accepted = lane_a ? runtime.push_a(line, host_arrival)
                                        : runtime.push_b(line, host_arrival);
           if (!accepted) std::fprintf(stderr, "queue rejected %s completed row\n", lane_a ? "A" : "B");
@@ -99,12 +99,15 @@ bool replay_standard(const Tv &tv) {
                                        (1.0 + path_a.timestamp_drift);
     const double source_b = 100.0 + (static_cast<double>(at + count - 1) / kFs) *
                                        (1.0 + path_b.timestamp_drift);
+    const double host_now = 200.0 + static_cast<double>(at + count - 1) / kFs;
+    path_a.host_now = host_now;
+    path_b.host_now = host_now;
     fe_a->decode(demod_a, source_a);
     fe_b->decode(demod_b, source_b);
 
-    const double host_now = 200.0 + static_cast<double>(at + count - 1) / kFs + 0.003;
+    const double process_now = host_now + 0.003;
     for (int drain = 0; drain < 16; ++drain) {
-      const auto result = runtime.process(host_now, output);
+      const auto result = runtime.process(process_now, output);
       if (result.output == kp::fusion::FusionRuntimeOutput::None) break;
       ++outputs;
       if (result.width != 720 || result.picture_row < 0 ||
