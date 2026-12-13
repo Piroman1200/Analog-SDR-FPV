@@ -410,6 +410,7 @@ JNIEXPORT jboolean JNICALL Java_com_fpvdroid_app_Native_startOpticalMeasurement(
   auto measurement = std::make_unique<OpticalMeasurement>(config);
   if (!measurement->valid()) return JNI_FALSE;
   std::lock_guard<std::mutex> lock(g_optical_measurement_mutex);
+  if (g_optical_measurement && g_optical_measurement->valid()) return JNI_TRUE;
   g_optical_measurement = std::move(measurement);
   return JNI_TRUE;
 }
