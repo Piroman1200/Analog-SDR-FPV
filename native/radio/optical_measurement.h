@@ -38,7 +38,7 @@ class OpticalMeasurement {
   // Abandon the run (stop/lifecycle/source loss). Keeps accepted samples of earlier runs.
   void abort_run();
   void clear();  // forget all runs and samples
-  OpticalSessionSummary summary() const { return _session.summary(); }
+  OpticalSessionSummary summary() const;
   const OpticalMeasurementStats &stats() const { return _stats; }
 
  private:
@@ -46,6 +46,8 @@ class OpticalMeasurement {
   OpticalLatencySession _session;
   OpticalMeasurementStats _stats{};
   uint32_t _seed;
+  const uint32_t _initial_seed;
+  OpticalCorrelationResult _last_first{}, _last_full{};
   uint64_t _seen_generation_resets = 0;
   void next_run();
 };
