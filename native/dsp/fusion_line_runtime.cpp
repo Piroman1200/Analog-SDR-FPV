@@ -169,15 +169,20 @@ FusionRuntimeResult FusionLineRuntime::process(double now, std::span<uint32_t> o
           const bool copied = chosen.valid && copy_candidate(
               chosen, std::span<uint32_t>(_staging), result,
               choose_a ? FusionRuntimeOutput::SingleA : FusionRuntimeOutput::SingleB);
-          // Both heads describe the same decoded row identity. Consume them as one
-          // acquisition sample even when one lane is unsuitable for display. Do not
-          // publish if either producer crossed a generation boundary while staging.
-          if (!copied || _a.generation_epoch() != process_a_epoch ||
+          // Matching rows are also clock-calibration observations. Consume them even
+          // before either decoder is display-eligible (for example, while horizontal
+          // sync is still acquiring); otherwise an ineligible first row pins both SPSC
+          // queues and prevents later locked rows from ever reaching the estimator.
+          if (_a.generation_epoch() != process_a_epoch ||
               _b.generation_epoch() != process_b_epoch ||
               !_a.pop_if_generation_epoch(process_a_epoch) ||
               !_b.pop_if_generation_epoch(process_b_epoch) ||
               _a.generation_epoch() != process_a_epoch ||
               _b.generation_epoch() != process_b_epoch) {
+            ++_diagnostics.no_output_rows;
+            return none;
+          }
+          if (!copied) {
             ++_diagnostics.no_output_rows;
             return none;
           }
