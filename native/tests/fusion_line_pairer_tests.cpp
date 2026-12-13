@@ -8,7 +8,7 @@ bool check(bool v,const char *s){if(!v)std::cerr<<"FAIL: "<<s<<'\n';return v;}
 template <size_t N>
 bool push(kp::FusionLineQueue<N> &queue, const kp::CompletedLine &row) {
   // Synthetic fixtures use their configured completion timestamp as host arrival.
-  return push(queue, row, row.row_completion_time_estimate);
+  return queue.push(row, row.row_completion_time_estimate);
 }
 kp::CompletedLine line(std::array<uint32_t,720>&px,double t,int row,int parity=0,bool pal=false,bool vs=false,
                        uint64_t input=1,uint64_t decoder=1){
