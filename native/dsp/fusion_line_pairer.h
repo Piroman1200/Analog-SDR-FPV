@@ -118,6 +118,13 @@ class FusionLineQueue {
     if (tail != _head.load(std::memory_order_acquire))
       _tail.store(tail + 1, std::memory_order_release);
   }
+  // Consume a borrowed front row only if its producer generation stayed stable while
+  // the consumer staged it. A false result means the caller must discard staged output.
+  bool pop_if_generation_epoch(uint64_t expected_epoch) noexcept {
+    if (generation_epoch() != expected_epoch) return false;
+    pop();
+    return generation_epoch() == expected_epoch;
+  }
   size_t size() const noexcept {
     const size_t h = _head.load(std::memory_order_acquire);
     const size_t t = _tail.load(std::memory_order_acquire);
