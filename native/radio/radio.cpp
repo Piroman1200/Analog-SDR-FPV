@@ -820,6 +820,11 @@ void Radio::take_diversity(double fs) {
   if (d == _bank_diversity) return;
   _bank_diversity = d;
   _combiner.reset(fs, d == Diversity::Best);
+  {
+    std::lock_guard<std::mutex> l(_m);
+    _comb_status.mode = d;
+    _comb_status.s = Combiner::Stats{};
+  }
   KP_LOGI("radio: video antennas %s", d == Diversity::Combine ? "A + B combined"
                                       : d == Diversity::Best  ? "the cleaner of A and B"
                                       : d == Diversity::Fusion ? "A/B independently decoded (same-frequency fusion)"
