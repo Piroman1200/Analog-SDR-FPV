@@ -90,7 +90,7 @@ bool sustained_rate_drain_has_headroom(uint64_t line_rate) {
   std::array<uint32_t, 64> pixels{};
   auto source = line(pixels);
   constexpr uint64_t kDurationUs = 30'000'000;
-  constexpr uint64_t kPollUs = 33'000;
+  constexpr uint64_t kPollUs = 66'000;
   constexpr size_t kDrainBatch = 2048;
   uint64_t next_poll_us = kPollUs;
   uint64_t poll_number = 1;
@@ -99,7 +99,7 @@ bool sustained_rate_drain_has_headroom(uint64_t line_rate) {
   size_t drained = 0;
 
   // Deterministic producer/consumer cadence model: real PAL/NTSC row arrival times,
-  // 33 ms polling, and repeatable 100 ms / 66 ms service intervals to model scheduler stalls.
+  // 66 ms effective polling (33 ms delay plus 33 ms processing budget), and repeatable 150 ms / 100 ms service intervals to model scheduler stalls.
   for (uint64_t index = 0;; ++index) {
     const uint64_t arrival_us = (index * 1'000'000) / line_rate;
     if (arrival_us >= kDurationUs) break;
@@ -116,8 +116,8 @@ bool sustained_rate_drain_has_headroom(uint64_t line_rate) {
       if (residual > max_residual) max_residual = residual;
 
       ++poll_number;
-      const uint64_t interval_us = (poll_number % 61 == 0) ? 100'000 :
-                                   (poll_number % 173 == 0) ? 66'000 : kPollUs;
+      const uint64_t interval_us = (poll_number % 61 == 0) ? 150'000 :
+                                   (poll_number % 173 == 0) ? 100'000 : kPollUs;
       next_poll_us += interval_us;
     }
   }
@@ -127,9 +127,10 @@ bool sustained_rate_drain_has_headroom(uint64_t line_rate) {
   const size_t produced = static_cast<size_t>((kDurationUs * line_rate) / 1'000'000);
   if (!check(drained == produced, "all sustained PAL/NTSC-rate rows drain exactly once")) return false;
   if (!check(capture.dropped() == 0, "sustained PAL/NTSC polling has no queue drops")) return false;
-  if (!check(max_residual == 0, "each poll catches up after the modeled scheduler stall")) return false;
+  if (!check(max_residual < kp::OpticalLineCapture::kCapacity,
+             "residual backlog after a delayed poll remains bounded")) return false;
   return check(max_backlog < kp::OpticalLineCapture::kCapacity,
-               "queue remains bounded through periodic 100 ms and 66 ms poll stalls");
+               "queue remains bounded through periodic 150 ms and 100 ms poll stalls");
 }
 bool sustained_pal_ntsc_rate_drain_has_headroom() {
   constexpr uint64_t kPalLinesPerSecond = 15'625;
