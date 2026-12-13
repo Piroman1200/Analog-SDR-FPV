@@ -49,7 +49,13 @@ class OpticalMeasurement {
   const uint32_t _initial_seed;
   OpticalCorrelationResult _last_first{}, _last_full{};
   uint64_t _seen_generation_resets = 0;
+  bool _pending_field_valid = false;
+  uint64_t _pending_stream = 0, _pending_decoder = 0, _pending_sequence = 0;
+  int8_t _pending_parity = -1;
+  bool _pending_white = false;
+  double _pending_completion_s = 0;
   void next_run();
+  void consume_observation(const OpticalRoiObservation &observation);
 };
 
 }  // namespace kp
