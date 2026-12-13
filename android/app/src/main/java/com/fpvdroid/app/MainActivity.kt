@@ -950,7 +950,7 @@ class MainActivity : Activity(), MenuView.Listener, UsbLink.Events {
             }
             st.fusion?.takeIf { it.active }?.let { f ->
                 append("\nFusion: ${f.fusedRows} fused · ${f.fallbackARows + f.fallbackBRows} fallback")
-                append(" · queues ${f.queueA}/${f.queueB}")
+                append(" · ${f.clockState} · queues ${f.queueA}/${f.queueB}")
                 append(" · skew ${"%.1f".format(f.pairSkewUs)} µs")
                 if (f.clockUncertaintyValid) {
                     append(" · clock ±${"%.1f".format(f.clockUncertaintyUs)} µs")
