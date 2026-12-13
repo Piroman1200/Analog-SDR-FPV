@@ -198,6 +198,34 @@ bool smooth_lines_match_upper_and_lower_field_semantics() {
                "lower field interpolates even lines and keeps its own odd lines");
 }
 
+bool reject_non_monotonic_source_timestamps() {
+  kp::fusion::FusionFieldAssembler assembler;
+  assembler.prepare(4);
+  std::array<uint32_t, 4> pixels{};
+  kp::FrameSink sink = [](const kp::Frame &) {};
+  auto first = row(0);
+  first.source_time_seconds = 1.0;
+  if (!check(assembler.push(first, pixels.data(), sink), "start timestamped field")) return false;
+  auto second = row(1);
+  second.source_time_seconds = 1.1;
+  if (!check(assembler.push(second, pixels.data(), sink), "accept increasing row timestamp")) return false;
+  auto reversed = row(2);
+  reversed.source_time_seconds = 1.05;
+  if (!check(!assembler.push(reversed, pixels.data(), sink),
+             "reject a backwards source timestamp within the field")) return false;
+  if (!check(!assembler.push(row(3), pixels.data(), sink),
+             "do not resume a field after its source clock moved backwards")) return false;
+  auto next = row(0);
+  next.field_parity = 1;
+  next.source_time_seconds = 2.0;
+  if (!check(assembler.push(next, pixels.data(), sink),
+             "restart at a clean opposite-parity field")) return false;
+  next.picture_row = 1;
+  next.source_time_seconds = 2.1;
+  return check(assembler.push(next, pixels.data(), sink),
+               "continue the clean field with increasing source time");
+}
+
 bool full_frame_mode_waits_for_complete_field() {
   kp::fusion::FusionFieldAssembler assembler;
   assembler.prepare(4);
@@ -228,6 +256,7 @@ int main() {
       !reject_gaps_duplicates_and_mid_field_stream_generation_changes() ||
       !pal_uses_full_height_and_nine_batched_strips() ||
       !smooth_lines_match_upper_and_lower_field_semantics() ||
+      !reject_non_monotonic_source_timestamps() ||
       !full_frame_mode_waits_for_complete_field()) return 1;
   std::cout << "Fusion frame assembler tests passed\n";
   return 0;
