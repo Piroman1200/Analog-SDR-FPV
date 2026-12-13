@@ -96,8 +96,8 @@ bool full_frame_mode_waits_for_complete_field() {
   }
   if (!check(assembler.push(row(241), pixels.data(), sink, false), "complete full field")) return false;
   return check(calls == 1 && y0 == 0 && y1 == 484 &&
-               std::abs(times.first - 1.0) < 1e-12 &&
-               std::abs(times.last - (1.0 + 241 * 0.000064)) < 1e-9,
+               std::abs(times.t_first - 1.0) < 1e-12 &&
+               std::abs(times.t_last - (1.0 + 241 * 0.000064)) < 1e-9,
                "publish one complete frame with first/last row timestamps");
 }
 }  // namespace
