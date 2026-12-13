@@ -816,7 +816,10 @@ void Radio::watch_from_words(const Bank &b, double at_db, int64_t t_ms) {
 // The Diversity setting, taken once for the whole bank: path B's gain watch, its repair and the combiner all go
 // by the same. A change starts the combiner afresh.
 void Radio::take_diversity(double fs) {
-  const Diversity d = _diversity.load();
+  const Diversity requested = _diversity.load();
+  const Diversity d = requested == Diversity::Fusion && _paths < 2 ? Diversity::Off : requested;
+  if (requested == Diversity::Fusion && _paths < 2)
+    KP_LOGW("radio: fusion diversity unavailable (adapter exposes fewer than two antenna paths)");
   if (d == _bank_diversity) return;
   _bank_diversity = d;
   _combiner.reset(fs, d == Diversity::Best);
