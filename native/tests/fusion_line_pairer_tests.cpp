@@ -24,7 +24,7 @@ kp::CompletedLine line(std::array<uint32_t,720>&px,double t,int row,int parity=0
 bool test_pair_with_clock_offset_and_drift(){
   kp::FusionLineQueue<8>a,b;std::array<uint32_t,720>pa{},pb{};
   kp::FusionClockCalibration c{0.002,100.0,10.0,0.0001,true};
-  for(int i=0;i<3;i++){double tb=1010.01+i*0.000064;double ta=(tb-0.002+0.001)/(1.00001);
+  for(int i=0;i<3;i++){double tb=1010.01+i*0.000064;double ta=(tb-0.002+0.001)/(1.0001);
     auto la=line(pa,ta,i),lb=line(pb,tb,i);
     if(!check(push(a, la, 10.010 + i * 0.000064) &&
               push(b, lb, 10.0101 + i * 0.000064),"push synthetic line"))return false;}
