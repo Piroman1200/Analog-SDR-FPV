@@ -607,7 +607,12 @@ class MainActivity : Activity(), MenuView.Listener, UsbLink.Events {
         val insetH = (insetW * 9f / 16f).toInt()
         val margin = (16f * density + 0.5f).toInt()
         engine.setPreview(w - margin - insetW, h - margin - insetH, w - margin, h - margin, 8f * density)
-        val overlay = OpticalLatencyOverlay(this, { stopOpticalLatencyPreview() }) { white, frameTimeNs, commitTimeNs ->
+        val overlay = OpticalLatencyOverlay(
+            this,
+            { stopOpticalLatencyPreview() },
+            { engine.startOpticalMeasurement(100, 132, 8, 24) },
+            { engine.finishOpticalMeasurement() },
+        ) { white, frameTimeNs, commitTimeNs ->
             engine.recordOpticalFrameCommit(white, frameTimeNs, commitTimeNs)
         }
         opticalOverlay = overlay
@@ -622,12 +627,13 @@ class MainActivity : Activity(), MenuView.Listener, UsbLink.Events {
         }
         opticalPollHandler?.removeCallbacks(opticalPoll)
         opticalPollHandler?.post(opticalPoll)
-        engine.log("optical: target preview opened; background decoder telemetry enabled, measurement is not connected")
+        engine.log("optical: target preview opened; JNI ROI measurement is armed on Run")
     }
 
     private fun stopOpticalLatencyPreview() {
         val overlay = opticalOverlay ?: return
         opticalPollHandler?.removeCallbacks(opticalPoll)
+        engine.abortOpticalMeasurement()
         engine.setOpticalCapture(false)
         // Keep the worker alive but idle: a later preview reuses the same serial consumer.
         overlay.stopSequence()
