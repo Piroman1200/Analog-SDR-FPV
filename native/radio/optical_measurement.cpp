@@ -124,6 +124,9 @@ void OpticalMeasurement::clear() {
   _session.begin_next_run(_seed);
   _roi.reset();
   _pending_field_valid = false;
+  _presentation_source_set = false;
+  _presentation_source_fence = false;
+  _presentation_source_mismatch = false;
   _stats = {};
   _last_first = {};
   _last_full = {};
