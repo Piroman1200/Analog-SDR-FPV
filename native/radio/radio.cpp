@@ -827,6 +827,8 @@ void Radio::take_diversity(double fs) {
     std::lock_guard<std::mutex> l(_m);
     _comb_status.mode = d;
     _comb_status.s = Combiner::Stats{};
+    _fusion_status = FusionStatus{};
+    _fusion_status.active = d == Diversity::Fusion;
   }
   KP_LOGI("radio: video antennas %s", d == Diversity::Combine ? "A + B combined"
                                       : d == Diversity::Best  ? "the cleaner of A and B"
@@ -954,6 +956,20 @@ void Radio::decode_loop() {
 
     busy += std::chrono::duration<double>(std::chrono::steady_clock::now() - ta).count();
     const int64_t t = now_ms();
+    if (blk.fusion_context && t - _fusion_status_t_ms >= 250) {
+      FusionStatus snapshot;
+      snapshot.active = true;
+      snapshot.queue_depth_a = blk.fusion_context->runtime.queue_depth_a();
+      snapshot.queue_depth_b = blk.fusion_context->runtime.queue_depth_b();
+      snapshot.overflow_a = blk.fusion_context->runtime.overflow_a();
+      snapshot.overflow_b = blk.fusion_context->runtime.overflow_b();
+      snapshot.diagnostics = blk.fusion_context->runtime.diagnostics();
+      {
+        std::lock_guard<std::mutex> l(_m);
+        _fusion_status = snapshot;
+      }
+      _fusion_status_t_ms = t;
+    }
     if (path == 0 && t - _fps_t0_ms >= 1000) {
       const auto stats = cur->stats();
       std::lock_guard<std::mutex> l(_m);
