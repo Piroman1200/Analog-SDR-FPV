@@ -36,10 +36,12 @@ The existing `Radio` path combines or selects these lanes before one `FrontEnd`.
 
 The native pairing, registration, quality selection, bounded fallback and live relative clock-lock primitives are in the main branch. This PR adds a reusable field-strip assembler in `native/dsp/fusion_frame_assembler.h`, and extends `FusionRuntimeResult` to carry the selected row's PAL/NTSC, field, row, generation and common-clock timestamp metadata. The assembler emits the existing line-doubled `FrameSink` strip contract and rejects partial fields, row gaps, duplicates and mid-field identity changes. Hardware-free tests cover these boundaries.
 
-This is still a native rendering primitive, not a completed Android runtime. The following work remains before issue #76 can close:
+The current implementation now has an explicit Android Signal-tab Fusion setting (analog only) and a native runtime path:
 
-- Split each adapter bank into raw A and B IQ paths and demodulate them through two independent `FrontEnd` instances; the existing `Combiner` path remains untouched when fusion is disabled.
-- Route both decoder callbacks into separate `FusionLineRuntime` SPSC queues and run its consumer on a bounded worker path.
-- Feed selected rows into `FusionFieldAssembler` and the existing `FrameGate`/screen sink, including coordinated reset on retune, stream restart, close/open and mode changes.
-- Expose an explicit Android enable/disable control and status/diagnostics without blocking the UI thread.
-- Add Android lifecycle/single-receiver regression tests and synthetic independent A/B IQ replay. Hardware timing/skew acceptance remains separate.
+- On a two-path RTL8812BU analog watch, raw A and B IQ are unpacked before the legacy combiner and demodulated by two independent `FrontEnd` instances. Each owns its own sync/flywheel/decoder and generation identity. No timing correction is fed back to either decoder.
+- Completed-line callbacks copy rows into the separate bounded `FusionLineRuntime` queues. The decode worker consumes them, learns relative offset/drift from corresponding rows, applies registered quality selection/fusion, and sends selected rows through `FusionFieldAssembler` to the existing `FrameGate`/screen sink.
+- The assembler is prepared before callbacks and emits the existing line-doubled strip contract. Source/generation changes, row gaps and field identity changes fail closed until a clean field boundary.
+- The existing Off/Best/Combine paths remain separate. Fusion requires two physical antenna IQ paths; HDZero deliberately keeps its existing decoder path.
+- Status now includes queue depth/overflow, fused/fallback/no-output totals, pair skew, relative clock offset/drift/uncertainty and registration confidence.
+
+This is implementation progress, not acceptance. Exact-head native Release + ASan/UBSan + Android CI must pass; add independent A/B IQ replay with controlled delay/drift/jitter/fades; verify single-receiver output is unchanged; and measure real adapter path skew and sustained latency. No hardware calibration or production-ready fusion claim is made until those gates pass.
