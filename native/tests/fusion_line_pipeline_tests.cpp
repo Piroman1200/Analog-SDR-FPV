@@ -6,6 +6,10 @@
 #include <vector>
 namespace {
 bool check(bool v,const char *s){if(!v)std::cerr<<"FAIL: "<<s<<'\n';return v;}
+template <size_t N>
+bool push(kp::FusionLineQueue<N> &queue, const kp::CompletedLine &row) {
+  return queue.push(row, row.row_completion_time_estimate);
+}
 uint32_t px(uint8_t y){return static_cast<uint32_t>(y)|(static_cast<uint32_t>(y)<<8)|(static_cast<uint32_t>(y)<<16)|0xff000000u;}
 bool test_registration_offset(){
   std::array<uint32_t,160>a{},b{};
@@ -34,7 +38,7 @@ bool test_pair_processing(){
     l.row_completion_time_estimate=t+0.0001;l.source_line_time_valid=true;l.row_completion_time_valid=true;
     l.samples_valid=true;l.hsync_locked=true;l.colour_valid=true;return l;
   };
-  if(!check(qa.push(make(a,1.0))&&qb.push(make(b,1.0)),"queue paired rows"))return false;
+  if(!check(push(qa, make(a,1.0))&&push(qb, make(b,1.0)),"queue paired rows"))return false;
   kp::FusionLinePairer<4> pairer(qa,qb,{0,0,1,0.00001,true});
   kp::FusionLinePair pair;
   if(!check(pairer.next(1.01,pair)==kp::FusionPairStatus::Pair,"pairer emits row pair"))return false;
@@ -56,7 +60,7 @@ bool test_holdover_is_not_trusted(bool hsync_locked){
     l.input_stream_generation=1;l.decoder_instance_generation=1;l.field_parity=0;l.picture_row=1;
     l.source_line_time_estimate=2;l.row_completion_time_estimate=2.0001;l.source_line_time_valid=true;
     l.row_completion_time_valid=true;l.samples_valid=true;l.holdover=true;l.hsync_locked=hsync_locked;l.colour_valid=true;return l;};
-  qa.push(make(a));qb.push(make(b));kp::FusionLinePairer<4> pairer(qa,qb,{0,0,2,0.00001,true});
+  push(qa, make(a));push(qb, make(b));kp::FusionLinePairer<4> pairer(qa,qb,{0,0,2,0.00001,true});
   kp::FusionLinePair pair;if(pairer.next(2.01,pair)!=kp::FusionPairStatus::Pair)return check(false,"pair exists");
   kp::fusion::RegionSelector selector;kp::fusion::FusionLineWorkspace workspace;std::array<uint32_t,720>out{};
   kp::fusion::FusionLineProcessResult result;
