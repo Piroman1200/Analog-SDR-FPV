@@ -29,7 +29,8 @@ Record the adapter chipset/board revision, USB VID:PID, phone/tablet model, Andr
 
 ### B. Same-frequency A/B pairing and registration
 
-- Enable Best, then Combine, with both paths receiving the same video.
+- Enable Fusion (the new mode) with both antenna paths receiving the same video. Record Off, Best and Combine as separate control/reference runs, but do not count them as Fusion acceptance.
+- Confirm the Signal tab identifies Fusion as active and reports independent A/B decoder and fusion diagnostics during the run.
 - Exercise PAL and NTSC separately.
 - Verify stable row pairing, field parity and picture-row correspondence under equal-path conditions.
 - Introduce known A/B path delay and bounded attenuation changes. Record measured pair skew, relative clock offset/drift/uncertainty, registration confidence/error and rejection counts.
