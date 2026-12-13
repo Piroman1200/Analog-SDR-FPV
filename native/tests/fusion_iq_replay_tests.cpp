@@ -75,8 +75,10 @@ bool replay_standard(const Tv &tv) {
   std::array<uint32_t, kp::kFusionLineMaxWidth> output{};
   size_t lines_a = 0, lines_b = 0, outputs = 0;
   bool dropped_b_row = false;
-  bool fused_after_drop = false;
+  bool fused_after_drop_in_same_field = false;
   int64_t dropped_b_picture_row = -1;
+  int dropped_b_field_parity = -1;
+  uint64_t dropped_b_field_sequence = 0;
   bool queue_rejected = false;
   constexpr size_t block_size = 4096;
   Path path_a(0.0, -35e-6, 0.0, 12.0, 11);
@@ -87,11 +89,15 @@ bool replay_standard(const Tv &tv) {
     size_t *const line_count_ptr = &line_count;
     return std::make_unique<FrontEnd>(
         kFs, 5e6, [](const Frame &) {}, DecoderOpts{}, PictureOpts{},
-        [path_ptr, line_count_ptr, &dropped_b_row, &dropped_b_picture_row, &queue_rejected, &runtime, lane_a](const CompletedLine &line) {
+        [path_ptr, line_count_ptr, &dropped_b_row, &dropped_b_picture_row,
+         &dropped_b_field_parity, &dropped_b_field_sequence, &queue_rejected,
+         &runtime, lane_a](const CompletedLine &line) {
           ++(*line_count_ptr);
           if (!lane_a && !dropped_b_row && *line_count_ptr == 50) {
             dropped_b_row = true;
             dropped_b_picture_row = line.picture_row;
+            dropped_b_field_parity = line.field_parity;
+            dropped_b_field_sequence = line.field_sequence;
             return;
           }
           const double jitter = (static_cast<int>(line.picture_row % 5) - 2) * 0.00002;
@@ -133,8 +139,10 @@ bool replay_standard(const Tv &tv) {
       if (result.output == kp::fusion::FusionRuntimeOutput::None) break;
       ++outputs;
       if (dropped_b_row && result.output == kp::fusion::FusionRuntimeOutput::Fused &&
+          result.field_parity == dropped_b_field_parity &&
+          result.field_sequence == dropped_b_field_sequence &&
           result.picture_row > dropped_b_picture_row)
-        fused_after_drop = true;
+        fused_after_drop_in_same_field = true;
       if (result.width != 720 || result.picture_row < 0 ||
           result.field_parity < 0 || result.field_parity > 1) {
         std::fprintf(stderr, "invalid %s output row metadata\n", tv.std.name);
@@ -157,8 +165,8 @@ bool replay_standard(const Tv &tv) {
                         "independent receiver timestamp clocks acquire relative lock") &&
                    check(diag.fused_rows > 0 && outputs > 0,
                         "runtime emits fused rows during independent IQ replay") &&
-                   check(fused_after_drop,
-                        "runtime resumes fused output after the deliberately dropped B callback") &&
+                   check(fused_after_drop_in_same_field,
+                        "runtime resumes fused output on a later B row in the same field") &&
                    check(runtime.queue_depth_a() <= kp::fusion::FusionLineRuntime::kQueueCapacity &&
                          runtime.queue_depth_b() <= kp::fusion::FusionLineRuntime::kQueueCapacity,
                         "both completed-row queues remain bounded");
