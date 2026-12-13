@@ -46,3 +46,45 @@ The current implementation now has an explicit Android Signal-tab Fusion setting
 - Each callback also records host steady-clock arrival separately from receiver-local source timestamps. Arrival time drives freshness and deterministic fallback without assuming the two source clocks are shared; calibrated source timestamps drive pair alignment. The current fused FrameSink `LineTimes` value is therefore a callback-to-display proxy, not an RF-to-display measurement.
 
 This is implementation progress, not acceptance. Exact-head native Release + ASan/UBSan + Android CI must pass; add independent A/B IQ replay with controlled delay/drift/jitter/fades; verify single-receiver output is unchanged; and measure real adapter path skew and sustained latency. No hardware calibration or production-ready fusion claim is made until those gates pass.
+
+
+## Live Fusion diagnostics
+
+When Fusion is selected, the Android Signal page's diagnostics now show the runtime's live counters and estimates:
+
+- Fused rows and A/B single-source fallback rows.
+- Current bounded queue depths and queue overflows.
+- Last paired-row callback skew.
+- Relative clock uncertainty and drift once the clock fit has enough observations; otherwise the UI says that the clock is acquiring.
+- Registration confidence when the most recent registration succeeded.
+- Pair, registration and stale-row rejection counts.
+
+These are runtime health indicators, not RF-to-display latency measurements. Callback-arrival timestamps are host-monotonic; they do not include a calibrated camera-to-panel path. Counters are cumulative for the active runtime and reset when that runtime is recreated.
+
+## Long-duration software soak
+
+The native runtime test suite includes a deterministic 30-minute simulated single-source fallback soak at 60 completed rows/s (108,000 rows). It checks that every row is emitted in order, output pixels are unchanged, no stale rows are rejected, and both fixed-capacity queues remain bounded. This is a simulated scheduler/runtime soak, not a 30-minute USB or RF hardware test.
+
+Run it with the existing native test target:
+
+```sh
+cmake -S native -B build -DCMAKE_BUILD_TYPE=Release -DFPVDROID_RADIO=OFF
+cmake --build build --parallel 2 --target kp_fusion_line_runtime_tests
+ctest --test-dir build --output-on-failure -R '^fusion_line_runtime$'
+```
+
+## Comparative hardware acceptance procedure
+
+A meaningful Off / Best / Combine / Fusion comparison must use the same physical adapter, antenna placement, channel, VTX power, camera scene, display mode and recorded test duration. Alternate modes in a randomized order to reduce environmental bias. For each mode, capture at least 10 minutes across repeatable static and moving scenes and record:
+
+- Decoder lock fraction, lost/rephased fields, and dropped USB/decode blocks.
+- A/B SNR and, where available, combined-path SNR.
+- Fusion fused/fallback rows, queue overflows, pair skew, clock uncertainty/drift and registration confidence.
+- Phone CPU/load, temperature and sustained frame rate.
+- Objective frame quality against a simultaneously captured reference, plus blinded visual preference.
+
+Report per-run values and uncertainty, not only a pooled average. Do not compare the Fusion callback-to-display estimate with a claimed RF-to-display latency. The app does not currently have a calibrated camera/display photodiode loopback or panel scanout fence; those remain separate optical instrumentation work.
+
+## Hardware acceptance still outstanding
+
+Software diagnostics and deterministic stress tests do not validate the USB controller, antenna switch/trace mismatch, RF fading, Android thermal throttling or display scanout. Before removing the draft status, test the actual RTL8812BU adapter on the target phone, record adapter/driver/Android versions, run repeated USB detach/reattach and retune cycles, and measure physical A/B path skew with an RF split/known-delay setup. A physical comparison report and calibrated latency measurement must be attached before making production performance claims.
