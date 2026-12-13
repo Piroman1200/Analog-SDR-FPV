@@ -6,8 +6,12 @@
 namespace {
 bool check(bool v,const char *s){if(!v)std::cerr<<"FAIL: "<<s<<'\n';return v;}
 template <size_t N>
+bool push(kp::FusionLineQueue<N> &queue, const kp::CompletedLine &row, double arrival_time_s) {
+  return queue.push(row, arrival_time_s);
+}
+template <size_t N>
 bool push(kp::FusionLineQueue<N> &queue, const kp::CompletedLine &row) {
-  // Synthetic fixtures use their configured completion timestamp as host arrival.
+  // Simple fixtures use the configured completion timestamp as their synthetic host arrival.
   return queue.push(row, row.row_completion_time_estimate);
 }
 kp::CompletedLine line(std::array<uint32_t,720>&px,double t,int row,int parity=0,bool pal=false,bool vs=false,
@@ -22,7 +26,8 @@ bool test_pair_with_clock_offset_and_drift(){
   kp::FusionClockCalibration c{0.002,100.0,10.0,0.0001,true};
   for(int i=0;i<3;i++){double tb=10.01+i*0.000064;double ta=(tb-0.002+0.001)/(1.0001);
     auto la=line(pa,ta,i),lb=line(pb,tb,i);
-    if(!check(push(a, la)&&push(b, lb),"push synthetic line"))return false;}
+    if(!check(push(a, la, 10.010 + i * 0.000064) &&
+              push(b, lb, 10.0101 + i * 0.000064),"push synthetic line"))return false;}
   kp::FusionLinePairer<8> p(a,b,c);
   kp::FusionLinePair pair;
   for(int i=0;i<3;i++){auto s=p.next(10.02+i*0.000064,pair);
@@ -177,18 +182,18 @@ bool test_comb_delayed_source_time_is_not_mistaken_for_stale_completion(){
             "comb delay does not alter source-line correspondence skew"))return false;
   return check(p.consume_pair(),"comb-delayed pair releases normally");
 }
-bool test_completion_timestamp_freshness_is_enforced(){
+bool test_callback_arrival_freshness_is_enforced(){
   std::array<uint32_t,720> px{};
   {
     kp::FusionLineQueue<4> a,b;
     auto la=line(px,1.0,0), lb=line(px,1.0001,0);
     la.row_completion_time_estimate=1.0002;
     lb.row_completion_time_estimate=1.0201; // source time is current, completed row is in the future
-    if(!check(push(a, la)&&push(b, lb),"enqueue future-completion test rows"))return false;
+    if(!check(push(a, la, 1.0002) && push(b, lb, 1.0201),"enqueue future-arrival test rows"))return false;
     kp::FusionLinePairer<4> p(a,b,{0,0,0,0,true});
     kp::FusionLinePair pair;
     if(!check(p.next(1.01,pair)==kp::FusionPairStatus::DroppedSkew,
-              "future completion timestamp rejects otherwise matching source times"))return false;
+              "future host arrival rejects otherwise matching source times"))return false;
     if(!check(a.size()==1&&b.size()==0,
               "only the row with the invalid future completion timestamp is evicted"))return false;
   }
@@ -197,11 +202,11 @@ bool test_completion_timestamp_freshness_is_enforced(){
     auto la=line(px,1.0,0), lb=line(px,1.0001,0);
     la.row_completion_time_estimate=1.0002;
     lb.row_completion_time_estimate=1.0003;
-    if(!check(push(a, la)&&push(b, lb),"enqueue stale-completion test rows"))return false;
+    if(!check(push(a, la, 1.0002) && push(b, lb, 1.0003),"enqueue stale-arrival test rows"))return false;
     kp::FusionLinePairer<4> p(a,b,{0,0,0,0,true});
     kp::FusionLinePair pair;
     if(!check(p.next(1.2,pair)==kp::FusionPairStatus::DroppedSkew,
-              "stale completion timestamps reject old source lines"))return false;
+              "stale host arrivals reject old completed rows"))return false;
     return check(a.size()==0&&b.size()==0,"both stale completed rows are evicted");
   }
   return true;
@@ -214,7 +219,7 @@ int main(){
     !test_generation_change_is_signalled_when_new_row_overflows()||
     !test_invalid_first_row_still_signals_generation_change()||
     !test_generation_change_invalidates_inflight_pair()||!test_invalid_calibration_and_stale_rows()||
-    !test_completion_timestamp_freshness_is_enforced()||
+    !test_callback_arrival_freshness_is_enforced()||
     !test_comb_delayed_source_time_is_not_mistaken_for_stale_completion())return 1;
  std::cout<<"Fusion line-pairer tests passed\n";return 0;
 }
