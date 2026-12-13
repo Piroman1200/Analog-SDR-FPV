@@ -27,6 +27,13 @@ struct FusionRuntimeResult {
   FusionRuntimeOutput output = FusionRuntimeOutput::None;
   int width = 0;
   double source_age_seconds = 0;
+  bool pal = false;
+  int field_parity = -1;
+  uint64_t field_sequence = 0;
+  int64_t picture_row = -1;
+  uint64_t input_generation = 0;
+  uint64_t decoder_generation = 0;
+  double source_time_seconds = 0;
   FusionLineProcessResult fusion{};
 };
 

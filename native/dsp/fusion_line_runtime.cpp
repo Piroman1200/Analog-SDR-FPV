@@ -45,6 +45,14 @@ bool FusionLineRuntime::copy_candidate(const Candidate &c, std::span<uint32_t> o
   result.output = source;
   result.width = c.row->width;
   result.source_age_seconds = 0;  // filled by process()'s caller-time check below
+  result.pal = c.row->pal;
+  result.field_parity = c.row->field_parity;
+  result.field_sequence = c.row->field_sequence;
+  result.picture_row = c.row->picture_row;
+  result.input_generation = c.row->input_generation;
+  result.decoder_generation = c.row->decoder_generation;
+  result.source_time_seconds = source == FusionRuntimeOutput::SingleA
+      ? _a_to_b.to_common(c.row->source_time_s) : c.row->source_time_s;
   return true;
 }
 
@@ -227,14 +235,27 @@ FusionRuntimeResult FusionLineRuntime::process(double now, std::span<uint32_t> o
       return none;
     }
     if (fused) {
-      if (output.size() < static_cast<std::size_t>(processed.output_width)) {
+      if (output.size() < static_cast<std::size_t>(pair.a->width) ||
+          processed.overlap_x_a < 0 ||
+          processed.overlap_x_a + processed.output_width > pair.a->width) {
         ++_diagnostics.no_output_rows;
         return none;
       }
-      std::copy_n(_staging.begin(), processed.output_width, output.begin());
+      // Preserve the full decoder width. The registered overlap replaces its aligned region;
+      // the non-overlap margins remain from A rather than cropping the FrameSink geometry.
+      std::copy_n(pair.a->pixels.begin(), pair.a->width, output.begin());
+      std::copy_n(_staging.begin(), processed.output_width,
+                  output.begin() + processed.overlap_x_a);
       FusionRuntimeResult result{};
       result.output = FusionRuntimeOutput::Fused;
-      result.width = processed.output_width;
+      result.width = pair.a->width;
+      result.pal = pair.b->pal;
+      result.field_parity = pair.b->field_parity;
+      result.field_sequence = pair.b->field_sequence;
+      result.picture_row = pair.b->picture_row;
+      result.input_generation = pair.b->input_generation;
+      result.decoder_generation = pair.b->decoder_generation;
+      result.source_time_seconds = pair.common_time_b_s;
       result.fusion = processed;
       ++_diagnostics.fused_rows;
       return result;
@@ -247,6 +268,13 @@ FusionRuntimeResult FusionLineRuntime::process(double now, std::span<uint32_t> o
       result.output = choose_a ? FusionRuntimeOutput::SingleA : FusionRuntimeOutput::SingleB;
       result.width = chosen.row->width;
       result.source_age_seconds = now - chosen.common_completion_time;
+      result.pal = chosen.row->pal;
+      result.field_parity = chosen.row->field_parity;
+      result.field_sequence = chosen.row->field_sequence;
+      result.picture_row = chosen.row->picture_row;
+      result.input_generation = chosen.row->input_generation;
+      result.decoder_generation = chosen.row->decoder_generation;
+      result.source_time_seconds = chosen.row->source_time_s;
       if (choose_a) ++_diagnostics.fallback_a_rows;
       else ++_diagnostics.fallback_b_rows;
       return result;

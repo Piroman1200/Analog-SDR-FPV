@@ -1,0 +1,93 @@
+// FUS-008: assemble selected completed field rows into the existing FrameSink contract.
+#pragma once
+
+#include <algorithm>
+#include <cstddef>
+#include <cstdint>
+#include <cmath>
+#include <vector>
+
+#include "fusion_line_runtime.h"
+
+namespace kp::fusion {
+
+// Converts one selected/fused decoder row into the same line-doubled field-strip contract
+// emitted by FrontEnd when PictureOpts::strips is enabled. Rows must arrive in field order.
+// The first row of a field establishes its identity; gaps, duplicates and mixed fields are
+// rejected rather than exposing a partially stale picture.
+class FusionFieldAssembler {
+ public:
+  bool push(const FusionRuntimeResult &result, const uint32_t *pixels,
+            const FrameSink &sink) noexcept {
+    if (result.output == FusionRuntimeOutput::None || !pixels || !sink ||
+        result.width <= 0 || result.width > kFusionLineMaxWidth ||
+        result.field_parity < 0 || result.field_parity > 1 ||
+        result.picture_row < 0 || !std::isfinite(result.source_time_seconds)) return false;
+
+    const int height = result.pal ? 576 : 484;
+    const int field_rows = height / 2;
+    if (result.picture_row >= field_rows) return false;
+
+    const bool new_field = !_active || result.pal != _pal ||
+        result.field_parity != _field_parity ||
+        result.field_sequence != _field_sequence ||
+        result.input_generation != _input_generation ||
+        result.decoder_generation != _decoder_generation ||
+        result.width != _width;
+
+    if (new_field) {
+      // A new field may begin only at row zero. This also prevents a source switch or
+      // generation change halfway through a field from mixing old and new rows.
+      if (result.picture_row != 0) {
+        // An identity change inside an active field invalidates that field, even if rows
+        // from the previous identity appear again later. Resume only at a clean row-zero boundary.
+        _active = false;
+        _next_row = 0;
+        return false;
+      }
+      _width = result.width;
+      _height = height;
+      _pal = result.pal;
+      _field_parity = result.field_parity;
+      _field_sequence = result.field_sequence;
+      _input_generation = result.input_generation;
+      _decoder_generation = result.decoder_generation;
+      _next_row = 0;
+      _active = true;
+      const std::size_t count = static_cast<std::size_t>(_width) * _height;
+      if (_pixels.size() < count) _pixels.resize(count);
+      std::fill_n(_pixels.begin(), count, 0u);
+    }
+
+    if (result.picture_row != _next_row) {
+      // A missing or duplicate row invalidates this field. Do not patch over it with a
+      // later row; wait for a clean row-zero boundary.
+      _active = false;
+      return false;
+    }
+
+    const std::size_t row = static_cast<std::size_t>(result.picture_row) * 2u;
+    const std::size_t stride = static_cast<std::size_t>(_width);
+    std::copy_n(pixels, _width, _pixels.begin() + row * stride);
+    std::copy_n(pixels, _width, _pixels.begin() + (row + 1u) * stride);
+
+    Frame frame{reinterpret_cast<const uint8_t *>(_pixels.data()), _width, _height,
+                static_cast<int>(row), static_cast<int>(row + 2u),
+                LineTimes{result.source_time_seconds, result.source_time_seconds}};
+    sink(frame);
+    ++_next_row;
+    if (_next_row == field_rows) _active = false;
+    return true;
+  }
+
+  void reset() noexcept { _active = false; _next_row = 0; }
+  int next_row() const noexcept { return _next_row; }
+
+ private:
+  std::vector<uint32_t> _pixels;  // grows only on the first field/width, never in the row hot path
+  int _width = 0, _height = 0, _next_row = 0, _field_parity = -1;
+  bool _pal = false, _active = false;
+  uint64_t _field_sequence = 0, _input_generation = 0, _decoder_generation = 0;
+};
+
+}  // namespace kp::fusion
