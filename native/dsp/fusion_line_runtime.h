@@ -106,7 +106,8 @@ class FusionLineRuntime {
   bool copy_candidate(const Candidate &candidate, std::span<uint32_t> output,
                       FusionRuntimeResult &result, FusionRuntimeOutput source) noexcept;
   FusionRuntimeResult fallback(double now, std::span<uint32_t> output,
-                               bool force) noexcept;
+                               bool force, uint64_t expected_a_epoch,
+                               uint64_t expected_b_epoch) noexcept;
 
   FusionLineQueue<kQueueCapacity> _a;
   FusionLineQueue<kQueueCapacity> _b;
