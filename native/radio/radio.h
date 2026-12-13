@@ -54,13 +54,8 @@ struct BankMeta;
 namespace kp {
 
 struct FusionDecodeContext {
-  static fusion::FusionRuntimeConfig runtime_config() {
-    fusion::FusionRuntimeConfig config;
-    config.allow_unaligned_a_fallback = true;  // A/B share the RTL8812BU Bank steady-clock domain.
-    return config;
-  }
   explicit FusionDecodeContext(FrameSink sink)
-      : runtime(FusionClockCalibration{}, runtime_config()), output_sink(std::move(sink)) { assembler.prepare(); }
+      : runtime(FusionClockCalibration{}), output_sink(std::move(sink)) { assembler.prepare(); }
   fusion::FusionLineRuntime runtime;
   fusion::FusionFieldAssembler assembler;
   FrameSink output_sink;
