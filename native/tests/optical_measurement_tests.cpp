@@ -67,7 +67,8 @@ bool finish_run_flushes_the_final_buffered_field() {
   for (int r = 100; r < 132; ++r)
     m.push_line(line(1, r, 230, 1.0 + (r - 100) * 64e-6));
   // The first row of field 2 finalizes field 1, but field 2 remains buffered.
-  m.push_line(line(2, 100, 16, 1.02));
+  // Keep the entire second field white so it is a complete, matching opposite-parity field.
+  m.push_line(line(2, 100, 230, 1.02));
   for (int r = 101; r < 132; ++r)
     m.push_line(line(2, r, 230, 1.02 + (r - 100) * 64e-6));
   if (!check(m.stats().full_observations == 0,
