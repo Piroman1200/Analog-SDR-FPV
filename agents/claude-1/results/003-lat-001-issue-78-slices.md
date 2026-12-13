@@ -26,3 +26,6 @@ Host g++ -std=c++20 -O2 -Wall -Wextra -Werror: optical_roi_observer_tests PASS, 
 2. Wire OpticalRoiObserver + OpticalLatencySession via a bounded JNI call; add ROI selection/alignment and per-run source-generation invalidation.
 3. Resolve the picture_row/parity mapping on real decoder output and set `min_rows` accordingly.
 4. Bench: repeat >=20 runs per receiver, report median/MAD for first-pixel and full-ROI; keep #78 open until then.
+
+## Addendum — slice 4 (branch agent/claude-1/lat-001-measurement, stacked on #101)
+`native/radio/optical_measurement.{h,cpp}` + `native/tests/optical_measurement_tests.cpp`: a bounded native coordinator joining OpticalLineSample -> OpticalRoiObserver -> OpticalLatencySession. Video alone never yields a value (needs caller-supplied presented timestamps); a source/decoder generation change discards the whole run (never splices across a restart); abort/clear/finish start a fresh deterministic run. Host tests and ASan/UBSan (new + roi observer tests) PASS. NOT done: JNI exposure, Android ROI selection/alignment UI, presented-timestamp labelling (HWUI frame-commit is a proxy; the caller must label results accordingly), repository CI, hardware.
