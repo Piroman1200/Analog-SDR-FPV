@@ -16,6 +16,8 @@ struct OpticalRoiObservation {
   bool full_valid = false;   // every required ROI row agreed; time = latest row completion in the field
   bool full_white = false;
   double full_time_s = 0;
+  uint64_t stream_generation = 0, decoder_generation = 0, field_sequence = 0;
+  int8_t field_parity = -1;
 };
 
 class OpticalRoiObserver {
