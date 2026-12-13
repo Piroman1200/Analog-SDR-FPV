@@ -32,8 +32,8 @@ internal class OpticalLatencyOverlay(
     private val onFinishMeasurement: () -> String,
     private val onFrameCommit: (white: Boolean, frameTimeNs: Long, presentationTimeNs: Long, presentFence: Boolean) -> Unit,
 ) : FrameLayout(context) {
-    private val target = TargetView(context, onFrameCommit, ::completeRun)
-    private val instructions = "OPTICAL LOOPBACK TEST\nAim the camera at the centre of the screen. Keep the black/white target filling the camera view; avoid reflections and hold still. The lower-right inset is masked from the target.\n\nFirst run performs automatic ROI alignment from decoded black/white contrast; keep the camera still until it finishes. The detected region is then used for measurement. First-change timing is line-quantized; full-frame completion requires two adjacent opposite-parity fields. API 35+ uses a SurfaceFlinger present fence when available; older devices use an explicitly labelled HWUI commit proxy."
+    private val target = TargetView(context, onFrameCommit, ::completeRun, ::handleRunError)
+    private val instructions = "OPTICAL LOOPBACK TEST\nWARNING: the black/white target flashes at a capped rate (no faster than 8 state changes per second). Do not use if you are photosensitive; stop at any time.\nAim the camera at the centre of the screen. Keep the black/white target filling the camera view; avoid reflections and hold still. The lower-right inset is masked from the target.\n\nFirst run performs automatic ROI alignment from decoded black/white contrast; keep the camera still until it finishes. The detected region is then used for measurement. First-change timing is line-quantized; full-frame completion requires two adjacent opposite-parity fields. API 35+ uses a SurfaceFlinger present fence when available; older devices use an explicitly labelled HWUI commit proxy."
     private var captureSummary = "Decoder telemetry: waiting for decoded raster rows."
     @Volatile private var generation: Pair<Long, Long>? = null
     private var rowsSeen = 0L
@@ -48,6 +48,7 @@ internal class OpticalLatencyOverlay(
     @Volatile private var alignment = OpticalRoiAlignment()
     @Volatile private var alignedBounds: OpticalRoiAlignment.Bounds? = null
     @Volatile private var resultDisplayed = false
+    private var lastResultUsedPresentFence: Boolean? = null
     private val status = TextView(context).apply {
         text = "$instructions\n\n$captureSummary"
         setTextColor(Color.WHITE)
@@ -77,6 +78,8 @@ internal class OpticalLatencyOverlay(
                 }
                 captureSummary = "Running another sample with aligned rows ${previousBounds.rowBegin}–${previousBounds.rowEnd - 1}, bins ${previousBounds.binBegin}–${previousBounds.binEnd - 1}. Keep the camera still."
                 status.text = "$instructions\n\n$captureSummary"
+                rate.isEnabled = false
+                rate.alpha = 0.65f
                 target.startSequence()
                 text = "Sequence running"
                 isEnabled = false
@@ -87,10 +90,29 @@ internal class OpticalLatencyOverlay(
             aligning = true
             captureSummary = "Aligning: hold the camera steady while the target alternates black and white."
             status.text = "$instructions\n\n$captureSummary"
+            rate.isEnabled = false
+            rate.alpha = 0.65f
             target.startSequence()
             text = "Aligning camera…"
             isEnabled = false
             alpha = 0.65f
+        }
+    }
+    private var slowRate = false
+    private val rate = TextView(context).apply {
+        text = "Rate: Standard (≤8 changes/s)"
+        textSize = 14f
+        setTextColor(Color.WHITE)
+        gravity = android.view.Gravity.CENTER
+        setPadding(dp(14), dp(10), dp(14), dp(10))
+        setBackgroundColor(0xCC303840.toInt())
+        isClickable = true
+        isFocusable = true
+        setOnClickListener {
+            if (!isEnabled) return@setOnClickListener
+            slowRate = !slowRate
+            target.setSlowRate(slowRate)
+            text = if (slowRate) "Rate: Slow (≤4 changes/s)" else "Rate: Standard (≤8 changes/s)"
         }
     }
     private val stop = TextView(context).apply {
@@ -111,11 +133,30 @@ internal class OpticalLatencyOverlay(
         addView(status, LayoutParams(-1, -2, android.view.Gravity.TOP))
         addView(start, LayoutParams(-2, -2, android.view.Gravity.BOTTOM or android.view.Gravity.START)
             .apply { leftMargin = dp(16); bottomMargin = dp(18) })
+        addView(rate, LayoutParams(-2, -2, android.view.Gravity.BOTTOM or android.view.Gravity.CENTER_HORIZONTAL)
+            .apply { bottomMargin = dp(18) })
         addView(stop, LayoutParams(-2, -2, android.view.Gravity.BOTTOM or android.view.Gravity.END)
             .apply { rightMargin = dp(16); bottomMargin = dp(18) })
     }
 
-    private fun completeRun() {
+    private fun handleRunError(message: String) {
+        aligning = false
+        resultDisplayed = true // keep telemetry refreshes from overwriting the actionable failure
+        // Discard any partial native run so retries cannot inherit stale transitions or ROI data.
+        onAbortMeasurement()
+        captureSummary = message
+        // TargetView dispatches all failures on the main looper (its handler, Choreographer,
+        // and SurfaceControl executor are main-thread bound). Update synchronously so a detached
+        // View.post queue cannot swallow the only actionable failure message.
+        if (isAttachedToWindow) status.text = "$instructions\n\n$captureSummary"
+        start.text = if (alignedBounds == null) "Retry ROI alignment" else "Retry measurement"
+        start.isEnabled = true
+        start.alpha = 1f
+        rate.isEnabled = true
+        rate.alpha = 1f
+    }
+
+    private fun completeRun(usedPresentFence: Boolean) {
         if (aligning) {
             aligning = false
             val bounds = alignment.detect()
@@ -125,6 +166,8 @@ internal class OpticalLatencyOverlay(
                 start.text = "Retry ROI alignment"
                 start.isEnabled = true
                 start.alpha = 1f
+                rate.isEnabled = true
+                rate.alpha = 1f
                 return
             }
             if (!onStartMeasurement(bounds)) {
@@ -133,6 +176,8 @@ internal class OpticalLatencyOverlay(
                 start.text = "Retry ROI alignment"
                 start.isEnabled = true
                 start.alpha = 1f
+                rate.isEnabled = true
+                rate.alpha = 1f
                 return
             }
             alignedBounds = bounds
@@ -143,6 +188,7 @@ internal class OpticalLatencyOverlay(
             return
         }
         resultDisplayed = true
+        lastResultUsedPresentFence = usedPresentFence
         val result = try { JSONObject(onFinishMeasurement()) } catch (_: Exception) { JSONObject() }
         val first = result.optJSONObject("firstChangedRow")
         val full = result.optJSONObject("fullFrame")
@@ -161,12 +207,17 @@ internal class OpticalLatencyOverlay(
             append(if (accepted) "Run accepted ($completed completed).\n" else "Run rejected: insufficient or ambiguous optical evidence.\n")
             append(metric("First changed row (line-quantized)", first)).append('\n')
             append(metric("Full frame (two opposite-parity fields)", full)).append('\n')
-            append("Aligned ROI: rows ${alignedBounds?.rowBegin}–${(alignedBounds?.rowEnd ?: 1) - 1}, bins ${alignedBounds?.binBegin}–${(alignedBounds?.binEnd ?: 1) - 1}. Scope: optical loopback; SurfaceFlinger present-fence timestamp where available, otherwise HWUI commit proxy; not a direct panel-pixel photodiode measurement.")
+            val timestampSource = if (lastResultUsedPresentFence == true)
+                "SurfaceFlinger present-fence timestamp (compositor presentation proxy)"
+            else "HWUI frame-commit proxy"
+            append("Aligned ROI: rows ${alignedBounds?.rowBegin}–${(alignedBounds?.rowEnd ?: 1) - 1}, bins ${alignedBounds?.binBegin}–${(alignedBounds?.binEnd ?: 1) - 1}. Timestamp: $timestampSource; not a direct panel-pixel photodiode measurement. Scope: optical loopback.")
         }
         status.post { if (isAttachedToWindow) status.text = "$instructions\n\n$captureSummary" }
         start.text = "Run another sample"
         start.isEnabled = true
         start.alpha = 1f
+        rate.isEnabled = true
+        rate.alpha = 1f
     }
 
     /** Update bounded decoder telemetry; never infer a result from telemetry counts alone. */
@@ -264,7 +315,8 @@ internal class OpticalLatencyOverlay(
     private class TargetView(
         context: Context,
         private val onFrameCommit: (Boolean, Long, Long, Boolean) -> Unit,
-        private val onRunComplete: () -> Unit,
+        private val onRunComplete: (usedPresentFence: Boolean) -> Unit,
+        private val onRunError: (String) -> Unit,
     ) : View(context) {
         private val handler = Handler(Looper.getMainLooper())
         private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -274,12 +326,33 @@ internal class OpticalLatencyOverlay(
         private val inset = RectF()
         private var white = true
         private var running = false
+        private var slowRate = false
         private var rng = 0x6D2B79F5
         private var acceptedTransitions = 0
+        private var nextTransitionId = 0L
+        private var pendingTransitionId = 0L
+        private var sequencePresentFence: Boolean? = null
+        private var pendingSurfaceTransaction: SurfaceControl.Transaction? = null
+        private val transitionWatchdog = Runnable {
+            if (running && pendingTransitionId != 0L) {
+                failRun("Presentation callback timed out. No latency result was produced; check display acceleration and retry.")
+            }
+        }
+        // Some devices/test environments never dispatch the first Choreographer or frame-commit
+        // callback. Bound that startup phase too; otherwise the UI can remain in "Aligning" forever.
+        private val startupWatchdog = Runnable {
+            if (running && acceptedTransitions == 0 && pendingTransitionId == 0L) {
+                failRun("The display did not deliver an initial presentation callback. No latency result was produced; check hardware acceleration and retry.")
+            }
+        }
         private val requiredTransitions = 56
         private val transition = object : Runnable {
             override fun run() {
-                if (!running || !isAttachedToWindow || !isHardwareAccelerated) return
+                if (!running || !isAttachedToWindow) return
+                if (!isHardwareAccelerated) {
+                    failRun("The optical target requires Android hardware acceleration. No latency result was produced.")
+                    return
+                }
                 // Change state on a display-vsync callback, then timestamp the HW-renderer frame commit.
                 Choreographer.getInstance().postFrameCallback { frameTimeNs ->
                     if (!running || !isAttachedToWindow) return@postFrameCallback
@@ -287,7 +360,8 @@ internal class OpticalLatencyOverlay(
                     // dwell, then a second draw for the next state. Keep unsigned modulo
                     // semantics identical to the native uint32_t implementation.
                     val holdRandom = nextRandom()
-                    val holdMs = 125L + ((holdRandom.toLong() and 0xffffffffL) % 73L)
+                    val baseHoldMs = 125L + ((holdRandom.toLong() and 0xffffffffL) % 73L)
+                    val holdMs = if (slowRate) baseHoldMs * 2L else baseHoldMs
                     val nextWhite = (nextRandom() and 1) != 0
                     if (nextWhite == white) {
                         scheduleNext(holdMs) // same-state dwell: no display transition to timestamp
@@ -296,13 +370,25 @@ internal class OpticalLatencyOverlay(
                     white = nextWhite
                     val committedState = white
                     // minSdk is 29: registerFrameCommitCallback is available on every supported device.
+                    val transitionId = ++nextTransitionId
+                    pendingTransitionId = transitionId
+                    handler.removeCallbacks(transitionWatchdog)
+                    handler.postDelayed(transitionWatchdog, 2_000L)
                     fun accepted(presentationTimeNs: Long, presentFence: Boolean) {
-                        if (!running || !isAttachedToWindow) return
+                        if (!running || !isAttachedToWindow || pendingTransitionId != transitionId) return
+                        pendingTransitionId = 0L
+                        handler.removeCallbacks(transitionWatchdog)
+                        if (sequencePresentFence != null && sequencePresentFence != presentFence) {
+                            failRun("Display presentation timestamp source changed during this run. The mixed-source sample was discarded; retry the measurement.")
+                            return
+                        }
+                        sequencePresentFence = presentFence
+                        handler.removeCallbacks(startupWatchdog)
                         onFrameCommit(committedState, frameTimeNs, presentationTimeNs, presentFence)
                         acceptedTransitions++
                         if (acceptedTransitions >= requiredTransitions) {
                             running = false
-                            onRunComplete()
+                            onRunComplete(sequencePresentFence == true)
                         } else scheduleNext(holdMs)
                     }
 
@@ -323,15 +409,26 @@ internal class OpticalLatencyOverlay(
                                     -1L
                                 } finally {
                                     fence.close()
+                                    if (pendingSurfaceTransaction === transaction) {
+                                        pendingSurfaceTransaction = null
+                                        transaction.close()
+                                    }
                                 }
-                                if (presentNs > 0L && presentNs != Long.MAX_VALUE) accepted(presentNs, true)
-                                else accepted(System.nanoTime(), false)
+                                if (presentNs > 0L) {
+                                    accepted(presentNs, true)
+                                } else {
+                                    // A transaction-completion callback timestamp is not an HWUI
+                                    // frame-commit timestamp. Never relabel callback dispatch time
+                                    // as a presentation proxy when the fence is unavailable.
+                                    failRun("SurfaceFlinger did not provide a valid presentation fence. No latency result was produced; retry the measurement.")
+                                }
                             }
+                            pendingSurfaceTransaction = transaction
                             if (root.applyTransactionOnDraw(transaction)) {
                                 postInvalidateOnAnimation()
                                 return@postFrameCallback
                             }
-                            transaction.close()
+                            closePendingSurfaceTransaction()
                         }
                     }
 
@@ -355,9 +452,19 @@ internal class OpticalLatencyOverlay(
             if (running) handler.postDelayed(transition, holdMs)
         }
 
+        fun setSlowRate(slow: Boolean) {
+            if (!running) slowRate = slow
+        }
+
         fun startSequence() {
             if (running) return
             running = true
+            nextTransitionId = 0L
+            pendingTransitionId = 0L
+            sequencePresentFence = null
+            handler.removeCallbacks(transitionWatchdog)
+            handler.removeCallbacks(startupWatchdog)
+            handler.postDelayed(startupWatchdog, 2_000L)
             rng = 0x6D2B79F5
             white = false
             invalidate()
@@ -366,9 +473,30 @@ internal class OpticalLatencyOverlay(
             handler.postDelayed(transition, 350L)
         }
 
+        private fun closePendingSurfaceTransaction() {
+            val transaction = pendingSurfaceTransaction ?: return
+            pendingSurfaceTransaction = null
+            transaction.close()
+        }
+
+        private fun failRun(message: String) {
+            if (!running) return
+            running = false
+            closePendingSurfaceTransaction()
+            pendingTransitionId = 0L
+            handler.removeCallbacks(transition)
+            handler.removeCallbacks(transitionWatchdog)
+            handler.removeCallbacks(startupWatchdog)
+            onRunError(message)
+        }
+
         fun stopSequence() {
             running = false
+            closePendingSurfaceTransaction()
+            pendingTransitionId = 0L
             handler.removeCallbacks(transition)
+            handler.removeCallbacks(transitionWatchdog)
+            handler.removeCallbacks(startupWatchdog)
             white = true
             invalidate()
         }

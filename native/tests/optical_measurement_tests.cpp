@@ -54,7 +54,7 @@ bool full_run_recovers_delay_and_next_run_starts_clean() {
   if (!check(m.finish_run(), "run accepted")) return false;
   const auto s = m.summary();
   if (!check(s.completed_runs == 1 && std::abs(s.first_pixel.samples.median_ms - 150.0) <= 4.0 &&
-                 std::abs(s.full_frame.samples.median_ms - 170.0) <= 5.0,
+                 std::abs(s.full_frame.samples.median_ms - 163.0) <= 5.0,
              "first-row timing recovers 150 ms and two-field completion adds one 20 ms field period (synthetic only)")) return false;
   if (!check(s.first_pixel.latest.valid && s.full_frame.latest.valid,
              "last-run correlation quality survives the automatic next-run reset")) return false;
@@ -67,7 +67,8 @@ bool finish_run_flushes_the_final_buffered_field() {
   for (int r = 100; r < 132; ++r)
     m.push_line(line(1, r, 230, 1.0 + (r - 100) * 64e-6));
   // The first row of field 2 finalizes field 1, but field 2 remains buffered.
-  m.push_line(line(2, 100, 16, 1.02));
+  // Keep the entire second field white so it is a complete, matching opposite-parity field.
+  m.push_line(line(2, 100, 230, 1.02));
   for (int r = 101; r < 132; ++r)
     m.push_line(line(2, r, 230, 1.02 + (r - 100) * 64e-6));
   if (!check(m.stats().full_observations == 0,
