@@ -289,10 +289,12 @@ JNIEXPORT jboolean JNICALL Java_com_fpvdroid_app_Native_setGain(JNIEnv *, jclass
   return g_radio && g_radio->set_gain(db);
 }
 
-// mode: 0 = Off (antenna A), 1 = Combine, 2 = Best (the cleaner antenna alone): Radio::set_diversity
+// mode: 0 = Off (A), 1 = Combine, 2 = Best, 3 = Fusion (independent same-frequency A/B decoders).
 JNIEXPORT void JNICALL Java_com_fpvdroid_app_Native_setDiversity(JNIEnv *, jclass, jint mode) {
   if (g_radio)
-    g_radio->set_diversity(mode == 1 ? Diversity::Combine : mode == 2 ? Diversity::Best : Diversity::Off);
+    g_radio->set_diversity(mode == 1 ? Diversity::Combine :
+                           mode == 2 ? Diversity::Best :
+                           mode == 3 ? Diversity::Fusion : Diversity::Off);
 }
 
 JNIEXPORT void JNICALL Java_com_fpvdroid_app_Native_setBlindSpotRepair(JNIEnv *, jclass, jboolean on) {
