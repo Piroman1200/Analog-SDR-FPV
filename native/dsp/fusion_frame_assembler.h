@@ -14,7 +14,8 @@ namespace kp::fusion {
 
 // Converts selected/fused decoder rows into the line-doubled field-strip contract emitted
 // by FrontEnd. Match its kStripRows batching so the render thread is not woken once per
-// decoded line. Rows must arrive in field order; gaps and identity changes fail closed.
+// decoded line. A/B decoder generations and field_sequence counters are source-local, so
+// they must not be used as output-field identity when fallback switches between A and B.
 class FusionFieldAssembler {
  public:
   // Allocate the maximum PAL field buffer before the live row callback starts.
@@ -32,11 +33,13 @@ class FusionFieldAssembler {
     const int field_rows = height / 2;
     if (result.picture_row >= field_rows) return false;
 
-    const bool new_field = !_active || result.pal != _pal ||
+    // A row-zero callback starts the next output field. Decoder-local field_sequence and
+    // decoder_generation values can change on an A/B fallback switch even for the same
+    // logical field, so only shared stream generation and decoded field coordinates matter.
+    const bool row_zero_boundary = _active && _next_row > 0 && result.picture_row == 0;
+    const bool new_field = !_active || row_zero_boundary || result.pal != _pal ||
         result.field_parity != _field_parity ||
-        result.field_sequence != _field_sequence ||
         result.input_generation != _input_generation ||
-        result.decoder_generation != _decoder_generation ||
         result.width != _width;
 
     if (new_field) {
@@ -52,9 +55,7 @@ class FusionFieldAssembler {
       _height = height;
       _pal = result.pal;
       _field_parity = result.field_parity;
-      _field_sequence = result.field_sequence;
       _input_generation = result.input_generation;
-      _decoder_generation = result.decoder_generation;
       _next_row = 0;
       _strip_start_row = 0;
       _strips = strips;
@@ -119,7 +120,7 @@ class FusionFieldAssembler {
   int _width = 0, _height = 0, _next_row = 0, _strip_start_row = 0, _field_parity = -1;
   bool _pal = false, _active = false, _strips = true;
   double _first_time = 0, _strip_first_time = 0, _last_time = 0;
-  uint64_t _field_sequence = 0, _input_generation = 0, _decoder_generation = 0;
+  uint64_t _input_generation = 0;
 };
 
 }  // namespace kp::fusion
