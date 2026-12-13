@@ -59,8 +59,10 @@ bool reject_gaps_duplicates_and_mid_field_identity_changes() {
   if (!check(assembler.push(row(0, false, 8), pixels.data(), sink), "restart cleanly at next field")) return false;
   auto changed = row(1, false, 8);
   changed.decoder_generation++;
-  return check(!assembler.push(changed, pixels.data(), sink),
-               "reject source generation change mid-field");
+  if (!check(!assembler.push(changed, pixels.data(), sink),
+             "reject source generation change mid-field")) return false;
+  return check(!assembler.push(row(1, false, 8), pixels.data(), sink),
+               "do not resume the old field after a mid-field generation change");
 }
 
 bool pal_uses_full_pal_field_height() {
