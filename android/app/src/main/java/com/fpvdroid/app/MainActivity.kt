@@ -67,8 +67,8 @@ class MainActivity : Activity(), MenuView.Listener, UsbLink.Events {
     private lateinit var hint: MenuHint
     private var opticalOverlay: OpticalLatencyOverlay? = null
     private var opticalWasMenuOpen = false
-    // Dense raster telemetry is drained away from the UI thread. A 2048-row batch at 33 ms
-    // provides about 4x PAL/NTSC line-rate headroom; the native queue absorbs short scheduler stalls.
+    // Dense raster telemetry is drained away from the UI thread. The 2048-row batch is
+    // validated against a conservative 66 ms effective poll interval (33 ms delay + 33 ms work).
     private var opticalPollThread: HandlerThread? = null
     private var opticalPollHandler: Handler? = null
     private val opticalPoll = object : Runnable {
