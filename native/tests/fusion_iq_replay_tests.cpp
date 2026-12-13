@@ -64,7 +64,9 @@ std::vector<cf> make_iq_block(const Signal &signal, size_t first, size_t count, 
 
 bool replay_standard(const Tv &tv) {
   const Signal signal = moving_stripes(0.22, tv);
-  kp::fusion::FusionLineRuntime runtime({});
+  kp::fusion::FusionRuntimeConfig config{};
+  config.quality.require_colour = false;  // the deterministic grey IQ fixture has no colour burst
+  kp::fusion::FusionLineRuntime runtime({}, config);
   std::array<uint32_t, kp::fusion::kFusionLineMaxWidth> output{};
   size_t lines_a = 0, lines_b = 0, outputs = 0;
   constexpr size_t block_size = 4096;
