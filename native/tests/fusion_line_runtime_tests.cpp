@@ -241,11 +241,11 @@ bool test_thirty_minute_mixed_fusion_and_fallback_soak_stays_bounded() {
   for (int i = 0; i < rows; ++i) {
     const double source_a = 500.0 + i * row_period;
     const bool paired = (i % minute_rows) < fusion_burst_rows;
-    auto a = line(pixels, source_a, arrival, i);
+    auto a = line(pixels, source_a, source_a + 0.0002, i);
     a.colour_valid = true;
     if (!runtime.push_a(a, arrival)) return check(false, "soak A enqueue remains bounded");
     if (paired) {
-      auto b = line(pixels, source_a + 0.0001, arrival + 0.0001, i);
+      auto b = line(pixels, source_a + 0.0001, source_a + 0.0003, i);
       b.colour_valid = true;
       if (!runtime.push_b(b, arrival + 0.0001))
         return check(false, "soak B enqueue remains bounded");
