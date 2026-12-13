@@ -21,8 +21,8 @@ import kotlin.math.min
 /**
  * Opt-in optical target preview. The transparent lower-right aperture reveals the native live-video inset.
  *
- * Captures Android hardware-renderer frame commits for each target transition. A commit is not proof of panel
- * scanout; it is the closest timestamp exposed by this View API and is labelled accordingly.
+ * Captures a SurfaceFlinger present-fence signal for each target transition on API 35+ when available. Older or
+ * unsupported devices use the HWUI frame-commit callback; native code refuses to mix timestamp sources in one run.
  */
 internal class OpticalLatencyOverlay(
     context: Context,
@@ -33,7 +33,7 @@ internal class OpticalLatencyOverlay(
     private val onFrameCommit: (white: Boolean, frameTimeNs: Long, presentationTimeNs: Long, presentFence: Boolean) -> Unit,
 ) : FrameLayout(context) {
     private val target = TargetView(context, onFrameCommit, ::completeRun)
-    private val instructions = "OPTICAL LOOPBACK TEST\nAim the camera at the centre of the screen. Keep the black/white target filling the camera view; avoid reflections and hold still. The lower-right inset is masked from the target.\n\nFirst run performs automatic ROI alignment from decoded black/white contrast; keep the camera still until it finishes. The detected region is then used for measurement. First-change timing is line-quantized; full ROI means one field. API 35+ uses a SurfaceFlinger present fence when available; older devices use an explicitly labelled HWUI commit proxy."
+    private val instructions = "OPTICAL LOOPBACK TEST\nAim the camera at the centre of the screen. Keep the black/white target filling the camera view; avoid reflections and hold still. The lower-right inset is masked from the target.\n\nFirst run performs automatic ROI alignment from decoded black/white contrast; keep the camera still until it finishes. The detected region is then used for measurement. First-change timing is line-quantized; full-frame completion requires two adjacent opposite-parity fields. API 35+ uses a SurfaceFlinger present fence when available; older devices use an explicitly labelled HWUI commit proxy."
     private var captureSummary = "Decoder telemetry: waiting for decoded raster rows."
     @Volatile private var generation: Pair<Long, Long>? = null
     private var rowsSeen = 0L
@@ -161,7 +161,7 @@ internal class OpticalLatencyOverlay(
             append(if (accepted) "Run accepted ($completed completed).\n" else "Run rejected: insufficient or ambiguous optical evidence.\n")
             append(metric("First changed row (line-quantized)", first)).append('\n')
             append(metric("Full frame (two opposite-parity fields)", full)).append('\n')
-            append("Aligned ROI: rows ${alignedBounds?.rowBegin}–${(alignedBounds?.rowEnd ?: 1) - 1}, bins ${alignedBounds?.binBegin}–${(alignedBounds?.binEnd ?: 1) - 1}. Scope: optical loopback; HWUI commit proxy, not panel scanout or a reconstructed full-frame metric.")
+            append("Aligned ROI: rows ${alignedBounds?.rowBegin}–${(alignedBounds?.rowEnd ?: 1) - 1}, bins ${alignedBounds?.binBegin}–${(alignedBounds?.binEnd ?: 1) - 1}. Scope: optical loopback; SurfaceFlinger present-fence timestamp where available, otherwise HWUI commit proxy; not a direct panel-pixel photodiode measurement.")
         }
         status.post { if (isAttachedToWindow) status.text = "$instructions\n\n$captureSummary" }
         start.text = "Run another sample"
@@ -245,8 +245,8 @@ internal class OpticalLatencyOverlay(
         captureSummary = "Decoder raster telemetry (all lines, 32 horizontal bins): $rowsSeen rows; " +
             "$synchronizedRows sync-locked; $validPixelRows with valid pixels; " +
             "$timestampedRows with both decoder timestamps; $dropped decoder drops. " +
-            "$frameCommits target frame commits; $presentationDrops commit-queue drops. " +
-            "HWUI frame-commit proxy only (not panel scanout); start a bounded run to calculate an optical-loopback estimate."
+            "$frameCommits target frame commits ($presentFenceCommits present fences, $commitProxyCommits commit proxies); $presentationDrops commit-queue drops. " +
+            "Timestamp source is kept consistent within each run; start a bounded run to calculate an optical-loopback estimate."
         val summary = "$instructions\n\n$captureSummary"
         status.post { if (isAttachedToWindow && !resultDisplayed) status.text = summary }
     }
