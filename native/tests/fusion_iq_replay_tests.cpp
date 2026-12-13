@@ -63,7 +63,7 @@ std::vector<cf> make_iq_block(const Signal &signal, size_t first, size_t count, 
 }
 
 bool replay_standard(const Tv &tv) {
-  const Signal signal = moving_stripes(0.22, tv);
+  const Signal signal = moving_stripes(0.40, tv);
   kp::fusion::FusionRuntimeConfig config{};
   config.quality.require_colour = false;  // the deterministic grey IQ fixture has no colour burst
   kp::fusion::FusionLineRuntime runtime({}, config);
@@ -127,7 +127,8 @@ bool replay_standard(const Tv &tv) {
     }
   }
 
-  const auto status = runtime.clock_lock_status(200.23);
+  const double host_end = 200.0 + static_cast<double>(signal.d.size() - 1) / kFs + 0.003;
+  const auto status = runtime.clock_lock_status(host_end);
   const auto &diag = runtime.diagnostics();
   const bool ok = check(fe_a->stats().acquisitions > 0 && fe_a->stats().losses == 0,
                         "A decoder locks without losses") &&
