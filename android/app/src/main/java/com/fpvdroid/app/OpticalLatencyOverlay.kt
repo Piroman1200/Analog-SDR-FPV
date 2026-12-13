@@ -187,12 +187,14 @@ internal class OpticalLatencyOverlay(
                 // Change state on a display-vsync callback, then timestamp the HW-renderer frame commit.
                 Choreographer.getInstance().postFrameCallback { frameTimeNs ->
                     if (!running || !isAttachedToWindow) return@postFrameCallback
-                    rng = rng xor (rng shl 13)
-                    rng = rng xor (rng ushr 17)
-                    rng = rng xor (rng shl 5)
-                    val nextWhite = (rng and 1) != 0
+                    // Match OpticalTransitionSequence::next(): one xorshift draw for the
+                    // dwell, then a second draw for the next state. Keep unsigned modulo
+                    // semantics identical to the native uint32_t implementation.
+                    val holdRandom = nextRandom()
+                    val holdMs = 125L + ((holdRandom.toLong() and 0xffffffffL) % 73L)
+                    val nextWhite = (nextRandom() and 1) != 0
                     if (nextWhite == white) {
-                        scheduleNext() // same-state PRBS dwell: no display transition to timestamp
+                        scheduleNext(holdMs) // same-state dwell: no display transition to timestamp
                         return@postFrameCallback
                     }
                     white = nextWhite
@@ -206,22 +208,30 @@ internal class OpticalLatencyOverlay(
                         if (acceptedTransitions >= requiredTransitions) {
                             running = false
                             onRunComplete()
-                        } else scheduleNext()
+                        } else scheduleNext(holdMs)
                     }
                     postInvalidateOnAnimation()
                 }
             }
         }
 
-        private fun scheduleNext() {
-            if (!running) return
-            val holdMs = 300L + (((rng ushr 1) and 0x7f).toLong() % 151L)
-            handler.postDelayed(transition, holdMs)
+        private fun nextRandom(): Int {
+            rng = rng xor (rng shl 13)
+            rng = rng xor (rng ushr 17)
+            rng = rng xor (rng shl 5)
+            return rng
+        }
+
+        private fun scheduleNext(holdMs: Long) {
+            if (running) handler.postDelayed(transition, holdMs)
         }
 
         fun startSequence() {
             if (running) return
             running = true
+            rng = 0x6D2B79F5
+            white = false
+            invalidate()
             acceptedTransitions = 0
             handler.removeCallbacks(transition)
             handler.postDelayed(transition, 350L)
