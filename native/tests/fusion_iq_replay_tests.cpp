@@ -76,6 +76,10 @@ bool replay_standard(const Tv &tv) {
   size_t lines_a = 0, lines_b = 0, outputs = 0;
   bool dropped_b_row = false;
   bool fused_after_drop_in_same_field = false;
+  uint64_t same_field_fused_rows = 0;
+  int64_t max_fused_row_in_dropped_field = -1;
+  uint64_t first_fused_field_sequence = UINT64_MAX;
+  uint64_t last_fused_field_sequence = UINT64_MAX;
   int64_t dropped_b_picture_row = -1;
   int dropped_b_field_parity = -1;
   uint64_t dropped_b_field_sequence = 0;
@@ -138,11 +142,16 @@ bool replay_standard(const Tv &tv) {
       const auto result = runtime.process(process_now, output);
       if (result.output == kp::fusion::FusionRuntimeOutput::None) break;
       ++outputs;
-      if (dropped_b_row && result.output == kp::fusion::FusionRuntimeOutput::Fused &&
-          result.field_parity == dropped_b_field_parity &&
-          result.field_sequence == dropped_b_field_sequence &&
-          result.picture_row > dropped_b_picture_row)
-        fused_after_drop_in_same_field = true;
+      if (result.output == kp::fusion::FusionRuntimeOutput::Fused) {
+        if (first_fused_field_sequence == UINT64_MAX) first_fused_field_sequence = result.field_sequence;
+        last_fused_field_sequence = result.field_sequence;
+        if (dropped_b_row && result.field_parity == dropped_b_field_parity &&
+            result.field_sequence == dropped_b_field_sequence) {
+          ++same_field_fused_rows;
+          max_fused_row_in_dropped_field = std::max(max_fused_row_in_dropped_field, result.picture_row);
+          if (result.picture_row > dropped_b_picture_row) fused_after_drop_in_same_field = true;
+        }
+      }
       if (result.width != 720 || result.picture_row < 0 ||
           result.field_parity < 0 || result.field_parity > 1) {
         std::fprintf(stderr, "invalid %s output row metadata\n", tv.std.name);
@@ -154,6 +163,15 @@ bool replay_standard(const Tv &tv) {
   const double host_end = 200.0 + static_cast<double>(signal.d.size() - 1) / kFs + 0.003;
   const auto status = runtime.clock_lock_status(host_end);
   const auto &diag = runtime.diagnostics();
+  if (!fused_after_drop_in_same_field) {
+    std::fprintf(stderr, "%s dropped B identity: field=%llu parity=%d row=%lld; same-field fused=%llu max-row=%lld; fused field-sequence range=%llu..%llu\\n",
+                 tv.std.name, static_cast<unsigned long long>(dropped_b_field_sequence),
+                 dropped_b_field_parity, static_cast<long long>(dropped_b_picture_row),
+                 static_cast<unsigned long long>(same_field_fused_rows),
+                 static_cast<long long>(max_fused_row_in_dropped_field),
+                 static_cast<unsigned long long>(first_fused_field_sequence),
+                 static_cast<unsigned long long>(last_fused_field_sequence));
+  }
   const bool ok = check(fe_a->stats().acquisitions > 0 && fe_a->stats().losses == 0,
                         "A decoder locks without losses") &&
                    check(fe_b->stats().acquisitions > 0 && fe_b->stats().losses == 0,
