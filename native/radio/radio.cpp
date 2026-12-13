@@ -606,13 +606,19 @@ void Radio::new_front_end(const Bank &b) {
     _fe = std::make_shared<FrontEnd>(b.fs, b.shift_hz, unused_frames, o, _picture.load(),
         [this, quality_stats, context](const CompletedLine &line) {
           observe_video_line(line, quality_stats);
-          context->runtime.push_a(line);
+          const double arrival = std::chrono::duration<double>(
+              std::chrono::steady_clock::now().time_since_epoch()).count();
+          context->runtime.push_a(line, arrival);
           if (_line_capture_enabled.load(std::memory_order_acquire) && _line_sink) _line_sink(line);
         }, _line_identity);
     if (++_decoder_instance_generation == 0) ++_decoder_instance_generation;
     _line_identity_b = {static_cast<uint64_t>(b.gen), _decoder_instance_generation, true};
     _fe_b = std::make_shared<FrontEnd>(b.fs, b.shift_hz, unused_frames, o, _picture.load(),
-        [context](const CompletedLine &line) { context->runtime.push_b(line); }, _line_identity_b);
+        [context](const CompletedLine &line) {
+          const double arrival = std::chrono::duration<double>(
+              std::chrono::steady_clock::now().time_since_epoch()).count();
+          context->runtime.push_b(line, arrival);
+        }, _line_identity_b);
   } else {
     _fusion_context.reset();
     _fe_b.reset();
