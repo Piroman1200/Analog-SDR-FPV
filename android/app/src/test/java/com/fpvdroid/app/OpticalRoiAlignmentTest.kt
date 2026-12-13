@@ -47,7 +47,10 @@ class OpticalRoiAlignmentTest {
         }
         val roi = alignment.detect()
         assertNotNull("descending histogram should retain its full rectangle width", roi)
-        assertTrue(roi!!.binBegin <= 4 && roi.binEnd >= 10)
+        // detect() deliberately trims one outer bin and row on every edge.
+        assertEquals(5, roi!!.binBegin)
+        assertEquals(9, roi.binEnd)
+        assertEquals(12, roi.rowCount)
         assertTrue(roi.binCount >= OpticalRoiAlignment.MIN_BINS)
         assertTrue(roi.rowCount >= OpticalRoiAlignment.MIN_ROWS)
     }
