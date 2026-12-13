@@ -8,9 +8,11 @@ import android.graphics.Paint
 import android.graphics.PorterDuff
 import android.graphics.PorterDuffXfermode
 import android.graphics.RectF
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import org.json.JSONObject
+import android.view.SurfaceControl
 import android.view.View
 import android.widget.FrameLayout
 import android.widget.TextView
@@ -28,10 +30,10 @@ internal class OpticalLatencyOverlay(
     private val onStartMeasurement: (OpticalRoiAlignment.Bounds) -> Boolean,
     private val onAbortMeasurement: () -> Unit,
     private val onFinishMeasurement: () -> String,
-    private val onFrameCommit: (white: Boolean, frameTimeNs: Long, commitTimeNs: Long) -> Unit,
+    private val onFrameCommit: (white: Boolean, frameTimeNs: Long, presentationTimeNs: Long, presentFence: Boolean) -> Unit,
 ) : FrameLayout(context) {
     private val target = TargetView(context, onFrameCommit, ::completeRun)
-    private val instructions = "OPTICAL LOOPBACK TEST\nAim the camera at the centre of the screen. Keep the black/white target filling the camera view; avoid reflections and hold still. The lower-right inset is masked from the target.\n\nFirst run performs automatic ROI alignment from decoded black/white contrast; keep the camera still until it finishes. The detected region is then used for measurement. First-change timing is line-quantized; full ROI means one field. HWUI frame commit is a presentation proxy, not physical panel scanout."
+    private val instructions = "OPTICAL LOOPBACK TEST\nAim the camera at the centre of the screen. Keep the black/white target filling the camera view; avoid reflections and hold still. The lower-right inset is masked from the target.\n\nFirst run performs automatic ROI alignment from decoded black/white contrast; keep the camera still until it finishes. The detected region is then used for measurement. First-change timing is line-quantized; full ROI means one field. API 35+ uses a SurfaceFlinger present fence when available; older devices use an explicitly labelled HWUI commit proxy."
     private var captureSummary = "Decoder telemetry: waiting for decoded raster rows."
     @Volatile private var generation: Pair<Long, Long>? = null
     private var rowsSeen = 0L
@@ -39,6 +41,8 @@ internal class OpticalLatencyOverlay(
     private var validPixelRows = 0L
     private var timestampedRows = 0L
     private var frameCommits = 0L
+    private var presentFenceCommits = 0L
+    private var commitProxyCommits = 0L
     private var presentationDrops = 0L
     @Volatile private var aligning = false
     @Volatile private var alignment = OpticalRoiAlignment()
@@ -222,7 +226,13 @@ internal class OpticalLatencyOverlay(
             }
         }
         val presentations = root.optJSONArray("presentations")
-        if (presentations != null) frameCommits += presentations.length()
+        if (presentations != null) {
+            frameCommits += presentations.length()
+            for (i in 0 until presentations.length()) {
+                if (presentations.optJSONObject(i)?.optBoolean("presentFence") == true) presentFenceCommits++
+                else commitProxyCommits++
+            }
+        }
         presentationDrops = root.optLong("presentationDrops")
         val dropped = root.optLong("dropped")
         if (roiInvalidated) return
@@ -253,7 +263,7 @@ internal class OpticalLatencyOverlay(
 
     private class TargetView(
         context: Context,
-        private val onFrameCommit: (Boolean, Long, Long) -> Unit,
+        private val onFrameCommit: (Boolean, Long, Long, Boolean) -> Unit,
         private val onRunComplete: () -> Unit,
     ) : View(context) {
         private val handler = Handler(Looper.getMainLooper())
@@ -286,15 +296,48 @@ internal class OpticalLatencyOverlay(
                     white = nextWhite
                     val committedState = white
                     // minSdk is 29: registerFrameCommitCallback is available on every supported device.
-                    viewTreeObserver.registerFrameCommitCallback {
-                        if (!running || !isAttachedToWindow) return@registerFrameCommitCallback
-                        // Timestamp immediately at the HWUI commit callback, before any UI/JNI work can add delay.
-                        onFrameCommit(committedState, frameTimeNs, System.nanoTime())
+                    fun accepted(presentationTimeNs: Long, presentFence: Boolean) {
+                        if (!running || !isAttachedToWindow) return
+                        onFrameCommit(committedState, frameTimeNs, presentationTimeNs, presentFence)
                         acceptedTransitions++
                         if (acceptedTransitions >= requiredTransitions) {
                             running = false
                             onRunComplete()
                         } else scheduleNext(holdMs)
+                    }
+
+                    // API 35 exposes a SurfaceFlinger transaction-completed callback and present
+                    // fence. Apply a no-op transaction atomically with this View hierarchy draw:
+                    // its fence signal is the compositor presentation time for the target frame.
+                    // If the device/API cannot provide a valid fence, retain the explicit HWUI
+                    // commit proxy. Native code rejects runs that mix the two timestamp sources.
+                    if (Build.VERSION.SDK_INT >= 35) {
+                        val root = rootSurfaceControl
+                        if (root != null) {
+                            val transaction = SurfaceControl.Transaction()
+                            transaction.addTransactionCompletedListener(context.mainExecutor) { stats ->
+                                val fence = stats.presentFence
+                                val presentNs = try {
+                                    if (fence.isValid) fence.signalTime else -1L
+                                } catch (_: Exception) {
+                                    -1L
+                                } finally {
+                                    fence.close()
+                                }
+                                if (presentNs > 0L) accepted(presentNs, true)
+                                else accepted(System.nanoTime(), false)
+                            }
+                            if (root.applyTransactionOnDraw(transaction)) {
+                                postInvalidateOnAnimation()
+                                return@postFrameCallback
+                            }
+                            transaction.close()
+                        }
+                    }
+
+                    viewTreeObserver.registerFrameCommitCallback {
+                        if (!running || !isAttachedToWindow) return@registerFrameCommitCallback
+                        accepted(System.nanoTime(), false)
                     }
                     postInvalidateOnAnimation()
                 }
