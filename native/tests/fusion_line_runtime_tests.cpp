@@ -48,10 +48,15 @@ bool test_generation_guarded_queue_pop_rejects_restart_race() {
              "consumer cannot release a row across a producer generation change")) return false;
   if (!check(queue.size() == 2, "failed guarded pop leaves queue ownership to generation recovery")) return false;
 
+  // The consumer's normal epoch-change recovery flushes the old front before accepting
+  // rows tagged with the new generation.
+  queue.clear_consumer();
+  const auto current = line(pixels, 0.0003, 0.0005, 1, 2);
+  if (!check(queue.push(current, 10.0013), "enqueue current generation row")) return false;
   const uint64_t current_epoch = queue.generation_epoch();
   if (!check(queue.pop_if_generation_epoch(current_epoch),
              "stable generation permits a normal queue pop")) return false;
-  return check(queue.size() == 1, "stable guarded pop consumes exactly one row");
+  return check(queue.size() == 0, "stable guarded pop consumes exactly one current row");
 }
 
 bool test_wait_then_single_source_fallback() {
