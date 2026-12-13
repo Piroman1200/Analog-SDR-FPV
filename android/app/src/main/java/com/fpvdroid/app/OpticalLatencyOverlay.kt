@@ -168,6 +168,7 @@ internal class OpticalLatencyOverlay(
     /** Update bounded decoder telemetry; never infer a result from telemetry counts alone. */
     fun updateCapture(json: String) {
         val root = JSONObject(json)
+        var roiInvalidated = false
         val rows = root.optJSONArray("rows")
         if (rows != null) {
             for (i in 0 until rows.length()) {
@@ -184,6 +185,7 @@ internal class OpticalLatencyOverlay(
                         // restarted decoder. Abort any in-flight sample and require alignment again.
                         alignedBounds = null
                         resultDisplayed = false
+                        roiInvalidated = true
                         onAbortMeasurement()
                         start.post {
                             if (isAttachedToWindow && !aligning && alignedBounds == null) {
@@ -220,6 +222,7 @@ internal class OpticalLatencyOverlay(
         if (presentations != null) frameCommits += presentations.length()
         presentationDrops = root.optLong("presentationDrops")
         val dropped = root.optLong("dropped")
+        if (roiInvalidated) return
         if (aligning) {
             captureSummary = "ROI alignment in progress: ${rowsSeen} decoded rows sampled; wait for the alternating target sequence to finish."
             val summary = "$instructions\n\n$captureSummary"
