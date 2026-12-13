@@ -220,6 +220,8 @@ void Radio::close() {
   if (_decoder.joinable()) _decoder.join();
   _decq.clear();
   _fe.reset();
+  _fe_b.reset();
+  _fusion_context.reset();
   _rec.close();  // a recording cut short: what was written stays, without its .json
   // out of status_json()'s sight first, then closed: closing can take a while, and a status poll (the app's
   // main thread) must not wait for it
@@ -463,6 +465,9 @@ void Radio::dsp_loop() {
     if (fresh) {
       // a mode change: set the radio up for it (a new watch builds a new decoder)
       _fe.reset();
+      _fe_b.reset();
+      _fusion_context.reset();
+      _line_identity_b = {};
       _watch_gen = ~0u;
       end_hdz();
       if (mode != Mode::Watch) _fb.watch_ended();
@@ -587,11 +592,32 @@ void Radio::new_front_end(const Bank &b) {
   std::atomic_store_explicit(&_static_noise_stats, quality_stats, std::memory_order_release);
   if (++_decoder_instance_generation == 0) ++_decoder_instance_generation;
   _line_identity = {static_cast<uint64_t>(b.gen), _decoder_instance_generation, true};
-  _fe = std::make_shared<FrontEnd>(b.fs, b.shift_hz, _gate.sink(), o, _picture.load(),
-      [this, quality_stats](const CompletedLine &line) {
-        observe_video_line(line, quality_stats);
-        if (_line_capture_enabled.load(std::memory_order_acquire) && _line_sink) _line_sink(line);
-      }, _line_identity);
+  if (fusion_paths()) {
+    // The A/B antenna lanes share one RF tune but are decoded independently. Each FrontEnd owns
+    // its own sync/flywheel/decoder; only completed RGB rows cross into the fusion queues.
+    _fusion_context = std::make_shared<FusionDecodeContext>(_gate.sink());
+    const auto context = _fusion_context;
+    const FrameSink unused_frames = [](const Frame &) {};
+    _fe = std::make_shared<FrontEnd>(b.fs, b.shift_hz, unused_frames, o, _picture.load(),
+        [this, quality_stats, context](const CompletedLine &line) {
+          observe_video_line(line, quality_stats);
+          context->runtime.push_a(line);
+          if (_line_capture_enabled.load(std::memory_order_acquire) && _line_sink) _line_sink(line);
+        }, _line_identity);
+    if (++_decoder_instance_generation == 0) ++_decoder_instance_generation;
+    _line_identity_b = {static_cast<uint64_t>(b.gen), _decoder_instance_generation, true};
+    _fe_b = std::make_shared<FrontEnd>(b.fs, b.shift_hz, unused_frames, o, _picture.load(),
+        [context](const CompletedLine &line) { context->runtime.push_b(line); }, _line_identity_b);
+  } else {
+    _fusion_context.reset();
+    _fe_b.reset();
+    _line_identity_b = {};
+    _fe = std::make_shared<FrontEnd>(b.fs, b.shift_hz, _gate.sink(), o, _picture.load(),
+        [this, quality_stats](const CompletedLine &line) {
+          observe_video_line(line, quality_stats);
+          if (_line_capture_enabled.load(std::memory_order_acquire) && _line_sink) _line_sink(line);
+        }, _line_identity);
+  }
   _fe_fs = b.fs;
   _fe_shift = b.shift_hz;
   _combiner.reset(b.fs);
@@ -633,6 +659,8 @@ bool Radio::blocks_lost(const Bank &b, int64_t t_ms) {
 // from the old stream, the next ones come at 20 MS/s to a new decoder.
 void Radio::fall_back(double hz) {
   _fe.reset();
+  _fe_b.reset();
+  _fusion_context.reset();
   _watch_gen = ~0u;
   tune(hz, 2, true);  // as a watch: off-centre tuning picks the centre for 20 MS/s
 }
@@ -708,6 +736,8 @@ void Radio::handle_watch(Bank &b) {
   else if (b.gen != _watch_gen) give_up = stream_restarted(b, t);
   if (_fe && _line_identity.valid && _line_identity.input_stream_generation != b.gen)
     _line_identity.input_stream_generation = b.gen;
+  if (_fe_b && _line_identity_b.valid && _line_identity_b.input_stream_generation != b.gen)
+    _line_identity_b.input_stream_generation = b.gen;
   if (give_up || blocks_lost(b, t)) {
     fall_back(req);
     return;
@@ -718,6 +748,19 @@ void Radio::handle_watch(Bank &b) {
   _watch_seq = b.seq;
   _iqb_fresh = false;
   take_diversity(b.fs);
+  if (fusion_paths()) {
+    // Do not run Combiner here: its A/B IQ lanes are observations to independent decoders.
+    GainControl::Looked looked[2];
+    unpack(b, kPathA, _iq, &looked[kPathA]);
+    unpack(b, kPathB, _iqb, &looked[kPathB]);
+    _iqb_fresh = true;
+    watch_gain(b, looked[kPathA], &looked[kPathB], at_db, t);
+    measure_snr(_iq, b.fs, b.shift_hz, t);
+    record_bank(b);
+    _repair.bank({b.fs, b.shift_hz, repair_gain(at_db)}, repair, t, _iq, &_iqb);
+    demod_for_fusion_decoders(gap, b.t_sampled);
+    return;
+  }
   if (gap) _combiner.cut();  // (it must not delay a path with samples from before the hole)
   // The stream for the discriminator, into _iq. What reads a path as it came in, or changes it ahead of the
   // combiner, has the paths laid out whole first: the live SNR's spectrum while one is being taken, a recording,
@@ -811,6 +854,33 @@ void Radio::demod_for_decoder(bool gap, double t_sampled) {
   _fe->set_picture(_picture.load(std::memory_order_relaxed));  // whatever set_picture() last said, block by block
   _fe->demod(_iq.data(), _iq.size(), blk.d);
   _decq.push(std::move(blk));
+}
+
+// Both independent decoder instances consume the same bank interval, but never share demodulator or PLL state.
+void Radio::demod_for_fusion_decoders(bool gap, double t_sampled) {
+  if (!_fe || !_fe_b || !_fusion_context) return;
+  const PictureOpts picture = _picture.load(std::memory_order_relaxed);
+  DemodBlock a = _decq.blank();
+  a.fe = _fe;
+  a.line_identity = _line_identity;
+  a.fusion_context = _fusion_context;
+  a.fusion_path = 0;
+  a.gap = gap;
+  a.t_sampled = t_sampled;
+  _fe->set_picture(picture);
+  _fe->demod(_iq.data(), _iq.size(), a.d);
+  _decq.push(std::move(a));
+
+  DemodBlock b = _decq.blank();
+  b.fe = _fe_b;
+  b.line_identity = _line_identity_b;
+  b.fusion_context = _fusion_context;
+  b.fusion_path = 1;
+  b.gap = gap;
+  b.t_sampled = t_sampled;
+  _fe_b->set_picture(picture);
+  _fe_b->demod(_iqb.data(), _iqb.size(), b.d);
+  _decq.push(std::move(b));
 }
 
 void Radio::decode_loop() {
