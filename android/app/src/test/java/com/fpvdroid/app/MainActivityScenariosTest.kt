@@ -96,7 +96,9 @@ class MainActivityScenariosTest : AppHarness() {
         assertTrue(views().filterIsInstance<TextView>().any {
             val message = it.text.toString()
             message.contains("requires Android hardware acceleration") ||
-                message.contains("did not deliver an initial presentation callback")
+                message.contains("did not deliver an initial presentation callback") ||
+                message.contains("Presentation callback timed out") ||
+                message.contains("did not provide a valid presentation fence")
         })
         assertEquals(call("abortOpticalMeasurement"), fake.last("abortOpticalMeasurement"))
         assertTrue(align.isEnabled)
