@@ -945,7 +945,9 @@ class MainActivity : Activity(), MenuView.Listener, UsbLink.Events {
             if (st.watchMsps > 0 && st.gainAuto) append(" · gain %.0f dB".format(st.gainDb))
             append(" · processing %.0f%%".format(st.load * 100))
             append(" · $dropped dropped · ${st.restarts} restarts")
-            if (mode == Mode.WATCH && locked) pictureDelay()?.let { append("\n").append(it) }
+            if (mode == Mode.WATCH && locked) pictureDelay()?.let {
+                append("\\n").append(if (st.antennas?.diversity == Diversity.FUSION) "Callback-to-display: $it" else it)
+            }
             st.antennas?.let { a ->
                 val each = "\nAntenna A %.0f dB · B %.0f dB".format(a.snrA, a.snrB)
                 when (a.diversity) {
@@ -1063,7 +1065,7 @@ class MainActivity : Activity(), MenuView.Listener, UsbLink.Events {
 
         val delay = if (video?.locked == true) latestPictureDelayMs
             ?.takeIf { it.isFinite() && it > 0.0 }
-            ?.let { "delay ~%.0f ms".format(java.util.Locale.US, it) } else null
+            ?.let { if (st.antennas?.diversity == Diversity.FUSION) "callback→display ~%.0f ms".format(java.util.Locale.US, it) else "delay ~%.0f ms".format(java.util.Locale.US, it) } else null
         val lock = if (video?.locked == true) "VIDEO LOCKED" else "SEARCHING FOR VIDEO"
         lines += listOfNotNull(delay, lock).joinToString("  ·  ")
         appOverlay.showInfo(lines.joinToString("\n"))
