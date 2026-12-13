@@ -50,9 +50,7 @@ bool FusionLineRuntime::copy_candidate(const Candidate &c, std::span<uint32_t> o
   result.picture_row = c.row->picture_row;
   result.input_generation = c.row->input_generation;
   result.decoder_generation = c.row->decoder_generation;
-  result.source_time_seconds = source == FusionRuntimeOutput::SingleA
-      ? (_a_to_b.valid ? _a_to_b.to_common(c.row->source_time_s) : c.row->arrival_time_s)
-      : c.row->source_time_s;
+  result.source_time_seconds = c.row->arrival_time_s;  // single-source output time is always host-monotonic
   return true;
 }
 
@@ -265,7 +263,7 @@ FusionRuntimeResult FusionLineRuntime::process(double now, std::span<uint32_t> o
       result.picture_row = pair.b->picture_row;
       result.input_generation = pair.b->input_generation;
       result.decoder_generation = pair.b->decoder_generation;
-      result.source_time_seconds = pair.common_time_b_s;
+      result.source_time_seconds = std::max(pair.a->arrival_time_s, pair.b->arrival_time_s);
       result.fusion = processed;
       ++_diagnostics.fused_rows;
       return result;
