@@ -37,7 +37,7 @@ class OpticalRoiAlignmentTest {
                 val bins = IntArray(32) { bin ->
                     val responsive = when (bin) {
                         4, 9 -> row < 20
-                        in 5..8 -> row < 16
+                        in 5..8 -> row in 5 until 19
                         else -> false
                     }
                     if (responsive) if (sample % 2 == 0) 230 else 16 else 120
