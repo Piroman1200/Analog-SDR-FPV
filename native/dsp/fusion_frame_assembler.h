@@ -17,6 +17,10 @@ namespace kp::fusion {
 // rejected rather than exposing a partially stale picture.
 class FusionFieldAssembler {
  public:
+  // Allocate the maximum PAL field buffer before the live row callback starts.
+  // push() is then allocation-free and remains bounded for every supported width.
+  void prepare() { _pixels.resize(static_cast<std::size_t>(kFusionLineMaxWidth) * 576u); }
+
   bool push(const FusionRuntimeResult &result, const uint32_t *pixels,
             const FrameSink &sink) noexcept {
     if (result.output == FusionRuntimeOutput::None || !pixels || !sink ||
@@ -55,7 +59,7 @@ class FusionFieldAssembler {
       _next_row = 0;
       _active = true;
       const std::size_t count = static_cast<std::size_t>(_width) * _height;
-      if (_pixels.size() < count) _pixels.resize(count);
+      if (_pixels.size() < count) return false;
       std::fill_n(_pixels.begin(), count, 0u);
     }
 
