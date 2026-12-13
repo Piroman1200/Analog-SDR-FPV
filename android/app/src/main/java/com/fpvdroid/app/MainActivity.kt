@@ -296,6 +296,10 @@ class MainActivity : Activity(), MenuView.Listener, UsbLink.Events {
 
     override fun onDestroy() {
         if (opticalOverlay != null) stopOpticalLatencyPreview()
+        opticalPollHandler?.removeCallbacks(opticalPoll)
+        opticalPollThread?.quitSafely()
+        opticalPollThread = null
+        opticalPollHandler = null
         ui.removeCallbacksAndMessages(null)
         link.stop()
         super.onDestroy()
@@ -609,10 +613,14 @@ class MainActivity : Activity(), MenuView.Listener, UsbLink.Events {
         opticalOverlay = overlay
         root.addView(overlay, FrameLayout.LayoutParams(-1, -1))
         engine.setOpticalCapture(true)
-        opticalPollThread?.quitSafely()
-        val worker = HandlerThread("optical-telemetry").apply { start() }
-        opticalPollThread = worker
-        opticalPollHandler = Handler(worker.looper)
+        // Keep one serial consumer for the lifetime of this Activity. Reusing the same HandlerThread
+        // prevents an in-flight old poll from overlapping a new session and violating the SPSC queue contract.
+        if (opticalPollThread == null) {
+            val worker = HandlerThread("optical-telemetry").apply { start() }
+            opticalPollThread = worker
+            opticalPollHandler = Handler(worker.looper)
+        }
+        opticalPollHandler?.removeCallbacks(opticalPoll)
         opticalPollHandler?.post(opticalPoll)
         engine.log("optical: target preview opened; background decoder telemetry enabled, measurement is not connected")
     }
@@ -621,9 +629,7 @@ class MainActivity : Activity(), MenuView.Listener, UsbLink.Events {
         val overlay = opticalOverlay ?: return
         opticalPollHandler?.removeCallbacks(opticalPoll)
         engine.setOpticalCapture(false)
-        opticalPollThread?.quitSafely()
-        opticalPollThread = null
-        opticalPollHandler = null
+        // Keep the worker alive but idle: a later preview reuses the same serial consumer.
         overlay.stopSequence()
         root.removeView(overlay)
         opticalOverlay = null
