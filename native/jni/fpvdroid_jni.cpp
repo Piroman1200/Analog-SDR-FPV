@@ -241,6 +241,11 @@ JNIEXPORT void JNICALL Java_com_fpvdroid_app_Native_close(JNIEnv *, jclass) {
   g_optical_lines.set_enabled(false);
   if (g_radio) g_radio->close();
   {
+    std::lock_guard<std::mutex> measurement_lock(g_optical_measurement_mutex);
+    g_optical_measurement.reset();
+    g_optical_measurement_active = false;
+  }
+  {
     std::lock_guard<std::mutex> poll_lock(g_optical_line_poll_mutex);
     g_optical_lines.clear();
   }
