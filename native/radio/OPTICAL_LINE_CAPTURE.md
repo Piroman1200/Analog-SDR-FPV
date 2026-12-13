@@ -36,7 +36,9 @@ Decoder timestamps are native steady-clock estimates:
 - sourceLineTimeS: tracked source-line origin estimate, not a measured hsync edge.
 - rowCompletionTimeS: newest source-sample time used when the decoded row became available.
 
-The target transition timestamp is sampled with Java System.nanoTime() in the HWUI frame-commit callback. Android's monotonic clock shares the CLOCK_MONOTONIC domain used by native steady_clock decoder timestamps. This is a frame-commit proxy: HWUI submission does not prove when the panel emitted the target pixels. The Choreographer frame/vsync timestamp is retained for diagnostics but is not substituted for scanout time.
+The target transition timestamp uses the SurfaceFlinger present fence on API 35+ when available. The overlay attaches a no-op SurfaceControl transaction to the next View-hierarchy draw with AttachedSurfaceControl.applyTransactionOnDraw(); the transaction-completed callback supplies a SyncFence, and SyncFence.getSignalTime() provides the presentation signal time in CLOCK_MONOTONIC. This is synchronized to the target View draw rather than merely timestamping application submission. It is still a compositor presentation fence, not a photodiode measurement of emitted panel light.
+
+On older Android versions or devices without a valid present fence, the app falls back to System.nanoTime() in the HWUI frame-commit callback. The Choreographer frame/vsync timestamp is retained for diagnostics. A run must use one timestamp source consistently: if a device changes between present-fence and commit-proxy timestamps mid-run, the native coordinator rejects that run rather than mixing their offsets.
 
 Consequently, all reported values are labelled **optical loopback** and include uncertainty from display refresh/scanout, camera exposure/rolling shutter, analog transmission, receiver/demodulation, decoder line-time estimates and the frame-commit proxy. They must not be described as pure decoder latency or precise glass-to-glass latency.
 
@@ -44,8 +46,8 @@ Consequently, all reported values are labelled **optical loopback** and include 
 
 - Validate the automatic contrast-based ROI detector against physical cameras, aspect ratios, decoder standards, low-light scenes and picture-in-picture layouts. The current detector deliberately fails closed when it cannot find a sufficiently large responsive rectangle.
 - Validate parity-aware two-field ROI reconstruction against PAL/NTSC captures and decoder field sequencing.
-- Obtain a trustworthy app-window present-fence/panel presentation timestamp where supported, or explicitly characterize the frame-commit proxy's uncertainty on each device.
-- Add broader Android UI/lifecycle tests for source loss, interruption, repeated runs and restoration, then run exact-head Android/native CI.
+- Characterize present-fence availability and compositor-to-photon uncertainty on supported devices; fallback devices remain explicitly labelled as HWUI commit-proxy measurements.
+- Expand Android UI tests to cover repeated runs and complete display restoration; source-loss and background-abort regression tests now cover the corresponding cancellation paths.
 - Perform physical bench validation with the actual camera, display, receiver and decoder chain. Repeat runs and document accuracy and uncertainty. Synthetic tests do not establish physical measurement accuracy.
 
 No third-party source or algorithm is reused in this measurement bridge.
