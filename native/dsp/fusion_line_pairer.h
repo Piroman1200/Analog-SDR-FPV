@@ -18,6 +18,7 @@ struct FusionLineRecord {
   int width = 0;
   bool pal = false;
   int field_parity = -1;
+  uint64_t field_sequence = 0;
   int64_t picture_row = -1;
   bool pal_v_switched = false;
   bool samples_valid = false;
@@ -88,6 +89,7 @@ class FusionLineQueue {
     slot.record.width = line.width;
     slot.record.pal = line.pal;
     slot.record.field_parity = line.field_parity;
+    slot.record.field_sequence = line.field_sequence;
     slot.record.picture_row = line.picture_row;
     slot.record.pal_v_switched = line.pal_v_switched;
     slot.record.samples_valid = line.samples_valid;
