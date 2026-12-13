@@ -20,7 +20,7 @@ kp::OpticalLineSample line(uint64_t field, int row, uint8_t luma, double t, uint
                            uint64_t decoder = 1, uint8_t flags = kGood) {
   kp::OpticalLineSample s;
   s.input_stream_generation = stream; s.decoder_instance_generation = decoder;
-  s.field_sequence = field; s.picture_row = row; s.field_parity = parity < 0 ? static_cast<int8_t>(field & 1u) : parity;
+  s.field_sequence = field; s.picture_row = row; s.field_parity = parity == -2 ? static_cast<int8_t>(field & 1u) : parity;
   s.flags = flags;
   s.source_line_time_s = t; s.row_completion_time_s = t + 30e-6;
   s.luma.fill(luma);
