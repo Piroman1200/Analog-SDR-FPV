@@ -611,7 +611,7 @@ class MainActivity : Activity(), MenuView.Listener, UsbLink.Events {
         val overlay = OpticalLatencyOverlay(
             this,
             { stopOpticalLatencyPreview() },
-            { engine.startOpticalMeasurement(100, 132, 8, 22) },
+            { bounds -> engine.startOpticalMeasurement(bounds.rowBegin, bounds.rowEnd, bounds.binBegin, bounds.binEnd) },
             { engine.finishOpticalMeasurement() },
         ) { white, frameTimeNs, commitTimeNs ->
             engine.recordOpticalFrameCommit(white, frameTimeNs, commitTimeNs)
