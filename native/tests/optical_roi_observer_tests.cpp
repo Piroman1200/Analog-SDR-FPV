@@ -17,7 +17,7 @@ kp::OpticalRoiObserver::Config cfg() {
   return c;
 }
 kp::OpticalLineSample line(uint64_t field, int row, uint8_t luma, double t, uint64_t stream = 1,
-                           uint64_t decoder = 1, uint8_t flags = kGood) {
+                           uint64_t decoder = 1, uint8_t flags = kGood, int8_t parity = -2) {
   kp::OpticalLineSample s;
   s.input_stream_generation = stream; s.decoder_instance_generation = decoder;
   s.field_sequence = field; s.picture_row = row; s.field_parity = parity == -2 ? static_cast<int8_t>(field & 1u) : parity;
