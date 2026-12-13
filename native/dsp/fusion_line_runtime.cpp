@@ -173,6 +173,13 @@ FusionRuntimeResult FusionLineRuntime::process(double now, std::span<uint32_t> o
     }
     live_calibration = _live_clock.calibration(now);
   }
+  if (!live_calibration.valid && _a.front() && !_b.front()) {
+    // The A decoder can finish its bank before B's decode block is consumed by the
+    // shared worker. Retain A's bounded queue until the matching B head is available;
+    // treating A as unmappable here would discard every A row before clock acquisition.
+    ++_diagnostics.fallback_wait_expiries;
+    return none;
+  }
   if (!live_calibration.valid) {
     // Never let an expired/uncalibrated A clock be compared with B's clock. Clear the
     // old transform, then keep the established single-source behavior by publishing B.
