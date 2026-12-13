@@ -68,6 +68,14 @@ bool OpticalRoiObserver::finish_field(OpticalRoiObservation &out) {
   return produced;
 }
 
+bool OpticalRoiObserver::flush(OpticalRoiObservation &out) {
+  out = OpticalRoiObservation{};
+  if (!_valid || !_have_field) return false;
+  const bool produced = finish_field(out);
+  _have_field = false;
+  return produced;
+}
+
 bool OpticalRoiObserver::push(const OpticalLineSample &line, OpticalRoiObservation &out) {
   if (!_valid) return false;
   bool finished = false;
