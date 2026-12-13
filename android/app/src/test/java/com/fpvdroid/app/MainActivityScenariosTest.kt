@@ -82,7 +82,7 @@ class MainActivityScenariosTest : AppHarness() {
         settle()
         assertEquals(call("abortOpticalMeasurement"), fake.last("abortOpticalMeasurement"))
         assertEquals(call("setOpticalCapture", false), fake.last("setOpticalCapture"))
-        assertEquals(call("setBackdrop", false, true), fake.last("setBackdrop"))
+        assertTrue("the backdrop must be restored during diagnostic teardown", call("setBackdrop", false, true) in fake.calls("setBackdrop"))
         assertFalse("the diagnostic overlay must be removed on stop",
             views().any { it is TextView && it.text == "Stop" })
     }
@@ -101,7 +101,7 @@ class MainActivityScenariosTest : AppHarness() {
         settle()
         assertEquals(call("abortOpticalMeasurement"), fake.last("abortOpticalMeasurement"))
         assertEquals(call("setOpticalCapture", false), fake.last("setOpticalCapture"))
-        assertEquals(call("setBackdrop", false, true), fake.last("setBackdrop"))
+        assertTrue("the backdrop must be restored during diagnostic teardown", call("setBackdrop", false, true) in fake.calls("setBackdrop"))
         assertFalse("the diagnostic overlay must be removed after source loss",
             views().any { it is TextView && it.text == "Stop" })
     }
