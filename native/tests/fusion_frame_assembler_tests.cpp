@@ -28,7 +28,7 @@ kp::fusion::FusionRuntimeResult row(int index, bool pal = false, uint64_t sequen
 
 bool field_strips_match_decoder_batching_and_timestamps() {
   kp::fusion::FusionFieldAssembler assembler;
-  assembler.prepare();
+  assembler.prepare(4);
   std::array<uint32_t, 4> pixels{};
   std::vector<int> y0, y1;
   std::vector<kp::LineTimes> times;
@@ -74,7 +74,7 @@ bool field_strips_match_decoder_batching_and_timestamps() {
 
 bool source_switches_keep_one_logical_field_contiguous() {
   kp::fusion::FusionFieldAssembler assembler;
-  assembler.prepare();
+  assembler.prepare(4);
   std::array<uint32_t, 4> pixels{};
   int calls = 0;
   kp::FrameSink sink = [&](const kp::Frame &) { ++calls; };
@@ -102,7 +102,7 @@ bool source_switches_keep_one_logical_field_contiguous() {
 
 bool reject_gaps_duplicates_and_mid_field_stream_generation_changes() {
   kp::fusion::FusionFieldAssembler assembler;
-  assembler.prepare();
+  assembler.prepare(4);
   std::array<uint32_t, 4> pixels{};
   kp::FrameSink sink = [](const kp::Frame &) {};
   if (!check(!assembler.push(row(1), pixels.data(), sink), "do not start from a partial field")) return false;
@@ -128,7 +128,7 @@ bool reject_gaps_duplicates_and_mid_field_stream_generation_changes() {
 
 bool pal_uses_full_height_and_nine_batched_strips() {
   kp::fusion::FusionFieldAssembler assembler;
-  assembler.prepare();
+  assembler.prepare(4);
   std::array<uint32_t, 4> pixels{};
   int calls = 0, height = 0, last_y0 = -1, last_y1 = -1;
   kp::FrameSink sink = [&](const kp::Frame &f) {
@@ -144,9 +144,63 @@ bool pal_uses_full_height_and_nine_batched_strips() {
                "PAL field emits nine strips and final strip reaches 576 lines");
 }
 
+
+bool smooth_lines_match_upper_and_lower_field_semantics() {
+  std::array<uint32_t, 4> pixels{};
+  std::vector<uint32_t> upper_rows;
+  std::vector<int> upper_y0, upper_y1;
+  kp::LineTimes upper_times{};
+  kp::fusion::FusionFieldAssembler upper;
+  upper.prepare(4);
+  kp::FrameSink upper_sink = [&](const kp::Frame &f) {
+    upper_y0.push_back(f.y0);
+    upper_y1.push_back(f.y1);
+    upper_times = f.times;
+    const auto *p = reinterpret_cast<const uint32_t *>(f.data);
+    upper_rows.assign(p, p + 4 * 3);
+  };
+  for (int i = 0; i <= 32; ++i) {
+    auto r = row(i);
+    r.field_parity = 1;  // upper field: own rows are even, interpolated rows are odd
+    pixels.fill(i == 0 ? 0xff101010u : 0xff303030u);
+    if (!check(upper.push(r, pixels.data(), upper_sink, true, true),
+               "accept upper smooth field row")) return false;
+    if (i < 32 && !check(upper_y1.empty(), "upper smooth strip waits for its following row")) return false;
+  }
+  if (!check(upper_y0 == std::vector<int>{0} && upper_y1 == std::vector<int>{65},
+             "upper smooth strip waits one extra row and ends at line 65")) return false;
+  if (!check(upper_rows.size() == 12 && upper_rows[0] == 0xff101010u &&
+             upper_rows[4] == 0xff202020u && upper_rows[8] == 0xff303030u,
+             "upper field keeps its own even lines and interpolates the odd line")) return false;
+  if (!check(std::abs(upper_times.t_first - 1.0) < 1e-12 &&
+             std::abs(upper_times.t_last - (1.0 + 32 * 0.000064)) < 1e-9,
+             "upper smooth strip timestamps include the interpolation support row")) return false;
+
+  std::vector<uint32_t> lower_rows;
+  std::vector<int> lower_y1;
+  kp::fusion::FusionFieldAssembler lower;
+  lower.prepare(4);
+  kp::FrameSink lower_sink = [&](const kp::Frame &f) {
+    lower_y1.push_back(f.y1);
+    const auto *p = reinterpret_cast<const uint32_t *>(f.data);
+    lower_rows.assign(p, p + 4 * 4);
+  };
+  for (int i = 0; i < 32; ++i) {
+    auto r = row(i);
+    r.field_parity = 0;  // lower field: own rows are odd, interpolated rows are even
+    pixels.fill(i == 0 ? 0xff303030u : 0xff101010u);
+    if (!check(lower.push(r, pixels.data(), lower_sink, true, true),
+               "accept lower smooth field row")) return false;
+  }
+  return check(lower_y1 == std::vector<int>{64} && lower_rows.size() == 16 &&
+               lower_rows[0] == 0xff303030u && lower_rows[4] == 0xff303030u &&
+               lower_rows[8] == 0xff202020u && lower_rows[12] == 0xff101010u,
+               "lower field interpolates even lines and keeps its own odd lines");
+}
+
 bool full_frame_mode_waits_for_complete_field() {
   kp::fusion::FusionFieldAssembler assembler;
-  assembler.prepare();
+  assembler.prepare(4);
   std::array<uint32_t, 4> pixels{0xff010203u, 0xff040506u, 0xff070809u, 0xff0a0b0cu};
   int calls = 0, y0 = -1, y1 = -1;
   kp::LineTimes times{};
@@ -173,6 +227,7 @@ int main() {
       !source_switches_keep_one_logical_field_contiguous() ||
       !reject_gaps_duplicates_and_mid_field_stream_generation_changes() ||
       !pal_uses_full_height_and_nine_batched_strips() ||
+      !smooth_lines_match_upper_and_lower_field_semantics() ||
       !full_frame_mode_waits_for_complete_field()) return 1;
   std::cout << "Fusion frame assembler tests passed\n";
   return 0;
