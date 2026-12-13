@@ -36,7 +36,7 @@ bool test_wait_then_single_source_fallback() {
   std::array<uint32_t, 720> pixels{};
   pixels.fill(0x00112233u);
   std::array<uint32_t, 720> output{};
-  if (!check(runtime.push_b(line(pixels, 10.0, 10.0002, 1)), "enqueue B line")) return false;
+  if (!check(runtime.push_b(line(pixels, 10.0, 10.0002, 1), 10.0002), "enqueue B line")) return false;
 
   auto early = runtime.process(10.001, output);
   if (!check(early.output == kp::fusion::FusionRuntimeOutput::None,
@@ -63,8 +63,8 @@ bool test_pair_registration_rejection_falls_back_to_freshest_source() {
   // publish a fused row and must instead preserve the freshest eligible source unchanged.
   a.fill(0x00707070u);
   b.fill(0x00909090u);
-  if (!check(runtime.push_a(line(a, 20.0, 20.0002, 3)), "enqueue A row")) return false;
-  if (!check(runtime.push_b(line(b, 20.0001, 20.0004, 3)), "enqueue B row")) return false;
+  if (!check(runtime.push_a(line(a, 20.0, 20.0002, 3), 20.0002), "enqueue A row")) return false;
+  if (!check(runtime.push_b(line(b, 20.0001, 20.0004, 3), 20.0004), "enqueue B row")) return false;
   const auto result = runtime.process(20.002, output);
   if (!check(result.output == kp::fusion::FusionRuntimeOutput::SingleB,
              "registration rejection selects freshest valid row")) return false;
@@ -96,8 +96,8 @@ bool test_successful_pair_reports_registration_confidence() {
   auto row_b = line(b, 20.0001, 20.0003, 3);
   row_a.colour_valid = true;
   row_b.colour_valid = true;
-  if (!check(runtime.push_a(row_a), "enqueue textured A row")) return false;
-  if (!check(runtime.push_b(row_b), "enqueue textured B row")) return false;
+  if (!check(runtime.push_a(row_a, 20.0002), "enqueue textured A row")) return false;
+  if (!check(runtime.push_b(row_b, 20.0003), "enqueue textured B row")) return false;
   const auto result = runtime.process(20.002, output);
   const auto &diag = runtime.diagnostics();
   if (!check(diag.last_registration_valid,
@@ -115,13 +115,13 @@ bool test_stale_and_future_rows_never_fallback() {
   kp::fusion::FusionLineRuntime runtime({0.001, 0.0, 0.0, 0.0001, true});
   std::array<uint32_t, 720> pixels{}, output{};
   pixels.fill(0x00445566u);
-  if (!check(runtime.push_b(line(pixels, 30.0, 30.0002, 0)), "enqueue stale test row")) return false;
+  if (!check(runtime.push_b(line(pixels, 30.0, 30.0002, 0), 30.0002), "enqueue stale test row")) return false;
   const auto stale = runtime.process(31.0, output);
   if (!check(stale.output == kp::fusion::FusionRuntimeOutput::None,
              "stale row is rejected")) return false;
   if (!check(runtime.queue_depth_b() == 0,
              "expired row is evicted so it cannot pin newer rows")) return false;
-  if (!check(runtime.push_b(line(pixels, 32.0, 32.0002, 1)), "enqueue future test row")) return false;
+  if (!check(runtime.push_b(line(pixels, 32.0, 32.0002, 1), 32.0002), "enqueue future test row")) return false;
   const auto future = runtime.process(31.0, output);
   return check(future.output == kp::fusion::FusionRuntimeOutput::None,
                "future row is rejected");
@@ -131,7 +131,7 @@ bool test_unlocked_live_clock_uses_b_fallback() {
   kp::fusion::FusionLineRuntime runtime({});
   std::array<uint32_t, 720> pixels{}, output{};
   pixels.fill(0x00334455u);
-  if (!check(runtime.push_b(line(pixels, 50.0, 50.0002, 7)),
+  if (!check(runtime.push_b(line(pixels, 50.0, 50.0002, 7), 50.0002),
              "enqueue B row while live clock lock is acquiring")) return false;
   const auto result = runtime.process(50.005, output);
   if (!check(result.output == kp::fusion::FusionRuntimeOutput::SingleB,
@@ -152,20 +152,18 @@ bool test_a_fallback_requires_clock_mapping() {
                "uncalibrated A timestamp is not compared with B clock");
 }
 
-bool test_a_waits_for_b_then_uses_shared_host_clock_fallback() {
-  kp::fusion::FusionRuntimeConfig config;
-  config.allow_unaligned_a_fallback = true;
-  kp::fusion::FusionLineRuntime runtime({}, config);
+bool test_a_fallback_uses_host_arrival_not_source_clock() {
+  kp::fusion::FusionLineRuntime runtime({});
   std::array<uint32_t, 720> pixels{}, output{};
   pixels.fill(0x00040506u);
-  if (!check(runtime.push_a(line(pixels, 60.0, 60.0002, 4)), "enqueue A row for shared clock")) return false;
+  if (!check(runtime.push_a(line(pixels, 1600.0, 1600.0002, 4), 60.0002), "enqueue A row for shared clock")) return false;
   const auto early = runtime.process(60.001, output);
   if (!check(early.output == kp::fusion::FusionRuntimeOutput::None &&
              runtime.queue_depth_a() == 1,
              "A is retained briefly while the matching B callback is pending")) return false;
   const auto late = runtime.process(60.005, output);
   if (!check(late.output == kp::fusion::FusionRuntimeOutput::SingleA,
-             "A becomes eligible after the bounded wait using its explicit host clock")) return false;
+             "A becomes eligible after the bounded wait using callback arrival time")) return false;
   return check(late.width == 720 && output[0] == pixels[0] &&
                runtime.diagnostics().fallback_a_rows == 1,
                "A fallback is copied and counted");
