@@ -3,6 +3,7 @@
 
 #include <cmath>
 #include <iostream>
+#include <limits>
 
 namespace {
 bool check(bool ok, const char *what) {
@@ -82,6 +83,24 @@ bool generation_change_drops_established_state() {
   return check(o.generation_resets() >= 1 && !out.first_valid && !out.full_valid,
                "state is not carried across source/decoder generations");
 }
+bool invalid_timestamps_are_rejected() {
+  kp::OpticalRoiObserver o(cfg());
+  kp::OpticalRoiObservation out;
+  auto nan_source = line(1, 100, 230, 1.00);
+  nan_source.source_line_time_s = std::numeric_limits<double>::quiet_NaN();
+  o.push(nan_source, out);
+  auto infinite_completion = line(1, 101, 230, 1.01);
+  infinite_completion.row_completion_time_s = std::numeric_limits<double>::infinity();
+  o.push(infinite_completion, out);
+  auto reversed = line(1, 102, 230, 1.02);
+  reversed.row_completion_time_s = 1.019;
+  o.push(reversed, out);
+  // Only 29 valid rows remain; invalid timestamps must not contribute to ROI coverage.
+  for (int r = 103; r < 132; ++r) o.push(line(1, r, 230, 1.00 + (r - 100) * 64e-6), out);
+  o.push(line(2, 100, 230, 1.04), out);
+  return check(o.rejected_lines() == 3 && !out.full_valid && !out.first_valid,
+               "non-finite and reversed timestamps are rejected and do not count toward ROI coverage");
+}
 bool invalid_config_rejected() {
   auto c = cfg(); c.black_max = 200; c.white_min = 100;
   auto d = cfg(); d.bin_end = 40;
@@ -132,6 +151,7 @@ int main() {
   ok = undecided_missing_and_flagged_rows_are_omitted() && ok;
   ok = generation_change_drops_established_state() && ok;
   ok = invalid_config_rejected() && ok;
+  ok = invalid_timestamps_are_rejected() && ok;
   ok = end_to_end_synthetic_pal_fields_recover_delay() && ok;
   if (!ok) return 1;
   std::cout << "optical roi observer tests passed\n";
