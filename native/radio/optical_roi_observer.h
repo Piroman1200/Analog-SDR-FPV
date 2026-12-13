@@ -34,6 +34,8 @@ class OpticalRoiObserver {
   // is finished when a line of a different stream/decoder generation or field sequence arrives. A field
   // with missing/undecided/inconsistent rows yields first/full flags false; nothing is interpolated.
   bool push(const OpticalLineSample &line, OpticalRoiObservation &out);
+  // Finalize the last buffered field when capture stops; push() otherwise waits for the next field.
+  bool flush(OpticalRoiObservation &out);
   void reset();
   uint64_t rejected_lines() const { return _rejected; }
   uint64_t generation_resets() const { return _generation_resets; }
