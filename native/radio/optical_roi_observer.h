@@ -43,6 +43,8 @@ class OpticalRoiObserver {
   bool _valid = false;
   bool _have_field = false;
   uint64_t _stream = 0, _decoder = 0, _field = 0;
+  int _field_parity = -1;
+  bool _field_parity_valid = false;
   std::bitset<kMaxRow> _seen;
   int _rows_seen = 0, _white_rows = 0, _black_rows = 0;
   bool _has_prev = false, _prev_white = false;  // established state from the last fully consistent field
