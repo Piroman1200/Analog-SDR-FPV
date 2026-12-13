@@ -32,6 +32,28 @@ kp::CompletedLine line(std::array<uint32_t, 720> &pixels, double source_time,
   return out;
 }
 
+bool test_generation_guarded_queue_pop_rejects_restart_race() {
+  kp::FusionLineQueue<4> queue;
+  std::array<uint32_t, 720> pixels{};
+  pixels.fill(0x00112233u);
+  const auto first = line(pixels, 10.0, 10.0002, 1, 1);
+  if (!check(queue.push(first, 10.0002), "enqueue first generation row")) return false;
+  const uint64_t old_epoch = queue.generation_epoch();
+
+  // The producer observes a restart while the consumer still holds the old front row.
+  const auto restarted = line(pixels, 0.0, 0.0002, 0, 2);
+  if (!check(queue.push(restarted, 10.001), "enqueue restarted generation row")) return false;
+  if (!check(queue.generation_epoch() != old_epoch, "restart advances the queue generation epoch")) return false;
+  if (!check(!queue.pop_if_generation_epoch(old_epoch),
+             "consumer cannot release a row across a producer generation change")) return false;
+  if (!check(queue.size() == 2, "failed guarded pop leaves queue ownership to generation recovery")) return false;
+
+  const uint64_t current_epoch = queue.generation_epoch();
+  if (!check(queue.pop_if_generation_epoch(current_epoch),
+             "stable generation permits a normal queue pop")) return false;
+  return check(queue.size() == 1, "stable guarded pop consumes exactly one row");
+}
+
 bool test_wait_then_single_source_fallback() {
   kp::fusion::FusionLineRuntime runtime({0.001, 0.0, 0.0, 0.0001, true});
   std::array<uint32_t, 720> pixels{};
@@ -276,7 +298,8 @@ bool test_thirty_minute_mixed_fusion_and_fallback_soak_stays_bounded() {
 }  // namespace
 
 int main() {
-  if (!test_wait_then_single_source_fallback() ||
+  if (!test_generation_guarded_queue_pop_rejects_restart_race() ||
+      !test_wait_then_single_source_fallback() ||
       !test_pair_registration_rejection_falls_back_to_freshest_source() ||
       !test_successful_pair_reports_registration_confidence() ||
       !test_stale_and_future_rows_never_fallback() ||
