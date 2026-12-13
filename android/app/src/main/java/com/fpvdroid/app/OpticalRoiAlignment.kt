@@ -18,7 +18,7 @@ internal class OpticalRoiAlignment {
     private val maximum = Array(MAX_ROWS) { IntArray(BINS) }
     private val samples = Array(MAX_ROWS) { IntArray(BINS) }
 
-    fun add(row: Int, luma: IntArray) {
+    @Synchronized fun add(row: Int, luma: IntArray) {
         if (row !in 0 until MAX_ROWS || luma.size != BINS) return
         for (bin in 0 until BINS) {
             val value = luma[bin].coerceIn(0, 255)
@@ -29,7 +29,7 @@ internal class OpticalRoiAlignment {
     }
 
     /** Returns null unless a sufficiently large, contiguous target-responsive rectangle exists. */
-    fun detect(): Bounds? {
+    @Synchronized fun detect(): Bounds? {
         val heights = IntArray(BINS)
         var bestArea = 0
         var best: Bounds? = null
