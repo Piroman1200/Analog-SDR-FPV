@@ -26,13 +26,14 @@ internal class OpticalLatencyOverlay(
     context: Context,
     private val onStop: () -> Unit,
     private val onStartMeasurement: (OpticalRoiAlignment.Bounds) -> Boolean,
+    private val onAbortMeasurement: () -> Unit,
     private val onFinishMeasurement: () -> String,
     private val onFrameCommit: (white: Boolean, frameTimeNs: Long, commitTimeNs: Long) -> Unit,
 ) : FrameLayout(context) {
     private val target = TargetView(context, onFrameCommit, ::completeRun)
     private val instructions = "OPTICAL LOOPBACK TEST\nAim the camera at the centre of the screen. Keep the black/white target filling the camera view; avoid reflections and hold still. The lower-right inset is masked from the target.\n\nFirst run performs automatic ROI alignment from decoded black/white contrast; keep the camera still until it finishes. The detected region is then used for measurement. First-change timing is line-quantized; full ROI means one field. HWUI frame commit is a presentation proxy, not physical panel scanout."
     private var captureSummary = "Decoder telemetry: waiting for decoded raster rows."
-    private var generation: Pair<Long, Long>? = null
+    @Volatile private var generation: Pair<Long, Long>? = null
     private var rowsSeen = 0L
     private var synchronizedRows = 0L
     private var validPixelRows = 0L
@@ -41,7 +42,7 @@ internal class OpticalLatencyOverlay(
     private var presentationDrops = 0L
     @Volatile private var aligning = false
     @Volatile private var alignment = OpticalRoiAlignment()
-    private var alignedBounds: OpticalRoiAlignment.Bounds? = null
+    @Volatile private var alignedBounds: OpticalRoiAlignment.Bounds? = null
     @Volatile private var resultDisplayed = false
     private val status = TextView(context).apply {
         text = "$instructions\n\n$captureSummary"
@@ -166,7 +167,6 @@ internal class OpticalLatencyOverlay(
 
     /** Update bounded decoder telemetry; never infer a result from telemetry counts alone. */
     fun updateCapture(json: String) {
-        if (resultDisplayed) return
         val root = JSONObject(json)
         val rows = root.optJSONArray("rows")
         if (rows != null) {
@@ -174,9 +174,28 @@ internal class OpticalLatencyOverlay(
                 val row = rows.optJSONObject(i) ?: continue
                 val key = row.optLong("streamGeneration") to row.optLong("decoderGeneration")
                 if (generation != key) {
+                    val hadGeneration = generation != null
                     generation = key
                     // Never combine calibration evidence across a USB/source/decoder restart.
-                    if (aligning) alignment = OpticalRoiAlignment()
+                    if (aligning) {
+                        alignment = OpticalRoiAlignment()
+                    } else if (hadGeneration && alignedBounds != null) {
+                        // A previously calibrated field-local ROI may no longer describe the
+                        // restarted decoder. Abort any in-flight sample and require alignment again.
+                        alignedBounds = null
+                        resultDisplayed = false
+                        onAbortMeasurement()
+                        start.post {
+                            if (isAttachedToWindow && !aligning && alignedBounds == null) {
+                                target.stopSequence()
+                                captureSummary = "The video source or decoder restarted. The previous ROI is no longer trusted; align the camera again."
+                                status.text = "$instructions\\n\\n$captureSummary"
+                                start.text = "Align camera ROI"
+                                start.isEnabled = true
+                                start.alpha = 1f
+                            }
+                        }
+                    }
                     rowsSeen = 0
                     synchronizedRows = 0
                     validPixelRows = 0
