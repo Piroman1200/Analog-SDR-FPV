@@ -58,6 +58,7 @@ std::unique_ptr<Radio> g_radio;
 OpticalLineCapture g_optical_lines;
 std::mutex g_optical_measurement_mutex;
 std::unique_ptr<OpticalMeasurement> g_optical_measurement;
+bool g_optical_measurement_active = false;
 // Serializes JNI-side queue consumers and clear operations; decoder push remains the sole producer.
 std::mutex g_optical_line_poll_mutex;
 struct OpticalFrameCommit {
@@ -410,15 +411,17 @@ JNIEXPORT jboolean JNICALL Java_com_fpvdroid_app_Native_startOpticalMeasurement(
   auto measurement = std::make_unique<OpticalMeasurement>(config);
   if (!measurement->valid()) return JNI_FALSE;
   std::lock_guard<std::mutex> lock(g_optical_measurement_mutex);
-  if (g_optical_measurement && g_optical_measurement->valid()) return JNI_TRUE;
-  g_optical_measurement = std::move(measurement);
-  return JNI_TRUE;
+  if (!g_optical_measurement || !g_optical_measurement->valid())
+    g_optical_measurement = std::move(measurement);
+  g_optical_measurement_active = g_optical_measurement && g_optical_measurement->valid();
+  return g_optical_measurement_active ? JNI_TRUE : JNI_FALSE;
 }
 
 JNIEXPORT jstring JNICALL Java_com_fpvdroid_app_Native_finishOpticalMeasurement(JNIEnv *env, jclass) {
   std::lock_guard<std::mutex> lock(g_optical_measurement_mutex);
   if (!g_optical_measurement) return env->NewStringUTF("{\"accepted\":false,\"reason\":\"measurement_not_started\"}");
   const bool accepted = g_optical_measurement->finish_run();
+  g_optical_measurement_active = false;
   const auto summary = g_optical_measurement->summary();
   const auto &stats = g_optical_measurement->stats();
   const auto metric_json = [](const OpticalMetricSummary &m) {
@@ -445,6 +448,7 @@ JNIEXPORT jstring JNICALL Java_com_fpvdroid_app_Native_finishOpticalMeasurement(
 JNIEXPORT void JNICALL Java_com_fpvdroid_app_Native_abortOpticalMeasurement(JNIEnv *, jclass) {
   std::lock_guard<std::mutex> lock(g_optical_measurement_mutex);
   g_optical_measurement.reset();
+  g_optical_measurement_active = false;
 }
 
 JNIEXPORT void JNICALL Java_com_fpvdroid_app_Native_recordOpticalFrameCommit(
@@ -465,7 +469,7 @@ JNIEXPORT void JNICALL Java_com_fpvdroid_app_Native_recordOpticalFrameCommit(
   // The HWUI frame-commit callback uses System.nanoTime(), which shares the Android monotonic
   // clock domain with decoder steady_clock timestamps. This remains a commit proxy, not scanout.
   std::lock_guard<std::mutex> measurement_lock(g_optical_measurement_mutex);
-  if (g_optical_measurement)
+  if (g_optical_measurement && g_optical_measurement_active)
     g_optical_measurement->record_presented(static_cast<double>(commit_time_ns) * 1e-9, white == JNI_TRUE);
 }
 
@@ -485,7 +489,7 @@ JNIEXPORT jstring JNICALL Java_com_fpvdroid_app_Native_opticalLines(JNIEnv *env,
 
   {
     std::lock_guard<std::mutex> measurement_lock(g_optical_measurement_mutex);
-    if (g_optical_measurement)
+    if (g_optical_measurement && g_optical_measurement_active)
       for (const auto &sample : samples) g_optical_measurement->push_line(sample);
   }
 
