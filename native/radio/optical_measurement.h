@@ -27,9 +27,8 @@ class OpticalMeasurement {
   explicit OpticalMeasurement(Config config);
   bool valid() const { return _roi.valid_config() && _session.valid(); }
 
-  // Actual display-presented state change, monotonic seconds in the decoder's steady_clock domain.
-  // Android must say whether its timestamp is a true present time or only an HWUI frame-commit proxy;
-  // that labelling is the caller's responsibility (this class cannot tell).
+  // Target state change timestamp in the decoder's CLOCK_MONOTONIC domain. present_fence distinguishes
+  // a SurfaceFlinger present-fence signal from the HWUI frame-commit fallback; mixed-source runs fail closed.
   bool record_presented(double presented_s, bool white, bool present_fence = false);
   // Decoder order. Routes any finished field to the session's first-pixel / full-frame correlators.
   void push_line(const OpticalLineSample &line);
