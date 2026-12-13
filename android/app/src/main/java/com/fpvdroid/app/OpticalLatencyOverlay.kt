@@ -30,7 +30,7 @@ internal class OpticalLatencyOverlay(
     private val onFrameCommit: (white: Boolean, frameTimeNs: Long, commitTimeNs: Long) -> Unit,
 ) : FrameLayout(context) {
     private val target = TargetView(context, onFrameCommit, ::completeRun)
-    private val instructions = "OPTICAL LOOPBACK TEST\nAim the camera at the centre of the screen. Keep the black/white target filling the camera view; avoid reflections and hold still. The lower-right inset is masked from the target.\n\nROI is fixed to field rows 100–131 and horizontal luma bins 8–23. First-change timing is line-quantized. Full ROI means one field, not a reconstructed frame. HWUI frame commit is a presentation proxy, not physical panel scanout."
+    private val instructions = "OPTICAL LOOPBACK TEST\nAim the camera at the centre of the screen. Keep the black/white target filling the camera view; avoid reflections and hold still. The lower-right inset is masked from the target.\n\nROI is fixed to field rows 100–131 and horizontal luma bins 8–21. First-change timing is line-quantized. Full ROI means one field, not a reconstructed frame. HWUI frame commit is a presentation proxy, not physical panel scanout."
     private var captureSummary = "Decoder telemetry: waiting for decoded raster rows."
     private var generation: Pair<Long, Long>? = null
     private var rowsSeen = 0L
