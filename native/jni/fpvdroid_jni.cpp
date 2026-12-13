@@ -414,9 +414,8 @@ JNIEXPORT void JNICALL Java_com_fpvdroid_app_Native_setOpticalCapture(JNIEnv *, 
   }
 }
 
-// Android calls this only after ViewTreeObserver reports that the target frame was committed by HWUI.
-// System.nanoTime() is sampled immediately in the HWUI commit callback; it shares Android's monotonic
-// CLOCK_MONOTONIC domain with native steady_clock decoder timestamps. This is frame commit, not panel scanout.
+// Android reports the target frame's SurfaceFlinger present-fence signal time when available, or the
+// HWUI frame-commit callback time as an explicit fallback. Both use CLOCK_MONOTONIC, as does native steady_clock.
 JNIEXPORT jboolean JNICALL Java_com_fpvdroid_app_Native_startOpticalMeasurement(
     JNIEnv *, jclass, jint row_begin, jint row_end, jint bin_begin, jint bin_end) {
   OpticalMeasurement::Config config;
