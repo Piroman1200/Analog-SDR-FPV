@@ -392,6 +392,21 @@ class MainActivityScenariosTest : AppHarness() {
         assertEquals(Diversity.FUSION, savedSettings().diversity)
     }
 
+    @Test
+    fun fusionSelectionSurvivesActivityRecreationAndIsReappliedToTheEngine() {
+        running()
+        showTab("Signal")
+        pick(control("Diversity") as Segmented, 3, 4)
+        assertEquals(Diversity.FUSION, savedSettings().diversity)
+
+        fake.clearCalls()
+        controller.recreate()
+        settle()
+
+        assertEquals(Diversity.FUSION, savedSettings().diversity)
+        assertEquals(Diversity.FUSION.code, fake.calls("setDiversity").lastOrNull()?.args?.firstOrNull())
+    }
+
     /**
      * The Signal tab's line for the antennas: on Combine each and the two together (HDZero combines in its decoder, with
      * no figure for the two), on Best each and the one in use, on Fusion independently decoded A/B, on Off none.
