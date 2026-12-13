@@ -39,26 +39,29 @@ internal class OpticalRoiAlignment {
                 heights[bin] = if (samples[row][bin] >= MIN_SAMPLES && contrast >= MIN_CONTRAST)
                     heights[bin] + 1 else 0
             }
-            // Largest rectangle in this row's histogram; stack entries are bin starts.
-            val stack = IntArray(BINS + 1)
+            // Monotonic stack of (earliest start, height). When a taller bar is
+            // popped, its start is carried into the shorter bar; otherwise rectangles
+            // spanning a descending histogram are underestimated.
+            val stackStarts = IntArray(BINS + 1)
+            val stackHeights = IntArray(BINS + 1)
             var top = -1
             for (bin in 0..BINS) {
                 val height = if (bin == BINS) 0 else heights[bin]
-                while (top >= 0 && heights[stack[top]] > height) {
-                    val index = stack[top--]
-                    val h = heights[index]
-                    val width = bin - index
+                var start = bin
+                while (top >= 0 && stackHeights[top] > height) {
+                    val h = stackHeights[top]
+                    start = stackStarts[top]
+                    top--
+                    val width = bin - start
                     val area = h * width
                     if (h >= MIN_ROWS && width >= MIN_BINS && area > bestArea) {
                         bestArea = area
-                        best = Bounds(row - h + 1, row + 1, index, bin)
+                        best = Bounds(row - h + 1, row + 1, start, bin)
                     }
                 }
-                // Store the current bar's own index, not the index of a taller bar just
-                // popped. Zero-height sentinels are not retained in the stack.
-                if (bin < BINS && height > 0 &&
-                    (top < 0 || heights[stack[top]] < height)) {
-                    stack[++top] = bin
+                if (height > 0 && (top < 0 || stackHeights[top] < height)) {
+                    stackStarts[++top] = start
+                    stackHeights[top] = height
                 }
             }
         }
