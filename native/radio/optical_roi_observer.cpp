@@ -1,6 +1,7 @@
 #include "optical_roi_observer.h"
 
 #include <algorithm>
+#include <cmath>
 
 namespace kp {
 
@@ -92,6 +93,13 @@ bool OpticalRoiObserver::push(const OpticalLineSample &line, OpticalRoiObservati
   }
   if (line.field_parity < 0 || line.field_parity > 1 || line.field_parity != _field_parity) {
     _field_parity_valid = false;  // poison the whole field; partial parity mixtures are not measurable
+    ++_rejected;
+    return finished;
+  }
+  // Decoder validity flags do not guarantee finite, correctly ordered clock values. Reject
+  // malformed timestamps before they can affect ROI coverage or the latency correlator.
+  if (!std::isfinite(line.source_line_time_s) || !std::isfinite(line.row_completion_time_s) ||
+      line.row_completion_time_s < line.source_line_time_s) {
     ++_rejected;
     return finished;
   }
