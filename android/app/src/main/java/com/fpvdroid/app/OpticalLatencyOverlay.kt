@@ -18,6 +18,14 @@ import android.widget.FrameLayout
 import android.widget.TextView
 import kotlin.math.min
 
+internal class OpticalCallbackGeneration {
+    private var value = 0L
+
+    fun begin(): Long = ++value
+    fun invalidate() { value++ }
+    fun isCurrent(candidate: Long): Boolean = candidate == value
+}
+
 /**
  * Opt-in optical target preview. The transparent lower-right aperture reveals the native live-video inset.
  *
@@ -329,6 +337,8 @@ internal class OpticalLatencyOverlay(
         private var slowRate = false
         private var rng = 0x6D2B79F5
         private var acceptedTransitions = 0
+        private val callbackGeneration = OpticalCallbackGeneration()
+        private var activeGeneration = 0L
         private var nextTransitionId = 0L
         private var pendingTransitionId = 0L
         private var sequencePresentFence: Boolean? = null
@@ -354,8 +364,9 @@ internal class OpticalLatencyOverlay(
                     return
                 }
                 // Change state on a display-vsync callback, then timestamp the HW-renderer frame commit.
+                val callbackRunGeneration = activeGeneration
                 Choreographer.getInstance().postFrameCallback { frameTimeNs ->
-                    if (!running || !isAttachedToWindow) return@postFrameCallback
+                    if (!running || !isAttachedToWindow || !callbackGeneration.isCurrent(callbackRunGeneration)) return@postFrameCallback
                     // Match OpticalTransitionSequence::next(): one xorshift draw for the
                     // dwell, then a second draw for the next state. Keep unsigned modulo
                     // semantics identical to the native uint32_t implementation.
@@ -375,7 +386,7 @@ internal class OpticalLatencyOverlay(
                     handler.removeCallbacks(transitionWatchdog)
                     handler.postDelayed(transitionWatchdog, 2_000L)
                     fun accepted(presentationTimeNs: Long, presentFence: Boolean) {
-                        if (!running || !isAttachedToWindow || pendingTransitionId != transitionId) return
+                        if (!running || !isAttachedToWindow || !callbackGeneration.isCurrent(callbackRunGeneration) || pendingTransitionId != transitionId) return
                         pendingTransitionId = 0L
                         handler.removeCallbacks(transitionWatchdog)
                         if (sequencePresentFence != null && sequencePresentFence != presentFence) {
@@ -414,6 +425,7 @@ internal class OpticalLatencyOverlay(
                                         transaction.close()
                                     }
                                 }
+                                if (!callbackGeneration.isCurrent(callbackRunGeneration) || !running || !isAttachedToWindow) return@addTransactionCompletedListener
                                 if (presentNs > 0L) {
                                     accepted(presentNs, true)
                                 } else {
@@ -433,7 +445,7 @@ internal class OpticalLatencyOverlay(
                     }
 
                     viewTreeObserver.registerFrameCommitCallback {
-                        if (!running || !isAttachedToWindow) return@registerFrameCommitCallback
+                        if (!running || !isAttachedToWindow || !callbackGeneration.isCurrent(callbackRunGeneration)) return@registerFrameCommitCallback
                         accepted(System.nanoTime(), false)
                     }
                     postInvalidateOnAnimation()
@@ -459,7 +471,7 @@ internal class OpticalLatencyOverlay(
         fun startSequence() {
             if (running) return
             running = true
-            nextTransitionId = 0L
+            activeGeneration = callbackGeneration.begin()
             pendingTransitionId = 0L
             sequencePresentFence = null
             handler.removeCallbacks(transitionWatchdog)
@@ -482,6 +494,7 @@ internal class OpticalLatencyOverlay(
         private fun failRun(message: String) {
             if (!running) return
             running = false
+            callbackGeneration.invalidate()
             closePendingSurfaceTransaction()
             pendingTransitionId = 0L
             handler.removeCallbacks(transition)
@@ -492,6 +505,7 @@ internal class OpticalLatencyOverlay(
 
         fun stopSequence() {
             running = false
+            callbackGeneration.invalidate()
             closePendingSurfaceTransaction()
             pendingTransitionId = 0L
             handler.removeCallbacks(transition)
