@@ -142,14 +142,14 @@ bool test_unlocked_live_clock_uses_b_fallback() {
                "unlocked B fallback is counted");
 }
 
-bool test_a_fallback_requires_clock_mapping() {
+bool test_missing_host_arrival_rejects_unmapped_a_fallback() {
   kp::fusion::FusionLineRuntime runtime({0.0, 0.0, 0.0, 0.0, false});
   std::array<uint32_t, 720> pixels{}, output{};
   pixels.fill(0x00010203u);
   if (!check(runtime.push_a(line(pixels, 40.0, 40.0002, 0)), "enqueue A row")) return false;
   const auto result = runtime.process(40.010, output);
   return check(result.output == kp::fusion::FusionRuntimeOutput::None,
-               "uncalibrated A timestamp is not compared with B clock");
+               "A without a host-arrival timestamp is not published as a safe fallback");
 }
 
 bool test_a_fallback_uses_host_arrival_not_source_clock() {
@@ -176,7 +176,7 @@ int main() {
       !test_successful_pair_reports_registration_confidence() ||
       !test_stale_and_future_rows_never_fallback() ||
       !test_unlocked_live_clock_uses_b_fallback() ||
-      !test_a_fallback_requires_clock_mapping() ||
+      !test_missing_host_arrival_rejects_unmapped_a_fallback() ||
       !test_a_waits_for_b_then_uses_shared_host_clock_fallback()) return 1;
   std::cout << "Fusion line runtime tests passed\n";
   return 0;
