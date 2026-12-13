@@ -26,7 +26,6 @@ kp::OpticalLineSample line(uint64_t field, int row, uint8_t luma, double t, uint
   s.luma.fill(luma);
   return s;
 }
-// Feeds one field; `change_row` is the first ROI row already showing `second` (132 = never).
 bool feed_field(kp::OpticalRoiObserver &o, uint64_t field, double t0, uint8_t first, uint8_t second,
                 int change_row, kp::OpticalRoiObservation &out, uint64_t stream = 1, uint64_t decoder = 1) {
   bool any = false;
@@ -62,7 +61,7 @@ bool flush_emits_final_midfield_transition() {
   kp::OpticalRoiObservation out;
   for (int r = 100; r < 132; ++r)
     o.push(line(20, r, 230, 3.0 + (r - 100) * 64e-6), out);
-  if (!o.flush(out) || !out.full_valid) return false;  // establish white state
+  if (!o.flush(out) || !out.full_valid) return false;
   for (int r = 100; r < 132; ++r)
     o.push(line(21, r, r >= 116 ? 16 : 230, 3.02 + (r - 100) * 64e-6), out);
   if (!check(o.flush(out), "flush final field containing an in-field transition")) return false;
@@ -70,11 +69,25 @@ bool flush_emits_final_midfield_transition() {
                    std::abs(out.first_time_s - (3.02 + 16 * 64e-6)) < 1e-9,
                "final mixed field retains line-quantized first-change evidence only");
 }
+bool flush_does_not_carry_image_state_into_next_capture() {
+  kp::OpticalRoiObserver o(cfg());
+  kp::OpticalRoiObservation out;
+  for (int r = 100; r < 132; ++r)
+    o.push(line(1, r, 230, 4.0 + (r - 100) * 64e-6), out);
+  if (!o.flush(out) || !out.full_valid || !out.full_white) return false;
+  // A new capture begins after flush. Its first field changes partway through;
+  // without a prior baseline, that mixed field cannot become transition evidence.
+  for (int r = 100; r < 132; ++r)
+    o.push(line(2, r, r >= 116 ? 16 : 230, 5.0 + (r - 100) * 64e-6, 2, 2), out);
+  if (!check(o.flush(out), "flush first field of the next capture")) return false;
+  return check(!out.first_valid && !out.full_valid,
+               "image state from a completed capture is not reused as a transition baseline");
+}
 bool mid_field_transition_reports_first_only() {
   kp::OpticalRoiObserver o(cfg());
   kp::OpticalRoiObservation out;
   feed_field(o, 1, 1.00, 230, 230, 132, out);
-  feed_field(o, 2, 1.02, 230, 20, 116, out);  // rows 116.. turn black inside field 2
+  feed_field(o, 2, 1.02, 230, 20, 116, out);
   if (!check(feed_field(o, 3, 1.04, 20, 20, 132, out), "field 2 finishes")) return false;
   if (!check(out.first_valid && !out.first_white &&
                  std::abs(out.first_time_s - (1.02 + 16 * 64e-6)) < 1e-9,
@@ -84,12 +97,12 @@ bool mid_field_transition_reports_first_only() {
 bool undecided_missing_and_flagged_rows_are_omitted() {
   kp::OpticalRoiObserver o(cfg());
   kp::OpticalRoiObservation out;
-  feed_field(o, 1, 1.00, 128, 128, 132, out);  // mid-grey: inside hysteresis band
+  feed_field(o, 1, 1.00, 128, 128, 132, out);
   feed_field(o, 2, 1.02, 230, 230, 132, out);
   if (!check(!out.full_valid && !out.first_valid, "undecided luminance is not guessed")) return false;
   if (!check(o.rejected_lines() == 32, "undecided rows are counted")) return false;
   kp::OpticalRoiObserver p(cfg());
-  for (int r = 100; r < 120; ++r) p.push(line(1, r, 230, 1.0 + r * 1e-4), out);  // 20 of 32 rows
+  for (int r = 100; r < 120; ++r) p.push(line(1, r, 230, 1.0 + r * 1e-4), out);
   p.push(line(2, 100, 230, 1.02), out);
   if (!check(!out.full_valid, "insufficient row coverage yields no observation")) return false;
   kp::OpticalRoiObserver q(cfg());
@@ -103,7 +116,7 @@ bool generation_change_drops_established_state() {
   kp::OpticalRoiObservation out;
   feed_field(o, 1, 1.00, 230, 230, 132, out);
   feed_field(o, 2, 1.02, 230, 230, 132, out);
-  feed_field(o, 3, 1.04, 230, 20, 116, out, 2, 5);  // new stream/decoder generation
+  feed_field(o, 3, 1.04, 230, 20, 116, out, 2, 5);
   feed_field(o, 4, 1.06, 20, 20, 132, out, 2, 5);
   return check(o.generation_resets() >= 1 && !out.first_valid && !out.full_valid,
                "state is not carried across source/decoder generations");
@@ -120,7 +133,6 @@ bool invalid_timestamps_are_rejected() {
   auto reversed = line(1, 102, 230, 1.02);
   reversed.row_completion_time_s = 1.019;
   o.push(reversed, out);
-  // Only 29 valid rows remain; invalid timestamps must not contribute to ROI coverage.
   for (int r = 103; r < 132; ++r) o.push(line(1, r, 230, 1.00 + (r - 100) * 64e-6), out);
   o.push(line(2, 100, 230, 1.04), out);
   return check(o.rejected_lines() == 3 && !out.full_valid && !out.first_valid,
@@ -136,7 +148,6 @@ bool parity_mismatch_is_rejected() {
   o.push(line(11, 100, 230, 1.04), out);
   if (!check(o.rejected_lines() == 1, "one row with opposite field parity is rejected")) return false;
   if (!check(!out.full_valid && !out.first_valid, "mixed-parity rows cannot produce field evidence")) return false;
-
   kp::OpticalRoiObserver invalid(cfg());
   invalid.push(line(1, 100, 230, 1.0, 1, 1, kGood, -1), out);
   invalid.push(line(2, 100, 230, 1.02), out);
@@ -191,6 +202,7 @@ int main() {
   bool ok = stable_fields_give_first_and_full();
   ok = flush_emits_final_buffered_field_once() && ok;
   ok = flush_emits_final_midfield_transition() && ok;
+  ok = flush_does_not_carry_image_state_into_next_capture() && ok;
   ok = mid_field_transition_reports_first_only() && ok;
   ok = undecided_missing_and_flagged_rows_are_omitted() && ok;
   ok = generation_change_drops_established_state() && ok;
