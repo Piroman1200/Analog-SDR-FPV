@@ -208,6 +208,24 @@ bool test_live_clock_acquisition_consumes_matching_rows_in_lockstep() {
   return true;
 }
 
+bool test_live_clock_acquisition_drains_not_yet_locked_matching_rows() {
+  kp::fusion::FusionLineRuntime runtime({});
+  std::array<uint32_t, 720> a{}, b{}, output{};
+  auto row_a = line(a, 100.0, 100.0002, 7);
+  auto row_b = line(b, 100.003, 100.0032, 7);
+  row_a.hsync_locked = false;
+  row_b.hsync_locked = false;
+  if (!check(runtime.push_a(row_a, 70.0002), "enqueue unlocked A acquisition row")) return false;
+  if (!check(runtime.push_b(row_b, 70.0003), "enqueue unlocked B acquisition row")) return false;
+  const auto result = runtime.process(70.001, output);
+  if (!check(result.output == kp::fusion::FusionRuntimeOutput::None,
+             "unlocked matching rows are not published")) return false;
+  if (!check(runtime.queue_depth_a() == 0 && runtime.queue_depth_b() == 0,
+             "unlocked matching rows are consumed so they cannot pin both queues")) return false;
+  return check(runtime.diagnostics().clock_observations == 1,
+               "unlocked matching rows still train the relative clock");
+}
+
 bool test_unlocked_live_clock_uses_b_fallback() {
   kp::fusion::FusionLineRuntime runtime({});
   std::array<uint32_t, 720> pixels{}, output{};
@@ -308,6 +326,7 @@ int main() {
       !test_pair_registration_rejection_falls_back_to_freshest_source() ||
       !test_successful_pair_reports_registration_confidence() ||
       !test_stale_and_future_rows_never_fallback() ||
+      !test_live_clock_acquisition_drains_not_yet_locked_matching_rows() ||
       !test_unlocked_live_clock_uses_b_fallback() ||
       !test_live_clock_acquisition_consumes_matching_rows_in_lockstep() ||
       !test_missing_host_arrival_rejects_unmapped_a_fallback() ||
