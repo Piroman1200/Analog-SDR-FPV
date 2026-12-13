@@ -1,6 +1,7 @@
 #include "optical_roi_observer.h"
 
 #include <algorithm>
+#include <cmath>
 
 namespace kp {
 
@@ -85,6 +86,13 @@ bool OpticalRoiObserver::push(const OpticalLineSample &line, OpticalRoiObservati
   if ((line.flags & _cfg.flags_required) != _cfg.flags_required || (line.flags & 8u) ||
       line.picture_row < _cfg.row_begin || line.picture_row >= _cfg.row_end) {
     if (line.picture_row >= _cfg.row_begin && line.picture_row < _cfg.row_end) ++_rejected;
+    return finished;
+  }
+  // Validity flags are necessary but not sufficient: reject corrupted/non-finite clock values and
+  // impossible completion-before-source ordering before they can enter the correlator.
+  if (!std::isfinite(line.source_line_time_s) || !std::isfinite(line.row_completion_time_s) ||
+      line.row_completion_time_s < line.source_line_time_s) {
+    ++_rejected;
     return finished;
   }
   int sum = 0;
