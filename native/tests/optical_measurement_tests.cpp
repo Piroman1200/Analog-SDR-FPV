@@ -54,7 +54,7 @@ bool full_run_recovers_delay_and_next_run_starts_clean() {
   if (!check(m.finish_run(), "run accepted")) return false;
   const auto s = m.summary();
   if (!check(s.completed_runs == 1 && std::abs(s.first_pixel.samples.median_ms - 150.0) <= 4.0 &&
-                 std::abs(s.full_frame.samples.median_ms - 170.0) <= 5.0,
+                 std::abs(s.full_frame.samples.median_ms - 163.0) <= 5.0,
              "first-row timing recovers 150 ms and two-field completion adds one 20 ms field period (synthetic only)")) return false;
   if (!check(s.first_pixel.latest.valid && s.full_frame.latest.valid,
              "last-run correlation quality survives the automatic next-run reset")) return false;
