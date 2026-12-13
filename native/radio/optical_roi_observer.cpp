@@ -18,6 +18,8 @@ void OpticalRoiObserver::clear_field() {
   _seen.reset();
   _rows_seen = _white_rows = _black_rows = 0;
   _field_first_row_set = false;
+  _field_parity = -1;
+  _field_parity_valid = false;
   _field_first_time = 0;
   _full_time = 0;
   _first_set = false;
@@ -86,14 +88,16 @@ bool OpticalRoiObserver::push(const OpticalLineSample &line, OpticalRoiObservati
   }
   if (!_have_field) begin_field(line);
 
+  // Parity is field identity, not merely a per-row quality flag. Poison the whole field
+  // on any unknown or contradictory row, even when that row is otherwise incomplete.
+  if (line.field_parity < 0 || line.field_parity > 1 || line.field_parity != _field_parity) {
+    _field_parity_valid = false;
+    ++_rejected;
+    return finished;
+  }
   if ((line.flags & _cfg.flags_required) != _cfg.flags_required || (line.flags & 8u) ||
       line.picture_row < _cfg.row_begin || line.picture_row >= _cfg.row_end) {
     if (line.picture_row >= _cfg.row_begin && line.picture_row < _cfg.row_end) ++_rejected;
-    return finished;
-  }
-  if (line.field_parity < 0 || line.field_parity > 1 || line.field_parity != _field_parity) {
-    _field_parity_valid = false;  // poison the whole field; partial parity mixtures are not measurable
-    ++_rejected;
     return finished;
   }
   // Decoder validity flags do not guarantee finite, correctly ordered clock values. Reject
