@@ -177,7 +177,6 @@ FusionRuntimeResult FusionLineRuntime::process(double now, std::span<uint32_t> o
     // The A decoder can finish its bank before B's decode block is consumed by the
     // shared worker. Retain A's bounded queue until the matching B head is available;
     // treating A as unmappable here would discard every A row before clock acquisition.
-    ++_diagnostics.fallback_wait_expiries;
     return none;
   }
   if (!live_calibration.valid) {
