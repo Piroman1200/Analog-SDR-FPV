@@ -40,6 +40,28 @@ class MainActivityScenariosTest : AppHarness() {
 
     private fun call(name: String, vararg args: Any?) = Call(name, args.toList())
 
+    @Test
+    fun opticalLatencyDiagnosticStartsNativeRunAndAbortsSafely() {
+        running()
+        fake.locked = true
+        advance(500)
+        showTab("Signal")
+        layOut()
+        click(control("Open optical latency test"))
+
+        val run = views().filterIsInstance<TextView>().firstOrNull { it.text == "Run target preview" }
+            ?: fail("optical target start control was not shown")
+        assertTrue(run.performClick())
+        assertEquals(call("startOpticalMeasurement", 100, 132, 8, 22), fake.last("startOpticalMeasurement"))
+        assertEquals(call("setOpticalCapture", true), fake.last("setOpticalCapture"))
+
+        val stop = views().filterIsInstance<TextView>().firstOrNull { it.text == "Stop" }
+            ?: fail("optical stop control was not shown")
+        assertTrue(stop.performClick())
+        assertEquals(call("abortOpticalMeasurement"), fake.last("abortOpticalMeasurement"))
+        assertEquals(call("setOpticalCapture", false), fake.last("setOpticalCapture"))
+    }
+
     // ------------------------------------------------------------------------------------------ 1. no adapter
     @Test
     fun launchWithNoAdapterShowsTheMenuAndAppliesTheDefaults() {
