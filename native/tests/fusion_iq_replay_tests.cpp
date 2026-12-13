@@ -119,10 +119,10 @@ bool replay_standard(const Tv &tv) {
               logged = true;
               std::fprintf(stderr,
                   "queue rejected %s row: id=%d parity=%d row=%lld src=%.9f completion=%.9f "
-                  "valid=%d pixels=%d samples=%d src_valid=%d completion_valid=%d\n",
+                  "width=%d valid=%d pixels=%d samples=%d src_valid=%d completion_valid=%d\n",
                   lane_a ? "A" : "B", line.identity_valid, line.field_parity,
                   static_cast<long long>(line.picture_row), line.source_line_time_estimate,
-                  line.row_completion_time_estimate, line.identity_valid, line.pixels != nullptr,
+                  line.row_completion_time_estimate, line.width, line.identity_valid, line.pixels != nullptr,
                   line.samples_valid, line.source_line_time_valid, line.row_completion_time_valid);
             }
           }
@@ -187,6 +187,10 @@ bool replay_standard(const Tv &tv) {
                  static_cast<unsigned long long>(first_fused_field_sequence),
                  static_cast<unsigned long long>(last_fused_field_sequence));
   }
+  std::fprintf(stderr, "queue rejection causes: A payload=%llu source-regress=%llu completion-regress=%llu; B payload=%llu source-regress=%llu completion-regress=%llu\\n",
+      static_cast<unsigned long long>(runtime.invalid_payload_a()), static_cast<unsigned long long>(runtime.source_time_regressions_a()), static_cast<unsigned long long>(runtime.completion_time_regressions_a()),
+      static_cast<unsigned long long>(runtime.invalid_payload_b()), static_cast<unsigned long long>(runtime.source_time_regressions_b()), static_cast<unsigned long long>(runtime.completion_time_regressions_b()));
+
   const bool ok = check(fe_a->stats().acquisitions > 0 && fe_a->stats().losses == 0,
                         "A decoder locks without losses") &&
                    check(fe_b->stats().acquisitions > 0 && fe_b->stats().losses == 0,
