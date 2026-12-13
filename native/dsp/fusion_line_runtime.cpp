@@ -315,7 +315,8 @@ FusionRuntimeResult FusionLineRuntime::process(double now, std::span<uint32_t> o
       result.picture_row = chosen.row->picture_row;
       result.input_generation = chosen.row->input_generation;
       result.decoder_generation = chosen.row->decoder_generation;
-      result.source_time_seconds = chosen.row->source_time_s;
+      // FrameSink timestamps use the common host clock for both fused and single-source rows.
+      result.source_time_seconds = chosen.row->arrival_time_s;
       if (!_pairer.consume_pair()) {
         ++_diagnostics.pair_rejections;
         ++_diagnostics.no_output_rows;
