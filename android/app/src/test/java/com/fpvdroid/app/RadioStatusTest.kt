@@ -43,7 +43,7 @@ class RadioStatusTest {
     @Test
     fun fusionDiagnosticsAreParsedAndSanitized() {
         val status = RadioStatus.parse("""{"fusion":{
-            "active":true,"queue_a":3,"queue_b":2,"overflow_a":4,"overflow_b":0,
+            "active":true,"clock_state":"locked","queue_a":3,"queue_b":2,"overflow_a":4,"overflow_b":0,
             "fused_rows":1200,"fallback_a_rows":18,"fallback_b_rows":9,
             "pair_rejections":3,"registration_rejections":5,"stale_fallback_rejections":7,
             "pair_skew_us":42.5,"maximum_pair_skew_us":110.0,"clock_drift_ppm":145,
@@ -52,6 +52,7 @@ class RadioStatusTest {
         }}""")
         val fusion = status.fusion!!
         assertEquals(true, fusion.active)
+        assertEquals("locked", fusion.clockState)
         assertEquals(3, fusion.queueA)
         assertEquals(4L, fusion.overflowA)
         assertEquals(1200L, fusion.fusedRows)
@@ -65,5 +66,11 @@ class RadioStatusTest {
     @Test
     fun absentFusionDiagnosticsRemainOptional() {
         assertEquals(null, RadioStatus.parse("""{"mode":"watch"}""").fusion)
+    }
+
+    @Test
+    fun unknownFusionClockStateFailsClosedToUnlocked() {
+        val fusion = RadioStatus.parse("""{"fusion":{"active":true,"clock_state":"broken"}}""").fusion!!
+        assertEquals("unlocked", fusion.clockState)
     }
 }
