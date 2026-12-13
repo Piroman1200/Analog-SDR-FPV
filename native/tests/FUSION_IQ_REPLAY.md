@@ -15,7 +15,7 @@ The two synthetic paths carry the same transmitted picture but have independentl
 - B-path callback-arrival delay: 120 microseconds; deterministic row-dependent callback jitter is applied to both paths.
 - Independent deterministic noise streams and different noise amplitudes (12 and 24 in the fixture's IQ amplitude units).
 - Slow deterministic amplitude fading with a path-specific phase offset.
-- One deliberately dropped B completed-line callback at the 50th B callback, followed by an explicit assertion that a fused output row with a later picture-row identity is emitted.
+- One deliberately dropped B completed-line callback at the 50th B callback. Recovery is asserted only when a fused output has the same B-local field sequence and parity as the dropped row, with a later picture-row identity; a later field alone cannot satisfy the assertion.
 
 The source is grayscale and has no colour burst. The test therefore disables the quality estimator's colour-validity requirement in this fixture only; production defaults are unchanged.
 
@@ -25,10 +25,10 @@ For both PAL and NTSC, the test requires:
 
 - Both FrontEnds acquire decoder lock without reported losses.
 - Both paths produce more than 100 completed rows.
-- The deliberate B callback drop occurs and a fused output row with a later picture-row identity is observed.
+- The deliberate B callback drop occurs and fused output resumes on a later picture row within that same B-local field sequence and parity.
 - Every completed row offered to the runtime is accepted (no queue rejection).
 - The live relative-clock estimator reaches its locked state.
-- The runtime emits fused rows, including a row whose picture-row identity is later than the dropped callback.
+- The runtime emits fused rows during replay and after the deliberate same-field B-row drop.
 - Both input queues remain within the configured fixed capacity.
 
 The test also checks output width and field metadata for every emitted row. A passing synthetic replay is evidence for these software invariants only; it is not calibration of a physical RTL8812BU adapter.
