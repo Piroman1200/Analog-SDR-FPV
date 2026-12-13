@@ -76,7 +76,7 @@ bool replay_standard(const Tv &tv) {
   kp::fusion::FusionRuntimeConfig config{};
   config.quality.require_colour = false;  // the deterministic grey IQ fixture has no colour burst
   kp::fusion::FusionLineRuntime runtime({}, config);
-  std::array<uint32_t, kp::fusion::kFusionLineMaxWidth> output{};
+  std::array<uint32_t, kp::kFusionLineMaxWidth> output{};
   size_t lines_a = 0, lines_b = 0, outputs = 0;
   bool dropped_b_row = false;
   constexpr size_t block_size = 4096;
