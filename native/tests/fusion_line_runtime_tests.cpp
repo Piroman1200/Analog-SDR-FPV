@@ -107,8 +107,10 @@ bool test_successful_pair_reports_registration_confidence() {
              "registration confidence is exposed")) return false;
   if (!check(std::isfinite(diag.last_registration_error),
              "registration error is exposed")) return false;
-  return check(result.output == kp::fusion::FusionRuntimeOutput::Fused,
-               "textured corresponding rows fuse successfully");
+  if (!check(result.output == kp::fusion::FusionRuntimeOutput::Fused,
+             "textured corresponding rows fuse successfully")) return false;
+  return check(std::abs(result.source_time_seconds - 20.0003) < 1e-9,
+               "fused frame timestamp uses common host callback-arrival time");
 }
 
 bool test_stale_and_future_rows_never_fallback() {
@@ -165,8 +167,9 @@ bool test_a_fallback_uses_host_arrival_not_source_clock() {
   if (!check(late.output == kp::fusion::FusionRuntimeOutput::SingleA,
              "A becomes eligible after the bounded wait using callback arrival time")) return false;
   return check(late.width == 720 && output[0] == pixels[0] &&
+               std::abs(late.source_time_seconds - 60.0002) < 1e-9 &&
                runtime.diagnostics().fallback_a_rows == 1,
-               "A fallback is copied and counted");
+               "A fallback is copied, host-timestamped and counted");
 }
 }  // namespace
 
