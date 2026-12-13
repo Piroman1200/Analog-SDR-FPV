@@ -612,6 +612,7 @@ class MainActivity : Activity(), MenuView.Listener, UsbLink.Events {
             this,
             { stopOpticalLatencyPreview() },
             { bounds -> engine.startOpticalMeasurement(bounds.rowBegin, bounds.rowEnd, bounds.binBegin, bounds.binEnd) },
+            { engine.abortOpticalMeasurement() },
             { engine.finishOpticalMeasurement() },
         ) { white, frameTimeNs, commitTimeNs ->
             engine.recordOpticalFrameCommit(white, frameTimeNs, commitTimeNs)
