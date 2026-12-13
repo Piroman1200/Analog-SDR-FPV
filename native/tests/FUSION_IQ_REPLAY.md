@@ -15,7 +15,7 @@ The two synthetic paths carry the same transmitted picture but have independentl
 - B-path callback-arrival delay: 120 microseconds; deterministic row-dependent callback jitter is applied to both paths.
 - Independent deterministic noise streams and different noise amplitudes (12 and 24 in the fixture's IQ amplitude units).
 - Slow deterministic amplitude fading with a path-specific phase offset.
-- One deliberately dropped B completed-line callback at the 50th B callback. Recovery is asserted only when a fused output has the same B-local field sequence and parity as the dropped row, with a later picture-row identity; a later field alone cannot satisfy the assertion.
+- One deliberately dropped B completed-line callback after the live relative-clock estimator has reached `Locked`, at the first B picture row at or below row 50. This leaves a meaningful same-field recovery window after clock acquisition. Recovery is asserted only when a fused output has the same B-local field sequence and parity as the dropped row, with a later picture-row identity; a later field alone cannot satisfy the assertion.
 
 The source is grayscale and has no colour burst. The test therefore disables the quality estimator's colour-validity requirement in this fixture only; production defaults are unchanged.
 
