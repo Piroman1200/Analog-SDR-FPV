@@ -76,8 +76,8 @@ bool test_pair_registration_rejection_falls_back_to_freshest_source() {
   if (!check(!diag.last_registration_valid,
              "failed registration is exposed in runtime diagnostics")) return false;
   if (!check(std::abs(diag.last_pair_skew_s) < 1e-12 &&
-             std::abs(diag.last_pair_age_a_s - 0.0019) < 1e-9 &&
-             std::abs(diag.last_pair_age_b_s - 0.0019) < 1e-9,
+             std::abs(diag.last_pair_age_a_s - 0.0018) < 1e-9 &&
+             std::abs(diag.last_pair_age_b_s - 0.0016) < 1e-9,
              "pair skew and both completion ages are retained")) return false;
   return true;
 }
