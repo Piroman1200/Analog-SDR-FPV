@@ -69,6 +69,7 @@ bool replay_standard(const Tv &tv) {
   kp::fusion::FusionLineRuntime runtime({}, config);
   std::array<uint32_t, kp::fusion::kFusionLineMaxWidth> output{};
   size_t lines_a = 0, lines_b = 0, outputs = 0;
+  bool dropped_b_row = false;
   constexpr size_t block_size = 4096;
   Path path_a(0.0, -35e-6, 0.0, 12.0, 11);
   Path path_b(3.25, 145e-6, 0.00012, 24.0, 29);
@@ -78,7 +79,12 @@ bool replay_standard(const Tv &tv) {
         kFs, 5e6, [](const Frame &) {}, DecoderOpts{}, PictureOpts{},
         [&](const CompletedLine &line) {
           ++line_count;
-          const double host_arrival = path.host_now + path.callback_delay_s;
+          if (!lane_a && !dropped_b_row && line.picture_row == 37) {
+            dropped_b_row = true;  // deterministic single-row callback loss; runtime must resynchronise
+            return;
+          }
+          const double jitter = (static_cast<int>(line.picture_row % 5) - 2) * 0.00002;
+          const double host_arrival = path.host_now + path.callback_delay_s + jitter;
           const bool accepted = lane_a ? runtime.push_a(line, host_arrival)
                                        : runtime.push_b(line, host_arrival);
           if (!accepted) std::fprintf(stderr, "queue rejected %s completed row\n", lane_a ? "A" : "B");
@@ -128,6 +134,7 @@ bool replay_standard(const Tv &tv) {
                    check(fe_b->stats().acquisitions > 0 && fe_b->stats().losses == 0,
                         "B decoder locks without losses") &&
                    check(lines_a > 100 && lines_b > 100, "both paths produce completed rows") &&
+                   check(dropped_b_row, "one B callback is dropped and recovery is exercised") &&
                    check(status.state == kp::FusionClockLockState::Locked,
                         "independent receiver timestamp clocks acquire relative lock") &&
                    check(diag.fused_rows > 0 && outputs > 0,
