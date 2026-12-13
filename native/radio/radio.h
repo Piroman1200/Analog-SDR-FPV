@@ -142,6 +142,7 @@ public:
   };
   struct FusionStatus {
     bool active = false;
+    FusionClockLockState clock_state = FusionClockLockState::Unlocked;
     size_t queue_depth_a = 0, queue_depth_b = 0;
     uint64_t overflow_a = 0, overflow_b = 0;
     fusion::FusionRuntimeDiagnostics diagnostics{};
