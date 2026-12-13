@@ -67,6 +67,43 @@ class MainActivityScenariosTest : AppHarness() {
         assertEquals(call("setOpticalCapture", false), fake.last("setOpticalCapture"))
     }
 
+
+    @Test
+    fun opticalDiagnosticAbortsWhenActivityMovesToBackground() {
+        running()
+        fake.locked = true
+        advance(500)
+        showTab("Signal")
+        layOut()
+        click(control("Open optical latency test"))
+        assertEquals(call("setOpticalCapture", true), fake.last("setOpticalCapture"))
+
+        controller.pause().stop()
+        settle()
+        assertEquals(call("abortOpticalMeasurement"), fake.last("abortOpticalMeasurement"))
+        assertEquals(call("setOpticalCapture", false), fake.last("setOpticalCapture"))
+        assertFalse("the diagnostic overlay must be removed on stop",
+            views().any { it is TextView && it.text == "Stop" })
+    }
+
+    @Test
+    fun opticalDiagnosticAbortsWhenUsbSourceIsDetached() {
+        running()
+        fake.locked = true
+        advance(500)
+        showTab("Signal")
+        layOut()
+        click(control("Open optical latency test"))
+        val device = usb.deviceList.values.single()
+
+        unplug(device)
+        settle()
+        assertEquals(call("abortOpticalMeasurement"), fake.last("abortOpticalMeasurement"))
+        assertEquals(call("setOpticalCapture", false), fake.last("setOpticalCapture"))
+        assertFalse("the diagnostic overlay must be removed after source loss",
+            views().any { it is TextView && it.text == "Stop" })
+    }
+
     // ------------------------------------------------------------------------------------------ 1. no adapter
     @Test
     fun launchWithNoAdapterShowsTheMenuAndAppliesTheDefaults() {
