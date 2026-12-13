@@ -952,6 +952,7 @@ class MainActivity : Activity(), MenuView.Listener, UsbLink.Events {
                     // (HDZero combines carrier by carrier, in its decoder: there is no figure for the two together)
                     Diversity.COMBINE -> append(each).append(if (st.hdzero) " · combined" else " · together %.0f dB".format(a.snrC))
                     Diversity.BEST -> append(each).append(" · using ").append(if (a.active == 1) "B" else "A")
+                    Diversity.FUSION -> append(each).append(" · independently decoded A/B")
                     Diversity.OFF -> {}
                 }
             }
@@ -1042,7 +1043,8 @@ class MainActivity : Activity(), MenuView.Listener, UsbLink.Events {
             when (antennas.diversity) {
                 Diversity.OFF -> "A"
                 Diversity.BEST -> if (antennas.active == 1) "B" else "A"
-                Diversity.COMBINE -> "Fusion"
+                Diversity.COMBINE -> "Combine"
+                Diversity.FUSION -> "A/B fusion"
             }
         } ?: "RX ?"
         val lines = mutableListOf("RX $receiver  ·  $channelLabel  ·  $frequency")
