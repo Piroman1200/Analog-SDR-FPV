@@ -161,7 +161,7 @@ bool test_live_clock_acquisition_consumes_matching_rows_in_lockstep() {
   }
 
   const auto lock = runtime.clock_lock_status(now);
-  if (!check(lock.state == kp::fusion::FusionClockLockState::Locked,
+  if (!check(lock.state == kp::FusionClockLockState::Locked,
              "matching rows accumulate enough observations to lock relative clocks")) return false;
   if (!check(runtime.diagnostics().clock_observations >= 8,
              "clock fit receives the required independent row observations")) return false;
@@ -219,6 +219,7 @@ int main() {
       !test_successful_pair_reports_registration_confidence() ||
       !test_stale_and_future_rows_never_fallback() ||
       !test_unlocked_live_clock_uses_b_fallback() ||
+      !test_live_clock_acquisition_consumes_matching_rows_in_lockstep() ||
       !test_missing_host_arrival_rejects_unmapped_a_fallback() ||
       !test_a_fallback_uses_host_arrival_not_source_clock()) return 1;
   std::cout << "Fusion line runtime tests passed\n";
