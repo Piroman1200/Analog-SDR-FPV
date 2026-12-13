@@ -85,7 +85,7 @@ bool replay_standard(const Tv &tv) {
   int dropped_b_field_parity = -1;
   uint64_t dropped_b_field_sequence = 0;
   bool queue_rejected = false;
-  constexpr size_t block_size = 4096;
+  constexpr size_t block_size = 512;
   Path path_a(0.0, -35e-6, 0.0, 12.0, 11);
   Path path_b(3.25, 145e-6, 0.00012, 24.0, 29);
 
