@@ -107,7 +107,7 @@ internal class OpticalLatencyOverlay(
                 return
             }
             if (!onStartMeasurement(bounds)) {
-                captureSummary = "ROI alignment found rows \${bounds.rowBegin}–\${bounds.rowEnd - 1}, bins \${bounds.binBegin}–\${bounds.binEnd - 1}, but the native measurement could not start."
+                captureSummary = "ROI alignment found rows ${bounds.rowBegin}–${bounds.rowEnd - 1}, bins ${bounds.binBegin}–${bounds.binEnd - 1}, but the native measurement could not start."
                 status.post { if (isAttachedToWindow) status.text = "$instructions\n\n$captureSummary" }
                 start.text = "Retry ROI alignment"
                 start.isEnabled = true
@@ -115,7 +115,7 @@ internal class OpticalLatencyOverlay(
                 return
             }
             alignedBounds = bounds
-            captureSummary = "ROI aligned: field rows \${bounds.rowBegin}–\${bounds.rowEnd - 1}, luma bins \${bounds.binBegin}–\${bounds.binEnd - 1}. Starting measurement sequence; keep the camera still."
+            captureSummary = "ROI aligned: field rows ${bounds.rowBegin}–${bounds.rowEnd - 1}, luma bins ${bounds.binBegin}–${bounds.binEnd - 1}. Starting measurement sequence; keep the camera still."
             status.post { if (isAttachedToWindow) status.text = "$instructions\n\n$captureSummary" }
             target.startSequence()
             start.text = "Measurement running"
@@ -184,7 +184,7 @@ internal class OpticalLatencyOverlay(
         presentationDrops = root.optLong("presentationDrops")
         val dropped = root.optLong("dropped")
         if (aligning) {
-            captureSummary = "ROI alignment in progress: \${rowsSeen} decoded rows sampled; wait for the alternating target sequence to finish."
+            captureSummary = "ROI alignment in progress: ${rowsSeen} decoded rows sampled; wait for the alternating target sequence to finish."
             val summary = "$instructions\n\n$captureSummary"
             status.post { if (isAttachedToWindow && aligning) status.text = summary }
             return
