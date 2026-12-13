@@ -56,7 +56,17 @@ class MainActivityScenariosTest : AppHarness() {
         val align = views().filterIsInstance<TextView>().firstOrNull { it.text == "Align camera ROI" }
             ?: throw AssertionError("optical ROI alignment control was not shown")
         assertEquals(call("setOpticalCapture", true), fake.last("setOpticalCapture"))
+        assertTrue(views().filterIsInstance<TextView>().any {
+            it.text.toString().contains("Do not use if you are photosensitive")
+        })
+        val rate = views().filterIsInstance<TextView>().first { it.text.toString().startsWith("Rate:") }
+        assertEquals("Rate: Standard (≤8 changes/s)", rate.text.toString())
+        assertTrue(rate.performClick())
+        assertEquals("Rate: Slow (≤4 changes/s)", rate.text.toString())
+        assertTrue(rate.performClick())
+        assertEquals("Rate: Standard (≤8 changes/s)", rate.text.toString())
         assertTrue(align.performClick())
+        assertFalse("transition rate cannot change during a sequence", rate.isEnabled)
         assertEquals("Aligning camera…", align.text.toString())
         assertNull("native measurement must wait for successful ROI alignment", fake.last("startOpticalMeasurement"))
 
@@ -67,6 +77,28 @@ class MainActivityScenariosTest : AppHarness() {
         assertEquals(call("setOpticalCapture", false), fake.last("setOpticalCapture"))
     }
 
+
+    @Test
+    fun opticalDiagnosticFailsClosedWhenHardwareAccelerationIsUnavailable() {
+        running()
+        fake.locked = true
+        advance(500)
+        showTab("Signal")
+        layOut()
+        click(control("Open optical latency test"))
+        val align = views().filterIsInstance<TextView>().first { it.text == "Align camera ROI" }
+        assertTrue(align.performClick())
+
+        // Robolectric has no hardware renderer. The target must stop with an actionable
+        // error rather than remain in an alignment state forever or fabricate a result.
+        looper.idleFor(Duration.ofMillis(500))
+        assertEquals("Retry ROI alignment", align.text.toString())
+        assertTrue(views().filterIsInstance<TextView>().any {
+            it.text.toString().contains("requires Android hardware acceleration")
+        })
+        assertEquals(call("abortOpticalMeasurement"), fake.last("abortOpticalMeasurement"))
+        assertTrue(align.isEnabled)
+    }
 
     @Test
     fun opticalDiagnosticAbortsWhenActivityMovesToBackground() {
