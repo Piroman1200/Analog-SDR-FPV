@@ -234,7 +234,8 @@ bool test_callback_arrival_freshness_is_enforced(){
 }
 }
 int main(){
- if(!test_pair_with_clock_offset_and_drift()||!test_mismatch_and_skew_drop()||\n    !test_video_standard_and_width_mismatches_are_rejected()||
+ if(!test_pair_with_clock_offset_and_drift()||!test_mismatch_and_skew_drop()||
+    !test_video_standard_and_width_mismatches_are_rejected()||
     !test_standard_parity_vswitch_and_generation_are_not_crossmatched()||
     !test_queue_is_bounded_and_validates_input()||!test_generation_change_flushes_both_queues()||
     !test_generation_change_is_signalled_when_new_row_overflows()||
