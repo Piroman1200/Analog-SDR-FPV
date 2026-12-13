@@ -48,7 +48,7 @@ internal class OpticalLatencyOverlay(
         setBackgroundColor(0xCC101418.toInt())
     }
     private val start = TextView(context).apply {
-        text = "Run target preview"
+        text = "Start optical measurement"
         textSize = 15f
         setTextColor(Color.BLACK)
         gravity = android.view.Gravity.CENTER
@@ -150,7 +150,7 @@ internal class OpticalLatencyOverlay(
             "$synchronizedRows sync-locked; $validPixelRows with valid pixels; " +
             "$timestampedRows with both decoder timestamps; $dropped decoder drops. " +
             "$frameCommits target frame commits; $presentationDrops commit-queue drops. " +
-            "Presentation timestamp: unavailable (HWUI frame-commit proxy only, not scanout), so no latency value is produced."
+            "HWUI frame-commit proxy only (not panel scanout); start a bounded run to calculate an optical-loopback estimate."
         val summary = "$instructions\n\n$captureSummary"
         status.post { if (isAttachedToWindow && !resultDisplayed) status.text = summary }
     }
