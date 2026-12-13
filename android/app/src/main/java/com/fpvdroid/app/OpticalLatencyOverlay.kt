@@ -61,8 +61,24 @@ internal class OpticalLatencyOverlay(
         isFocusable = true
         setOnClickListener {
             resultDisplayed = false
+            val previousBounds = alignedBounds
+            if (previousBounds != null) {
+                // Repeated samples in this overlay session must reuse the calibrated ROI and
+                // the same native accumulator. Re-opening the diagnostic performs a new alignment.
+                if (!onStartMeasurement(previousBounds)) {
+                    captureSummary = "The measurement could not restart with the previously aligned ROI."
+                    status.text = "$instructions\n\n$captureSummary"
+                    return@setOnClickListener
+                }
+                captureSummary = "Running another sample with aligned rows ${previousBounds.rowBegin}–${previousBounds.rowEnd - 1}, bins ${previousBounds.binBegin}–${previousBounds.binEnd - 1}. Keep the camera still."
+                status.text = "$instructions\n\n$captureSummary"
+                target.startSequence()
+                text = "Sequence running"
+                isEnabled = false
+                alpha = 0.65f
+                return@setOnClickListener
+            }
             alignment = OpticalRoiAlignment()
-            alignedBounds = null
             aligning = true
             captureSummary = "Aligning: hold the camera steady while the target alternates black and white."
             status.text = "$instructions\n\n$captureSummary"
