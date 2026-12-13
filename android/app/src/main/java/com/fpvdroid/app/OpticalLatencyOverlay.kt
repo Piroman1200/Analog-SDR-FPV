@@ -145,7 +145,10 @@ internal class OpticalLatencyOverlay(
         // Discard any partial native run so retries cannot inherit stale transitions or ROI data.
         onAbortMeasurement()
         captureSummary = message
-        status.post { if (isAttachedToWindow) status.text = "$instructions\n\n$captureSummary" }
+        // TargetView dispatches all failures on the main looper (its handler, Choreographer,
+        // and SurfaceControl executor are main-thread bound). Update synchronously so a detached
+        // View.post queue cannot swallow the only actionable failure message.
+        if (isAttachedToWindow) status.text = "$instructions\n\n$captureSummary"
         start.text = if (alignedBounds == null) "Retry ROI alignment" else "Retry measurement"
         start.isEnabled = true
         start.alpha = 1f
