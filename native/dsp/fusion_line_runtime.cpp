@@ -26,11 +26,7 @@ FusionLineRuntime::Candidate FusionLineRuntime::candidate(
       !row->samples_valid || !row->hsync_locked || row->holdover ||
       !std::isfinite(row->completion_time_s) || !std::isfinite(now)) return out;
 
-  const double completion = is_a
-      ? (_a_to_b.valid ? _a_to_b.to_common(row->completion_time_s)
-                       : (_config.allow_unaligned_a_fallback ? row->completion_time_s
-                                                             : std::numeric_limits<double>::quiet_NaN()))
-      : row->completion_time_s;
+  const double completion = row->arrival_time_s;  // common host clock, independent of source clock calibration
   if (!std::isfinite(completion) || completion > now) return out;
   const double age = now - completion;
   if (age > _config.max_single_age_seconds) return out;
@@ -55,7 +51,7 @@ bool FusionLineRuntime::copy_candidate(const Candidate &c, std::span<uint32_t> o
   result.input_generation = c.row->input_generation;
   result.decoder_generation = c.row->decoder_generation;
   result.source_time_seconds = source == FusionRuntimeOutput::SingleA
-      ? (_a_to_b.valid ? _a_to_b.to_common(c.row->source_time_s) : c.row->source_time_s)
+      ? (_a_to_b.valid ? _a_to_b.to_common(c.row->source_time_s) : c.row->arrival_time_s)
       : c.row->source_time_s;
   return true;
 }
@@ -71,11 +67,7 @@ FusionRuntimeResult FusionLineRuntime::fallback(double now, std::span<uint32_t> 
     const bool malformed = !row->valid || row->width <= 0 ||
         row->width > kFusionLineMaxWidth || !row->samples_valid ||
         !row->hsync_locked || row->holdover || !std::isfinite(row->completion_time_s);
-    const double completion = is_a
-        ? (_a_to_b.valid ? _a_to_b.to_common(row->completion_time_s)
-                         : (_config.allow_unaligned_a_fallback ? row->completion_time_s
-                                                               : std::numeric_limits<double>::quiet_NaN()))
-        : row->completion_time_s;
+    const double completion = row->arrival_time_s;  // age is measured in the host clock, never a receiver-local clock
     // Keep future rows until their timestamp enters the current clock domain. Permanently
     // unusable or expired rows are removed so they cannot pin newer rows behind them.
     if (malformed || !std::isfinite(completion) || now - completion > _config.max_single_age_seconds) {
@@ -181,15 +173,12 @@ FusionRuntimeResult FusionLineRuntime::process(double now, std::span<uint32_t> o
     live_calibration = _live_clock.calibration(now);
   }
   if (!live_calibration.valid && _a.front() && !_b.front()) {
-    // The A decoder can finish its bank before B's decode block is consumed by the
-    // shared worker. Retain A's bounded queue until the matching B head is available.
-    // In the RTL8812BU topology both raw lanes carry the same host steady-clock bank
-    // timestamps, so after the bounded pair wait A may safely provide single-source
-    // output even while the differential decoder-path offset is still being learned.
+    // The A decoder can finish before B's callback is consumed. Hold its bounded queue
+    // briefly, then use host callback-arrival time for freshness; this does not assume
+    // that the receiver-local source clocks are shared or phase coherent.
     const auto *a_head = _a.front();
-    const double age = now - a_head->completion_time_s;
-    if (!_config.allow_unaligned_a_fallback || !std::isfinite(age) ||
-        age < _config.max_pair_wait_seconds) return none;
+    const double age = now - a_head->arrival_time_s;
+    if (!std::isfinite(age) || age < _config.max_pair_wait_seconds) return none;
     auto result = fallback(now, output, true);
     if (result.output == FusionRuntimeOutput::None) ++_diagnostics.no_output_rows;
     return result;
