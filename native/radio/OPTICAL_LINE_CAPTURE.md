@@ -8,7 +8,7 @@ This document describes the current bounded Android/JNI path for the LAT-001 opt
 - The decoder's CompletedLine callback copies metadata and 32 horizontal luma-bin averages into a fixed 4096-record SPSC queue. It performs no JNI call, heap allocation, or wait.
 - A dedicated Android HandlerThread serially drains batches (up to 2048 records per poll); JSON formatting and JNI allocation occur on that worker, not the UI or decoder thread.
 - JNI feeds the same drained records into OpticalMeasurement, which joins the ROI observer to independent first-change and full-ROI correlators.
-- The PRBS target records only actual state changes after Android's ViewTreeObserver.registerFrameCommitCallback.
+- The PRBS target records only actual state changes. API 35+ uses a SurfaceFlinger transaction-completed present fence synchronized to the target View draw when supported; the HWUI frame-commit callback is the explicit fallback.
 - Stop, source loss, activity stop/destruction and radio close disable capture and abort the active measurement. The normal single-receiver display path is unchanged.
 
 ## Current ROI and metric semantics
@@ -40,7 +40,7 @@ The target transition timestamp uses the SurfaceFlinger present fence on API 35+
 
 On older Android versions or devices without a valid present fence, the app falls back to System.nanoTime() in the HWUI frame-commit callback. The Choreographer frame/vsync timestamp is retained for diagnostics. A run must use one timestamp source consistently: if a device changes between present-fence and commit-proxy timestamps mid-run, the native coordinator rejects that run rather than mixing their offsets.
 
-Consequently, all reported values are labelled **optical loopback** and include uncertainty from display refresh/scanout, camera exposure/rolling shutter, analog transmission, receiver/demodulation, decoder line-time estimates and the frame-commit proxy. They must not be described as pure decoder latency or precise glass-to-glass latency.
+Consequently, all reported values are labelled **optical loopback** and include uncertainty from display refresh/scanout and compositor-to-photon timing, camera exposure/rolling shutter, analog transmission, receiver/demodulation, and decoder line-time estimates. Fallback devices also include the HWUI commit-proxy uncertainty. They must not be described as pure decoder latency or precise glass-to-glass latency.
 
 ## Remaining acceptance work
 
