@@ -65,6 +65,8 @@ class MainActivityScenariosTest : AppHarness() {
         assertTrue(stop.performClick())
         assertEquals(call("abortOpticalMeasurement"), fake.last("abortOpticalMeasurement"))
         assertEquals(call("setOpticalCapture", false), fake.last("setOpticalCapture"))
+        assertTrue("the menu is restored after leaving the diagnostic", menu.isOpen)
+        assertFalse("the diagnostic overlay is removed", views().any { it is TextView && it.text == "Stop" })
     }
 
 
