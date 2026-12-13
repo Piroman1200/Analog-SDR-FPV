@@ -169,10 +169,10 @@ FusionRuntimeResult FusionLineRuntime::process(double now, std::span<uint32_t> o
           const bool copied = chosen.valid && copy_candidate(
               chosen, std::span<uint32_t>(_staging), result,
               choose_a ? FusionRuntimeOutput::SingleA : FusionRuntimeOutput::SingleB);
-          // Matching rows are also clock-calibration observations. Consume them even
-          // before either decoder is display-eligible (for example, while horizontal
-          // sync is still acquiring); otherwise an ineligible first row pins both SPSC
-          // queues and prevents later locked rows from ever reaching the estimator.
+          // Consume corresponding rows even when neither decoder is display-eligible
+          // (for example, while horizontal sync is still acquiring). The clock estimator
+          // deliberately rejects unlocked rows; retaining them would pin both SPSC queues
+          // and prevent later locked rows from reaching the estimator.
           if (_a.generation_epoch() != process_a_epoch ||
               _b.generation_epoch() != process_b_epoch ||
               !_a.pop_if_generation_epoch(process_a_epoch) ||
