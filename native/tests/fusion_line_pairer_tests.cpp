@@ -117,8 +117,8 @@ bool test_generation_change_is_signalled_when_new_row_overflows(){
             "out-of-band generation epoch flushes stale queued rows")) return false;
   if(!check(a.size()==0 && b.size()==0,"both queues flushed on dropped boundary row")) return false;
   // A subsequent row from the new generation can pair with a fresh row from the unchanged peer.
-  if(!check(push(a, line(px,1.001,2,0,false,false,3,1)) &&
-            push(b, line(px,10.001,2,0,false,false,2,1)),"post-boundary rows accepted")) return false;
+  if(!check(push(a, line(px,1.001,2,0,false,false,3,1), 10.0012) &&
+            push(b, line(px,10.001,2,0,false,false,2,1), 10.0013),"post-boundary rows accepted")) return false;
   return check(p.next(10.01,out)==kp::FusionPairStatus::Pair,
                "stable rows pair after overflowed generation boundary");
 }
