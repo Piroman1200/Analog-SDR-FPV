@@ -138,8 +138,36 @@ FusionRuntimeResult FusionLineRuntime::process(double now, std::span<uint32_t> o
       if (same_identity) {
         if (_live_clock.observe(*a_head, *b_head, now)) ++_diagnostics.clock_observations;
         else ++_diagnostics.clock_rejections;
-        // Keep both heads available for the clock fit. If lock is not ready, fallback()
-        // may publish one source using host arrival time, but never pairs source clocks.
+        // Until the relative source-clock mapping is trustworthy, never pass these
+        // timestamps to the pairer. Still advance both matching queue heads together:
+        // publishing only one and popping only that lane would permanently offset the
+        // queues, so subsequent rows could no longer train the clock estimator.
+        live_calibration = _live_clock.calibration(now);
+        if (!live_calibration.valid) {
+          // A callback timestamp in the future is not stale; wait for the host clock
+          // to catch up rather than dropping a row that may become eligible.
+          if (a_head->arrival_time_s > now || b_head->arrival_time_s > now) return none;
+          const Candidate a = candidate(a_head, now);
+          const Candidate b = candidate(b_head, now);
+          const bool choose_a = a.valid && (!b.valid || a.common_completion_time >= b.common_completion_time);
+          const Candidate &chosen = choose_a ? a : b;
+          FusionRuntimeResult result{};
+          const bool copied = chosen.valid && copy_candidate(
+              chosen, output, result,
+              choose_a ? FusionRuntimeOutput::SingleA : FusionRuntimeOutput::SingleB);
+          // Both heads describe the same decoded row identity. Consume them as one
+          // acquisition sample even when one lane is unsuitable for display.
+          _a.pop();
+          _b.pop();
+          if (!copied) {
+            ++_diagnostics.no_output_rows;
+            return none;
+          }
+          result.source_age_seconds = now - chosen.common_completion_time;
+          if (choose_a) ++_diagnostics.fallback_a_rows;
+          else ++_diagnostics.fallback_b_rows;
+          return result;
+        }
       } else {
         ++_diagnostics.clock_rejections;
         if (a_head->pal == b_head->pal &&
