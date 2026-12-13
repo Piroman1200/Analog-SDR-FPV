@@ -335,6 +335,13 @@ internal class OpticalLatencyOverlay(
                 failRun("Presentation callback timed out. No latency result was produced; check display acceleration and retry.")
             }
         }
+        // Some devices/test environments never dispatch the first Choreographer or frame-commit
+        // callback. Bound that startup phase too; otherwise the UI can remain in "Aligning" forever.
+        private val startupWatchdog = Runnable {
+            if (running && acceptedTransitions == 0 && pendingTransitionId == 0L) {
+                failRun("The display did not deliver an initial presentation callback. No latency result was produced; check hardware acceleration and retry.")
+            }
+        }
         private val requiredTransitions = 56
         private val transition = object : Runnable {
             override fun run() {
@@ -373,6 +380,7 @@ internal class OpticalLatencyOverlay(
                             return
                         }
                         sequencePresentFence = presentFence
+                        handler.removeCallbacks(startupWatchdog)
                         onFrameCommit(committedState, frameTimeNs, presentationTimeNs, presentFence)
                         acceptedTransitions++
                         if (acceptedTransitions >= requiredTransitions) {
@@ -452,6 +460,8 @@ internal class OpticalLatencyOverlay(
             pendingTransitionId = 0L
             sequencePresentFence = null
             handler.removeCallbacks(transitionWatchdog)
+            handler.removeCallbacks(startupWatchdog)
+            handler.postDelayed(startupWatchdog, 2_000L)
             rng = 0x6D2B79F5
             white = false
             invalidate()
@@ -473,6 +483,7 @@ internal class OpticalLatencyOverlay(
             pendingTransitionId = 0L
             handler.removeCallbacks(transition)
             handler.removeCallbacks(transitionWatchdog)
+            handler.removeCallbacks(startupWatchdog)
             onRunError(message)
         }
 
@@ -482,6 +493,7 @@ internal class OpticalLatencyOverlay(
             pendingTransitionId = 0L
             handler.removeCallbacks(transition)
             handler.removeCallbacks(transitionWatchdog)
+            handler.removeCallbacks(startupWatchdog)
             white = true
             invalidate()
         }
