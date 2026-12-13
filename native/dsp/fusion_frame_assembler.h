@@ -22,7 +22,7 @@ class FusionFieldAssembler {
   void prepare() { _pixels.resize(static_cast<std::size_t>(kFusionLineMaxWidth) * 576u); }
 
   bool push(const FusionRuntimeResult &result, const uint32_t *pixels,
-            const FrameSink &sink) noexcept {
+            const FrameSink &sink, bool strips = true) noexcept {
     if (result.output == FusionRuntimeOutput::None || !pixels || !sink ||
         result.width <= 0 || result.width > kFusionLineMaxWidth ||
         result.field_parity < 0 || result.field_parity > 1 ||
@@ -57,6 +57,9 @@ class FusionFieldAssembler {
       _input_generation = result.input_generation;
       _decoder_generation = result.decoder_generation;
       _next_row = 0;
+      _strips = strips;
+      _first_time = result.source_time_seconds;
+      _last_time = result.source_time_seconds;
       _active = true;
       const std::size_t count = static_cast<std::size_t>(_width) * _height;
       if (_pixels.size() < count) return false;
@@ -75,12 +78,22 @@ class FusionFieldAssembler {
     std::copy_n(pixels, _width, _pixels.begin() + row * stride);
     std::copy_n(pixels, _width, _pixels.begin() + (row + 1u) * stride);
 
-    Frame frame{reinterpret_cast<const uint8_t *>(_pixels.data()), _width, _height,
-                static_cast<int>(row), static_cast<int>(row + 2u),
-                LineTimes{result.source_time_seconds, result.source_time_seconds}};
-    sink(frame);
+    _last_time = result.source_time_seconds;
+    if (_strips) {
+      Frame frame{reinterpret_cast<const uint8_t *>(_pixels.data()), _width, _height,
+                  static_cast<int>(row), static_cast<int>(row + 2u),
+                  LineTimes{result.source_time_seconds, result.source_time_seconds}};
+      sink(frame);
+    }
     ++_next_row;
-    if (_next_row == field_rows) _active = false;
+    if (_next_row == field_rows) {
+      if (!_strips) {
+        Frame frame{reinterpret_cast<const uint8_t *>(_pixels.data()), _width, _height, 0, _height,
+                    LineTimes{_first_time, _last_time}};
+        sink(frame);
+      }
+      _active = false;
+    }
     return true;
   }
 
@@ -90,7 +103,8 @@ class FusionFieldAssembler {
  private:
   std::vector<uint32_t> _pixels;  // grows only on the first field/width, never in the row hot path
   int _width = 0, _height = 0, _next_row = 0, _field_parity = -1;
-  bool _pal = false, _active = false;
+  bool _pal = false, _active = false, _strips = true;
+  double _first_time = 0, _last_time = 0;
   uint64_t _field_sequence = 0, _input_generation = 0, _decoder_generation = 0;
 };
 
