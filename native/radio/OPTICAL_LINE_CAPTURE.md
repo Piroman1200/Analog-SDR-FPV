@@ -1,64 +1,48 @@
-# Optical decoded-line capture bridge
+# Optical decoded-line measurement bridge
 
-This is the bounded Android-facing input bridge for the optical loopback diagnostic. It does **not** calculate or report latency by itself.
+This document describes the current bounded Android/JNI path for the LAT-001 optical loopback diagnostic. The implementation is connected end to end in software, but its result remains a **line-quantized optical-loopback estimate**, not a calibrated panel-scanout or glass-to-glass measurement.
 
-## Lifecycle
+## Capture and lifecycle
 
-- Capture is disabled by default.
-- Android calls `Engine.setOpticalCapture(true)` only while the diagnostic is active.
-- The decoder checks an atomic enable flag before doing line-observation work. Normal viewing therefore does not calculate line timestamps or luma bins for this diagnostic.
-- Android polls `Engine.opticalLines(maxRows)`; JSON formatting and JNI allocation happen on the polling thread, never in the decoder callback.
-- Disable capture on stop, source loss, activity teardown or radio close.
+- Capture is disabled by default and enabled only while the opt-in diagnostic is open.
+- The decoder's CompletedLine callback copies metadata and 32 horizontal luma-bin averages into a fixed 4096-record SPSC queue. It performs no JNI call, heap allocation, or wait.
+- A dedicated Android HandlerThread serially drains batches (up to 2048 records per poll); JSON formatting and JNI allocation occur on that worker, not the UI or decoder thread.
+- JNI feeds the same drained records into OpticalMeasurement, which joins the ROI observer to independent first-change and full-ROI correlators.
+- The PRBS target records only actual state changes after Android's ViewTreeObserver.registerFrameCommitCallback.
+- Stop, source loss, activity stop/destruction and radio close disable capture and abort the active measurement. The normal single-receiver display path is unchanged.
 
-## Bounded data path
+## Current ROI and metric semantics
 
-The decoder callback is a single producer. JNI polling is the single consumer. A fixed 256-row SPSC queue copies a compact record and never waits. To keep the UI polling path bounded, the producer records one in every sixteen decoder lines; intentional decimation is not counted as a drop. When the queue is full or a sampled row is invalid, it drops that row and increments `dropped`; it never overwrites unread data or blocks decoding.
+The current UI uses a fixed, documented ROI because guided alignment/automatic target localization is not implemented yet:
 
-Each record contains (at a 1:16 line sampling stride):
+- Field-local decoded picture rows [100, 132).
+- Horizontal luma bins [8, 22) out of 32. This ends before the lower-right live-video inset.
+- Each field must provide all 32 distinct rows with valid identity, sync, samples, timestamps and consistent known parity. Mixed/unknown parity, duplicates, stale/invalid rows and undecided luminance are rejected.
 
-- Input-stream and decoder-instance generations, field sequence, decoder line index, picture row and field parity.
-- PAL/NTSC indication and validity flags (identity, hsync lock, holdover, pixel samples, source-line time and row-completion time).
-- Sixteen horizontal average-luminance bins sampled from the decoded RGBX row.
+The two displayed measurements are deliberately named to avoid overstating their precision:
 
-The bins preserve enough spatial information for Android-side target-region guidance and coarse patch classification without copying a full decoded frame or line.
+- **First changed row (line-quantized):** earliest source-line timestamp among accepted ROI rows showing the new target state. The 32 horizontal bins do not provide horizontal pixel timing, so this is not pixel-accurate first-pixel latency.
+- **Full ROI within one field:** latest row-completion timestamp after all required rows in one field agree on the new state. This is not a reconstructed two-field full-frame completion metric. A parity-aware two-field assembler is still required before claiming full-frame latency.
 
-## Timestamp semantics and limitations
+The PRBS run records 56 actual state transitions. The correlator searches a bounded delay window and rejects low-agreement or ambiguous peaks. Accepted repeated runs accumulate bounded per-metric samples and report median, MAD and a normal-equivalent 95% spread (2.96 × MAD). Agreement and peak margin are correlation-quality diagnostics, not calibrated statistical confidence intervals.
 
-Both timestamps are estimates in the native steady-clock domain:
+## Timestamp semantics
 
-- `sourceLineTimeS`: tracked source-line origin estimate, not a measured hsync edge.
-- `rowCompletionTimeS`: newest source-sample time used when the decoded row became available.
+Decoder timestamps are native steady-clock estimates:
 
-They are distinct and must not be interchanged. A missing timestamp is encoded as zero and its validity bit is clear. Decoder generations must be checked before combining records across restarts.
+- sourceLineTimeS: tracked source-line origin estimate, not a measured hsync edge.
+- rowCompletionTimeS: newest source-sample time used when the decoded row became available.
 
-The integer `flags` bitfield is: bit 0 PAL; bit 1 runtime identity valid; bit 2 hsync locked; bit 3 holdover; bit 4 all output pixels have source samples; bit 5 source-line timestamp valid; bit 6 row-completion timestamp valid.
+The target transition timestamp is sampled with Java System.nanoTime() in the HWUI frame-commit callback. Android's monotonic clock shares the CLOCK_MONOTONIC domain used by native steady_clock decoder timestamps. This is a frame-commit proxy: HWUI submission does not prove when the panel emitted the target pixels. The Choreographer frame/vsync timestamp is retained for diagnostics but is not substituted for scanout time.
 
-Sixteen bins are not pixel-resolved observations. They cannot establish pixel-accurate first-pixel latency, and a row timestamp cannot by itself prove full-frame ROI completion. Android must still align/validate the target region, establish the display's actual presentation timestamp for each emitted transition, and explicitly report frame/line quantization and uncertainty. Until those paths are connected and physically validated, this bridge is telemetry only and must not produce a latency result.
+Consequently, all reported values are labelled **optical loopback** and include uncertainty from display refresh/scanout, camera exposure/rolling shutter, analog transmission, receiver/demodulation, decoder line-time estimates and the frame-commit proxy. They must not be described as pure decoder latency or precise glass-to-glass latency.
 
-## Android target frame-commit timestamps
+## Remaining acceptance work
 
-The optical overlay now changes target state from a `Choreographer` frame callback and registers a
-`ViewTreeObserver.registerFrameCommitCallback` for that frame. The callback fires after HWUI has
-committed the target frame. The callback samples Java `System.nanoTime()` immediately and passes it through JNI as
-`commitTimeNs`; Android's monotonic clock shares the `CLOCK_MONOTONIC` domain used by native
-`steady_clock` decoder timestamps. The accompanying `frameTimeNs` is Android's Choreographer
-frame/vsync timestamp.
+- Add guided ROI alignment or validated automatic target localization; the current fixed field-row ROI may not match every camera framing or decoder standard.
+- Implement parity-aware two-field ROI reconstruction before reporting true full-frame completion.
+- Obtain a trustworthy app-window present-fence/panel presentation timestamp where supported, or explicitly characterize the frame-commit proxy's uncertainty on each device.
+- Add broader Android UI/lifecycle tests for source loss, interruption, repeated runs and restoration, then run exact-head Android/native CI.
+- Perform physical bench validation with the actual camera, display, receiver and decoder chain. Repeat runs and document accuracy and uncertainty. Synthetic tests do not establish physical measurement accuracy.
 
-These are **frame-commit timestamps, not physical display-present/scanout timestamps**. HWUI's commit
-means the frame was submitted by the hardware renderer; it does not prove when the panel emitted the
-target pixels. The callback is only available for the hardware-accelerated view path (the app's normal
-window). No latency correlator may treat this timestamp as photon time without adding the display
-scanout/refresh uncertainty. The native bridge retains up to 128 events and counts overflow; polling
-drains them alongside decoder telemetry. Capture is reset/enabled only for the diagnostic.
-
-This is a usable monotonic presentation-boundary proxy for subsequent integration, but devices that
-need true display-present timing still require a platform API exposing actual present-fence/present
-timestamps for the app window surface. The EGL frame-timestamp extension currently used by the native
-video SurfaceView measures a different surface and cannot be substituted for the overlay's target.
-
-
-## Current observer semantics (2026-12-13)
-
-The active observer consumes every captured decoded line (the current queue is 4096 records, each with 32 horizontal luma bins; the older 1:16 / 256-row description above is stale). The picture_row coordinate is field-local and restarts for each field. field_parity must be known (0 or 1) and identical for every accepted row in a field; an unknown or mixed-parity field is rejected as a whole. A source/decoder generation change also invalidates the established target state.
-
-The observer full_valid observation means the configured ROI was consistently covered within one field. It is not a reconstructed two-field frame. The correlator's legacy metric name full_frame must not be presented to users as a complete reconstructed frame until a parity-aware two-field assembler exists. Likewise, first_valid is earliest changed-row evidence from 32 horizontal luma bins, not a horizontal pixel timestamp; it is line-quantized and must be labelled accordingly. No physical latency accuracy is established by these software tests.
+No third-party source or algorithm is reused in this measurement bridge.
