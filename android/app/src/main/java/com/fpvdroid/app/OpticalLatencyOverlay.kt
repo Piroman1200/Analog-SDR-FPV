@@ -39,7 +39,7 @@ internal class OpticalLatencyOverlay(
     private var timestampedRows = 0L
     private var frameCommits = 0L
     private var presentationDrops = 0L
-    private var resultDisplayed = false
+    @Volatile private var resultDisplayed = false
     private val status = TextView(context).apply {
         text = "$instructions\n\n$captureSummary"
         setTextColor(Color.WHITE)
@@ -152,7 +152,7 @@ internal class OpticalLatencyOverlay(
             "$frameCommits target frame commits; $presentationDrops commit-queue drops. " +
             "Presentation timestamp: unavailable (HWUI frame-commit proxy only, not scanout), so no latency value is produced."
         val summary = "$instructions\n\n$captureSummary"
-        status.post { if (isAttachedToWindow) status.text = summary }
+        status.post { if (isAttachedToWindow && !resultDisplayed) status.text = summary }
     }
 
     fun updateCaptureError() {
