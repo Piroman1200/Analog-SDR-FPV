@@ -958,8 +958,12 @@ class MainActivity : Activity(), MenuView.Listener, UsbLink.Events {
                 } else append(" · clock acquiring")
                 if (f.registrationValid) append(" · registration ${"%.0f".format(f.registrationConfidence * 100)}%")
                 if (f.overflowA + f.overflowB > 0) append(" · queue overflows ${f.overflowA + f.overflowB}")
-                if (f.pairRejections + f.registrationRejections + f.staleRejections > 0) {
+                if (f.pairRejections + f.registrationRejections + f.staleRejections + f.skewRejections + f.mismatchRejections + f.invalidClockRejections + f.holdoverRejections > 0) {
                     append("\nFusion rejects: ${f.pairRejections} pair · ${f.registrationRejections} registration · ${f.staleRejections} stale")
+                    append(" · ${f.skewRejections} skew · ${f.mismatchRejections} mismatch · ${f.invalidClockRejections} clock · ${f.holdoverRejections} holdover")
+                }
+                if (f.fallbackWaitExpiries + f.fallbackWithoutSource + f.registrationFallbacks > 0) {
+                    append("\nFallback: ${f.fallbackWaitExpiries} wait expiries · ${f.registrationFallbacks} registration · ${f.fallbackWithoutSource} no eligible source")
                 }
             }
             st.antennas?.let { a ->
