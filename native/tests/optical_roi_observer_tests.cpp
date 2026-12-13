@@ -104,6 +104,25 @@ bool mixed_or_unknown_field_parity_is_rejected() {
   return check(!out.first_valid && !out.full_valid, "unknown field parity cannot produce a latency observation");
 }
 
+
+bool alternating_field_parity_is_supported() {
+  kp::OpticalRoiObserver o(cfg());
+  kp::OpticalRoiObservation out;
+  for (int r = 100; r < 132; ++r) {
+    auto sample = line(1, r, 230, 1.00 + (r - 100) * 64e-6);
+    sample.field_parity = 0;
+    o.push(sample, out);
+  }
+  for (int r = 100; r < 132; ++r) {
+    auto sample = line(2, r, 230, 1.02 + (r - 100) * 64e-6);
+    sample.field_parity = 1;  // PAL/NTSC interlaced fields alternate parity.
+    o.push(sample, out);
+  }
+  o.push(line(3, 100, 230, 1.04), out);
+  return check(out.full_valid && out.full_white && out.first_valid,
+               "parity may alternate between fields while remaining consistent within each field");
+}
+
 bool invalid_config_rejected() {
   auto c = cfg(); c.black_max = 200; c.white_min = 100;
   auto d = cfg(); d.bin_end = 40;
@@ -154,6 +173,7 @@ int main() {
   ok = undecided_missing_and_flagged_rows_are_omitted() && ok;
   ok = generation_change_drops_established_state() && ok;
   ok = mixed_or_unknown_field_parity_is_rejected() && ok;
+  ok = alternating_field_parity_is_supported() && ok;
   ok = invalid_config_rejected() && ok;
   ok = end_to_end_synthetic_pal_fields_recover_delay() && ok;
   if (!ok) return 1;
