@@ -51,7 +51,8 @@ bool FusionLineRuntime::copy_candidate(const Candidate &c, std::span<uint32_t> o
   result.picture_row = c.row->picture_row;
   result.input_generation = c.row->input_generation;
   result.decoder_generation = c.row->decoder_generation;
-  result.source_time_seconds = c.row->source_time_s;
+  result.source_time_seconds = source == FusionRuntimeOutput::SingleA
+      ? _a_to_b.to_common(c.row->source_time_s) : c.row->source_time_s;
   return true;
 }
 
