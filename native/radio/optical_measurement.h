@@ -30,7 +30,7 @@ class OpticalMeasurement {
   // Actual display-presented state change, monotonic seconds in the decoder's steady_clock domain.
   // Android must say whether its timestamp is a true present time or only an HWUI frame-commit proxy;
   // that labelling is the caller's responsibility (this class cannot tell).
-  bool record_presented(double presented_s, bool white);
+  bool record_presented(double presented_s, bool white, bool present_fence = false);
   // Decoder order. Routes any finished field to the session's first-pixel / full-frame correlators.
   void push_line(const OpticalLineSample &line);
   // Evaluate the run; true if at least one metric was valid. Then start a fresh run.
@@ -54,6 +54,8 @@ class OpticalMeasurement {
   int8_t _pending_parity = -1;
   bool _pending_white = false;
   double _pending_completion_s = 0;
+  bool _presentation_source_set = false, _presentation_source_fence = false;
+  bool _presentation_source_mismatch = false;
   void next_run();
   void consume_observation(const OpticalRoiObservation &observation);
 };
