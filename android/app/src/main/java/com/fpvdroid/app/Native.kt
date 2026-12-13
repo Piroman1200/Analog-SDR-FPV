@@ -92,6 +92,11 @@ interface Engine {
     fun setOpticalCapture(enabled: Boolean) {}
     /** Drain compact decoded-line and target frame-commit telemetry. */
     fun opticalLines(maxRows: Int = 64): String = "{}"
+    /**
+     * Feed up to [maxRows] decoder lines and all pending frame commits to the native optical measurement and return its
+     * small status as JSON (ROI, coverage, run counts, median/MAD). No per-row data crosses JNI.
+     */
+    fun opticalPump(maxRows: Int = 512): String = "{}"
     /** Record a target transition after Android reports its hardware-renderer frame commit. */
     fun recordOpticalFrameCommit(white: Boolean, frameTimeNs: Long, commitTimeNs: Long) {}
     /** The Surface to draw on (null: it is going away; returns once nothing draws on the old one). */
@@ -171,6 +176,7 @@ object Native : Engine {
     external override fun status(): String
     external override fun setOpticalCapture(enabled: Boolean)
     external override fun opticalLines(maxRows: Int): String
+    external override fun opticalPump(maxRows: Int): String
     external override fun recordOpticalFrameCommit(white: Boolean, frameTimeNs: Long, commitTimeNs: Long)
     external override fun setSurface(surface: Surface?)
     external override fun redraw()

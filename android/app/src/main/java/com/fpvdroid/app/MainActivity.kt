@@ -76,7 +76,7 @@ class MainActivity : Activity(), MenuView.Listener, UsbLink.Events {
                 // backlog cannot grow without bound between polls.
                 var batches = 0
                 while (batches++ < OPTICAL_MAX_BATCHES_PER_POLL &&
-                    overlay.updateCapture(engine.opticalLines(OPTICAL_BATCH_ROWS)) >= OPTICAL_BATCH_ROWS) { }
+                    overlay.updateMeasurement(engine.opticalPump(OPTICAL_BATCH_ROWS)) >= OPTICAL_BATCH_ROWS) { }
             } catch (e: Exception) {
                 overlay.updateCaptureError()
                 engine.log("optical: decoder telemetry poll failed ($e)")
@@ -612,7 +612,7 @@ class MainActivity : Activity(), MenuView.Listener, UsbLink.Events {
         engine.setOpticalCapture(true)
         ui.removeCallbacks(opticalPoll)
         ui.post(opticalPoll)
-        engine.log("optical: target preview opened; decoder telemetry enabled, measurement is not connected")
+        engine.log("optical: target preview opened; native ROI calibration and measurement started")
     }
 
     private fun stopOpticalLatencyPreview() {

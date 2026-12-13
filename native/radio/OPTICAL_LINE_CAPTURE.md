@@ -55,3 +55,25 @@ This is a usable monotonic presentation-boundary proxy for subsequent integratio
 need true display-present timing still require a platform API exposing actual present-fence/present
 timestamps for the app window surface. The EGL frame-timestamp extension currently used by the native
 video SurfaceView measures a different surface and cannot be substituted for the overlay's target.
+
+## Native measurement pipeline (LAT-001 / #78)
+
+`Native.opticalPump(maxRows)` replaces per-row JSON on the UI thread. The poll thread pops up to `maxRows` decoder
+lines and all pending frame commits, feeds `render/optical_measurement.h` (`OpticalMeasurement`) and receives a
+fixed-size status JSON (ROI, coverage, run counts, median/MAD). `Native.opticalLines` remains for raw diagnostics.
+
+Stages, all with fixed storage after construction:
+
+1. **Calibrating** - `OpticalRoiCalibrator` classifies every (picture row x luma bin) cell per valid line. A cell
+   follows the target when it repeatedly shows both extremes and rarely mid-grey; the largest all-active rectangle
+   (shrunk by a small edge margin) is the ROI. This is the ROI selection and the camera-to-picture alignment. It
+   waits for the target sequence (>= 6 presented transitions, >= 100 fields) and fails with `no_roi` after 1500
+   fields of target activity without a region.
+2. **Verifying** - `OpticalRoiCoverage` counts distinct valid ROI rows per decoder field over 40 fields. The 20th
+   percentile becomes the observer's `min_rows` (measured, not assumed from interlace layout). Below 4 rows ->
+   `low_coverage`.
+3. **Measuring** - `OpticalRoiObserver` -> `OpticalLatencySession`, runs of 400 field observations (or 12 s), at
+   least 20 completed runs requested (max 40 attempted). Each run is anchored with the last presented transition.
+
+A source/decoder generation change discards the run in progress, counts it, and restarts calibration; completed runs
+are kept. Presentation times are HWUI frame-commit times (proxy for scanout); the status says so.

@@ -25,6 +25,7 @@
 
 #include "log.h"
 #include "optical_line_capture.h"
+#include "optical_measurement.h"
 #include "radio.h"
 #include "screen.h"
 #include "test_card.h"
@@ -66,6 +67,10 @@ size_t g_optical_frame_commit_head = 0, g_optical_frame_commit_tail = 0, g_optic
 uint64_t g_optical_frame_commit_drops = 0;
 std::mutex g_optical_frame_commit_mutex;
 bool g_optical_capture_on = false;
+// Native optical measurement: calibrate ROI -> verify coverage -> repeated latency runs. Touched only by the
+// Android poll thread (opticalPump) and the start/stop call (setOpticalCapture), serialised by this mutex.
+std::unique_ptr<OpticalMeasurement> g_optical_measurement;
+std::mutex g_optical_measurement_mutex;
 // Keeps an open and a close from overlapping. Only the worker that opens and closes takes it: the mode calls (scan,
 // watch, idle, streamTest) come from the main thread, which must never wait out a radio bring-up, and they need
 // no more than the radio's own lock (each only sets the mode, the radio ignores them while it is not open, and
@@ -155,6 +160,36 @@ void forward_stderr() {
 
 // Native is a Kotlin object: these are its instance methods, and the second argument is that one instance
 // (unused), whatever its type is spelled as.
+namespace {
+const char *measurement_state_name(OpticalMeasurement::State s) {
+  switch (s) {
+    case OpticalMeasurement::State::Calibrating: return "calibrating";
+    case OpticalMeasurement::State::Verifying: return "verifying";
+    case OpticalMeasurement::State::Measuring: return "measuring";
+    case OpticalMeasurement::State::Done: return "done";
+    case OpticalMeasurement::State::Failed: return "failed";
+  }
+  return "unknown";
+}
+const char *measurement_failure_name(OpticalMeasurement::Failure f) {
+  switch (f) {
+    case OpticalMeasurement::Failure::None: return "none";
+    case OpticalMeasurement::Failure::NoRoi: return "no_roi";
+    case OpticalMeasurement::Failure::LowCoverage: return "low_coverage";
+    case OpticalMeasurement::Failure::SessionInvalid: return "session_invalid";
+  }
+  return "unknown";
+}
+std::string metric_json(const OpticalMetricSummary &m) {
+  std::string out = "{\"count\":" + std::to_string(m.samples.count) + ",\"valid\":" + (m.samples.valid ? "true" : "false");
+  if (m.samples.valid)
+    out += ",\"medianMs\":" + std::to_string(m.samples.median_ms) + ",\"madMs\":" + std::to_string(m.samples.mad_ms) +
+           ",\"spread95Ms\":" + std::to_string(m.samples.spread95_ms);
+  out += "}";
+  return out;
+}
+}  // namespace
+
 extern "C" {
 
 // Every new activity calls this on its main thread, possibly while an earlier one's radio is still being opened
@@ -378,6 +413,10 @@ JNIEXPORT void JNICALL Java_com_fpvdroid_app_Native_setOpticalCapture(JNIEnv *, 
       g_optical_frame_commit_head = g_optical_frame_commit_tail = g_optical_frame_commit_count = 0;
       g_optical_frame_commit_drops = 0;
     }
+    {
+      std::lock_guard<std::mutex> lock(g_optical_measurement_mutex);
+      g_optical_measurement = std::make_unique<OpticalMeasurement>();  // once per diagnostic start, off the decode thread
+    }
     g_optical_lines.set_enabled(true);
   } else {
     {
@@ -385,6 +424,8 @@ JNIEXPORT void JNICALL Java_com_fpvdroid_app_Native_setOpticalCapture(JNIEnv *, 
       g_optical_capture_on = false;
     }
     g_optical_lines.set_enabled(false);
+    std::lock_guard<std::mutex> lock(g_optical_measurement_mutex);
+    g_optical_measurement.reset();
   }
 }
 
@@ -456,6 +497,59 @@ JNIEXPORT jstring JNICALL Java_com_fpvdroid_app_Native_opticalLines(JNIEnv *env,
            ",\"commitTimeNs\":" + std::to_string(event.commit_time_ns) + "}";
   }
   out += "],\"presentationDrops\":" + std::to_string(presentation_drops) + "}";
+  return env->NewStringUTF(out.c_str());
+}
+
+
+// Drain at most max_rows decoder lines and all pending target frame commits into the native measurement and return a
+// small fixed-size status (no per-row data crosses JNI). Replaces per-row JSON on the UI thread.
+JNIEXPORT jstring JNICALL Java_com_fpvdroid_app_Native_opticalPump(JNIEnv *env, jclass, jint max_rows) {
+  const size_t limit = static_cast<size_t>(std::clamp(max_rows, 1, 512));
+  std::lock_guard<std::mutex> lock(g_optical_measurement_mutex);
+  if (!g_optical_measurement) return env->NewStringUTF("{\"active\":false}");
+  OpticalMeasurement &m = *g_optical_measurement;
+
+  // Commits first: a presented transition is always older than the decoded lines that show its effect.
+  std::array<OpticalFrameCommit, kOpticalFrameCommitCapacity> commits{};
+  size_t commit_count = 0;
+  uint64_t commit_drops = 0;
+  {
+    std::lock_guard<std::mutex> commit_lock(g_optical_frame_commit_mutex);
+    while (g_optical_frame_commit_count) {
+      commits[commit_count++] = g_optical_frame_commits[g_optical_frame_commit_head];
+      g_optical_frame_commit_head = (g_optical_frame_commit_head + 1) % kOpticalFrameCommitCapacity;
+      --g_optical_frame_commit_count;
+    }
+    commit_drops = g_optical_frame_commit_drops;
+  }
+  for (size_t i = 0; i < commit_count; ++i) m.push_commit(commits[i].white, commits[i].commit_time_ns);
+
+  OpticalLineSample sample;
+  size_t rows = 0;
+  while (rows < limit && g_optical_lines.pop(sample)) {
+    m.push_line(sample);
+    ++rows;
+  }
+
+  const OpticalMeasurement::Snapshot s = m.snapshot();
+  std::string out = "{\"active\":true,\"rows\":" + std::to_string(rows) + ",\"state\":\"" + measurement_state_name(s.state) +
+                    "\",\"failure\":\"" + measurement_failure_name(s.failure) + "\"";
+  out += ",\"roi\":{\"valid\":" + std::string(s.roi.valid ? "true" : "false") + ",\"rowBegin\":" + std::to_string(s.roi.row_begin) +
+         ",\"rowEnd\":" + std::to_string(s.roi.row_end) + ",\"binBegin\":" + std::to_string(s.roi.bin_begin) +
+         ",\"binEnd\":" + std::to_string(s.roi.bin_end) + ",\"minRows\":" + std::to_string(s.min_rows) +
+         ",\"medianRows\":" + std::to_string(s.median_rows) + "}";
+  out += ",\"lines\":" + std::to_string(s.stats.lines) + ",\"syncLines\":" + std::to_string(s.stats.sync_lines) +
+         ",\"pixelLines\":" + std::to_string(s.stats.pixel_lines) + ",\"timestampedLines\":" + std::to_string(s.stats.timestamped_lines) +
+         ",\"decoderDrops\":" + std::to_string(g_optical_lines.dropped());
+  out += ",\"commits\":" + std::to_string(s.stats.commits) + ",\"rejectedCommits\":" + std::to_string(s.stats.rejected_commits) +
+         ",\"commitDrops\":" + std::to_string(commit_drops);
+  out += ",\"fieldsObserved\":" + std::to_string(s.stats.fields_observed) +
+         ",\"generationRestarts\":" + std::to_string(s.stats.generation_restarts) +
+         ",\"discardedRuns\":" + std::to_string(s.stats.discarded_runs) +
+         ",\"attemptedRuns\":" + std::to_string(s.stats.attempted_runs) +
+         ",\"completedRuns\":" + std::to_string(s.session.completed_runs);
+  out += ",\"firstPixel\":" + metric_json(s.session.first_pixel) + ",\"fullFrame\":" + metric_json(s.session.full_frame);
+  out += ",\"timestampKind\":\"hwui_frame_commit\"}";
   return env->NewStringUTF(out.c_str());
 }
 

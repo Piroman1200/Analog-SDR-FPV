@@ -28,15 +28,8 @@ internal class OpticalLatencyOverlay(
     private val onFrameCommit: (white: Boolean, frameTimeNs: Long, commitTimeNs: Long) -> Unit,
 ) : FrameLayout(context) {
     private val target = TargetView(context, onFrameCommit)
-    private val instructions = "OPTICAL LOOPBACK SETUP\nAim the FPV camera at the screen. Keep the target visible; avoid reflections and hold still.\n\nFrame-commit timestamps are captured. They are not actual panel scanout timestamps, so no latency result is reported yet."
+    private val instructions = "OPTICAL LOOPBACK\nAim the FPV camera at the screen so the flashing area fills as much of the picture as possible. Avoid reflections and hold still. The ROI is selected and aligned automatically."
     private var captureSummary = "Decoder telemetry: waiting for decoded raster rows."
-    private var generation: Pair<Long, Long>? = null
-    private var rowsSeen = 0L
-    private var synchronizedRows = 0L
-    private var validPixelRows = 0L
-    private var timestampedRows = 0L
-    private var frameCommits = 0L
-    private var presentationDrops = 0L
     private val status = TextView(context).apply {
         text = "$instructions\n\n$captureSummary"
         setTextColor(Color.WHITE)
@@ -82,41 +75,48 @@ internal class OpticalLatencyOverlay(
             .apply { rightMargin = dp(16); bottomMargin = dp(18) })
     }
 
-    /** Update setup-only telemetry. This is deliberately not a latency or target-alignment result. */
-    /** Returns the number of decoded-line rows in this batch so the poller can tell whether the queue was drained. */
-    fun updateCapture(json: String): Int {
+    /**
+     * Show the native measurement's fixed-size status ([Native.opticalPump]). Returns the number of decoder lines the
+     * native side consumed in this call, so the poller can tell whether the queue was drained. A latency value is shown
+     * only when the native session holds completed runs; its timestamps are HWUI frame commits, never panel scanout.
+     */
+    fun updateMeasurement(json: String): Int {
         val root = JSONObject(json)
-        val rows = root.optJSONArray("rows")
-        val batchRows = rows?.length() ?: 0
-        if (rows != null) {
-            for (i in 0 until rows.length()) {
-                val row = rows.optJSONObject(i) ?: continue
-                val key = row.optLong("streamGeneration") to row.optLong("decoderGeneration")
-                if (generation != key) {
-                    generation = key
-                    rowsSeen = 0
-                    synchronizedRows = 0
-                    validPixelRows = 0
-                    timestampedRows = 0
-                }
-                val flags = row.optInt("flags")
-                rowsSeen++
-                if ((flags and 0x04) != 0 && (flags and 0x08) == 0) synchronizedRows++
-                if ((flags and 0x10) != 0) validPixelRows++
-                if ((flags and 0x60) == 0x60) timestampedRows++
+        if (!root.optBoolean("active", false)) return 0
+        val rows = root.optInt("rows")
+        val state = root.optString("state")
+        val roi = root.optJSONObject("roi")
+        val roiText = if (roi != null && roi.optBoolean("valid")) {
+            "ROI rows ${roi.optInt("rowBegin")}-${roi.optInt("rowEnd")}, bins ${roi.optInt("binBegin")}-${roi.optInt("binEnd")}, " +
+                "${roi.optInt("minRows")} rows/field required (median ${roi.optInt("medianRows")})"
+        } else "ROI: not selected yet"
+        val stage = when (state) {
+            "calibrating" -> "Calibrating: aligning the ROI to the target. Press \"Run target preview\" and keep the camera still."
+            "verifying" -> "Verifying: measuring decoded rows per field inside the ROI."
+            "measuring" -> "Measuring: ${root.optInt("completedRuns")} of 20 runs complete (${root.optInt("attemptedRuns")} started)."
+            "done" -> "Done: ${root.optInt("completedRuns")} runs."
+            "failed" -> when (root.optString("failure")) {
+                "no_roi" -> "Failed: no region of the decoded picture followed the target. Check aim, exposure and reflections, then stop and retry."
+                "low_coverage" -> "Failed: too few decoded rows per field inside the ROI. Check the signal, then stop and retry."
+                else -> "Failed: measurement session could not start."
             }
+            else -> state
         }
-        val presentations = root.optJSONArray("presentations")
-        if (presentations != null) frameCommits += presentations.length()
-        presentationDrops = root.optLong("presentationDrops")
-        val dropped = root.optLong("dropped")
-        captureSummary = "Decoder raster telemetry (all lines, 32 horizontal bins): $rowsSeen rows; " +
-            "$synchronizedRows sync-locked; $validPixelRows with valid pixels; " +
-            "$timestampedRows with both decoder timestamps; $dropped decoder drops. " +
-            "$frameCommits target frame commits; $presentationDrops commit-queue drops. " +
-            "Presentation timestamp: unavailable (HWUI frame-commit proxy only, not scanout), so no latency value is produced."
+        captureSummary = "$stage\n$roiText\n" +
+            "Decoder lines: ${root.optLong("lines")} (${root.optLong("syncLines")} sync-locked, ${root.optLong("pixelLines")} valid pixels, " +
+            "${root.optLong("timestampedLines")} timestamped), ${root.optLong("decoderDrops")} decoder drops. " +
+            "Target frame commits: ${root.optLong("commits")} (${root.optLong("rejectedCommits")} rejected, ${root.optLong("commitDrops")} queue drops). " +
+            "Source changes restarting calibration: ${root.optInt("generationRestarts")}; runs discarded: ${root.optInt("discardedRuns")}.\n" +
+            metricLine("First-pixel", root.optJSONObject("firstPixel")) + "\n" + metricLine("Full-ROI", root.optJSONObject("fullFrame")) +
+            "\nPresentation time = HWUI frame commit (a proxy, not panel scanout); results are not a bench measurement until validated."
         status.text = "$instructions\n\n$captureSummary"
-        return batchRows
+        return rows
+    }
+
+    private fun metricLine(name: String, m: org.json.JSONObject?): String {
+        if (m == null || !m.optBoolean("valid")) return "$name latency: no valid run yet"
+        return "$name latency: median %.1f ms, MAD %.1f ms over %d runs".format(
+            m.optDouble("medianMs"), m.optDouble("madMs"), m.optInt("count"))
     }
 
     fun updateCaptureError() {
