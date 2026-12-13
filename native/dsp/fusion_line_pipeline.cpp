@@ -130,6 +130,7 @@ bool register_score_and_fuse_pair(const FusionLinePair &pair,
 
   result.valid = true;
   result.output_width = static_cast<int>(width);
+  result.overlap_x_a = registration.overlap_x_a;
   result.b_offset_pixels = registration.b_offset_pixels;
   result.registration_confidence = registration.confidence;
   result.registration_error = registration.mean_luma_error;
