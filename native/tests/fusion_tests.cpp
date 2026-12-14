@@ -39,6 +39,10 @@ bool test_region_widths() {
       const uint32_t expected = region % 2 == 0 ? a[x] : b[x];
       if (!check(output[x] == expected, "wrong source selected or final partial region mishandled")) return false;
     }
+    if (region_pixels == 4) {
+      if (!check(selector.selected_pixels(0) == 20, "A contribution must count its selected pixels")) return false;
+      if (!check(selector.selected_pixels(1) == 17, "B contribution must include the partial final region")) return false;
+    }
   }
   return true;
 }
