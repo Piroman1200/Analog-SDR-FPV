@@ -346,7 +346,8 @@ private:
   std::vector<std::vector<uint8_t>> _pool;
   size_t _qcap = 512;  // 100 ms at 40 MS/s
   std::atomic<uint64_t> _banks{0}, _dropped{0};
-  StageMetric _usb_callback_metric, _dsp_queue_wait_metric, _dsp_bank_metric, _decode_block_metric;
+  StageMetric _usb_callback_metric, _dsp_queue_wait_metric, _dsp_bank_metric;
+  StageMetric _decode_queue_wait_metric, _decode_block_metric;
   StreamAccount _stream_account;  // the stream thread's cost, for the status line of the log (open() restarts it)
 
   std::thread _dsp;
