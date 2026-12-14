@@ -203,7 +203,7 @@ private:
   // Lock-free cumulative stage timings. Average and maximum are intentionally reported
   // separately from display latency: these are host-side processing costs, not glass-to-glass measurements.
   struct StageMetric {
-    static constexpr size_t kBuckets = 32;
+    static constexpr size_t kBuckets = 64;
     std::atomic<uint64_t> count{0}, total_ns{0}, maximum_ns{0};
     std::array<std::atomic<uint64_t>, kBuckets> histogram{};
     void add(uint64_t ns) noexcept {
@@ -232,7 +232,7 @@ private:
       uint64_t seen = 0;
       for (size_t i = 0; i < kBuckets; ++i) {
         seen += histogram[i].load(std::memory_order_relaxed);
-        if (seen >= target) return uint64_t{1} << (i + 1);
+        if (seen >= target) return i >= 63 ? std::numeric_limits<uint64_t>::max() : (uint64_t{1} << (i + 1));
       }
       return maximum_ns.load(std::memory_order_relaxed);
     }
