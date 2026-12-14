@@ -727,7 +727,7 @@ class MenuView(ctx: Context, private val s: Settings, private val on: Listener) 
         p.addView(toggle("Smooth lines", "A steady picture with clean diagonals instead of stair steps",
             s.smoothLines, { s.smoothLines = it }, profileControl = true))
         p.addView(divider(context))
-        maxHzRow = toggle("Max screen Hz", MAX_HZ_WORDS, s.maxScreenHz) { s.maxScreenHz = it }
+        maxHzRow = toggle("Max screen Hz", MAX_HZ_WORDS, s.maxScreenHz, { s.maxScreenHz = it })
         p.addView(maxHzRow)
         p.addView(divider(context))
         vsyncRow = toggle("Vsync", "On: Show only complete video frames. Off: Draw rows of each frame as they arrive, minimises latency",
@@ -735,14 +735,14 @@ class MenuView(ctx: Context, private val s: Settings, private val on: Listener) 
         p.addView(vsyncRow)
         p.addView(divider(context))
         p.addView(toggle("HDZero OSD", "The flight controller's on-screen display over an HDZero picture, as the goggles show it",
-            s.osd) { s.osd = it })
+            s.osd, { s.osd = it }))
         p.addView(divider(context))
         p.addView(toggle("App information overlay", "Show channel, tuned frequency, signal SNR and decoded-video status over the live picture",
-            s.appInfoOverlay) { s.appInfoOverlay = it })
+            s.appInfoOverlay, { s.appInfoOverlay = it }))
         p.addView(divider(context))
         p.addView(toggle("HDZero hide bad blocks",
             "Blocks of an HDZero picture received too weakly to trust keep the picture before for a frame or two, instead of flashing. Off saves processing",
-            s.hdzHide) { s.hdzHide = it })
+            s.hdzHide, { s.hdzHide = it }))
         return p
     }
 
