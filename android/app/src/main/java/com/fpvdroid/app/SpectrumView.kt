@@ -198,11 +198,17 @@ class SpectrumView(ctx: Context) : View(ctx) {
         for ((m, _) in names()) {
             val x = xOf(m.mhz)
             paint.color = when {
-                m.mhz == chosenMhz -> Color.argb(110, 255, 255, 255)
+                m.mhz == chosenMhz -> Skin.ACCENT
                 lit(m) -> Color.argb(90, Color.red(Skin.ACCENT), Color.green(Skin.ACCENT), Color.blue(Skin.ACCENT))
                 else -> Color.argb(20, 255, 255, 255)
             }
             c.drawRect(x - dp(0.5f), plotTop, x + dp(0.5f), bottom, paint)
+        }
+        // The exact tuned frequency may fall between channel centres. Keep its green marker
+        // independent of the channel-name grid so the +/- controls visibly move it.
+        if (chosenMhz.isFinite() && chosenMhz in span.first.toDouble()..span.second.toDouble()) {
+            paint.color = Skin.ACCENT
+            c.drawRect(xOf(chosenMhz) - dp(1.25f), plotTop, xOf(chosenMhz) + dp(1.25f), bottom, paint)
         }
         // the spectrum: a filled line, broken where nothing has been seen
         if (sp != null && !sp.empty) drawTrace(c, sp, bottom)
