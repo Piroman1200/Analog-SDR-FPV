@@ -55,7 +55,7 @@ The native `pipeline` status object reports cumulative measurements since the ad
 | `dsp_bank_processing` | Time spent handling a dequeued bank, including mode setup and its active processing path |
 | `decoder_block_processing` | Time spent decoding a demodulated block and draining ready Fusion rows |
 
-Each stage has a sample count, arithmetic average and maximum in microseconds. These are cumulative host-side measurements, not rolling percentiles. They do not include USB wire time before the callback, camera/transmitter delay, RF propagation, physical panel scanout or all compositor scheduling. The existing display timing / optical measurement APIs remain separate and must retain their timestamp-source labels.
+Each stage has a sample count, arithmetic average, approximate p50/p95/p99 and maximum in microseconds. Percentiles use a fixed-memory logarithmic histogram and are bucket upper bounds, so treat them as coarse diagnostic estimates rather than high-resolution timing distributions. These are cumulative host-side measurements since open, not rolling-window percentiles. They do not include USB wire time before the callback, camera/transmitter delay, RF propagation, physical panel scanout or all compositor scheduling. The existing display timing / optical measurement APIs remain separate and must retain their timestamp-source labels.
 
 Do not infer missing measurements as zero-cost stages. A field absent on older native builds is optional in Android parsing. Use the stage metrics to locate bottlenecks, then use controlled replay or physical measurement to establish whether a change improved end-to-end behaviour.
 
