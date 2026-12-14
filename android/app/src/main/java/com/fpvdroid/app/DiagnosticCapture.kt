@@ -41,6 +41,8 @@ internal class DiagnosticCapture(
                 .put("format", "fpvdroid-diagnostic-session-v1")
                 .put("created_utc", utcNow())
                 .put("duration_seconds", durationSeconds)
+                .put("telemetry_interval_ms", SAMPLE_INTERVAL_MS)
+                .put("host_clock", "System.nanoTime / CLOCK_MONOTONIC")
                 .put("device_manufacturer", Build.MANUFACTURER)
                 .put("device_model", Build.MODEL)
                 .put("device", Build.DEVICE)
