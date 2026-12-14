@@ -269,7 +269,8 @@ bool test_a_fallback_uses_host_arrival_not_source_clock() {
              "A becomes eligible after the bounded wait using callback arrival time")) return false;
   return check(late.width == 720 && output[0] == pixels[0] &&
                std::abs(late.source_time_seconds - 60.0002) < 1e-9 &&
-               runtime.diagnostics().fallback_a_rows == 1,
+               runtime.diagnostics().fallback_a_rows == 1 &&
+               runtime.diagnostics().fallback_a_pixels == 720,
                "A fallback is copied, host-timestamped and counted");
 }
 bool test_thirty_minute_mixed_fusion_and_fallback_soak_stays_bounded() {
