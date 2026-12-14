@@ -217,7 +217,7 @@ internal class OpticalLatencyOverlay(
             else "HWUI frame-commit proxy"
             append("Aligned ROI: rows ${alignedBounds?.rowBegin}–${(alignedBounds?.rowEnd ?: 1) - 1}, bins ${alignedBounds?.binBegin}–${(alignedBounds?.binEnd ?: 1) - 1}. Timestamp: $timestampSource; not a direct panel-pixel photodiode measurement. Scope: optical loopback.")
         }
-        status.post { if (isAttachedToWindow) status.text = "$instructions\n\n$captureSummary" }
+        status.post { if (isAttachedToWindow) { status.text = "$instructions\n\n$captureSummary"; status.visibility = VISIBLE } }
         start.text = "Run another sample"
         start.isEnabled = true
         start.alpha = 1f
