@@ -1225,6 +1225,7 @@ class MainActivity : Activity(), MenuView.Listener, UsbLink.Events {
 
     @SuppressLint("ClickableViewAccessibility")
     private fun buildUi() {
+        UiScale.configure(resources.displayMetrics)
         root = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
         video = SurfaceView(this)
         video.holder.addCallback(object : SurfaceHolder.Callback {
@@ -1257,7 +1258,7 @@ class MainActivity : Activity(), MenuView.Listener, UsbLink.Events {
         root.addView(hint, FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL)
             .apply { bottomMargin = dp(30f).roundToInt() })
 
-        UiScale.configure(resources.displayMetrics)\n        menu = MenuView(this, settings, this)
+        menu = MenuView(this, settings, this)
         root.addView(menu, FrameLayout.LayoutParams(-1, -1))
 
         // a tap on the picture: the MENU button, for three seconds
