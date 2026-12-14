@@ -418,7 +418,7 @@ std::vector<cf> &Radio::path_b(const Bank &b) {
 // The debug recording's share of a watched bank (path A of it is in _iq): both paths as they came in, path B
 // unpacked only while a recording writes it.
 void Radio::record_bank(const Bank &b) {
-  _rec.bank({b.fs, b.centre_hz, b.shift_hz, _gain.asked_db()}, _iq,
+  _rec.bank({b.fs, b.centre_hz, b.shift_hz, _gain.asked_db(), b.seq, b.gen, b.t_sampled, b.t_enqueued}, _iq,
             [&]() -> const std::vector<cf> & { return path_b(b); });
 }
 
