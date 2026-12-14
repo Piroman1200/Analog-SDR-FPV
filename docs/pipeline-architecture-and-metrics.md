@@ -50,9 +50,11 @@ The native `pipeline` status object reports cumulative measurements since the ad
 | Field | Definition |
 |---|---|
 | `bank_queue_depth/capacity` | Snapshot of the bounded USB-to-DSP bank queue |
+| `decode_queue_depth/capacity` | Snapshot of the bounded DSP-to-decoder queue |
 | `usb_callback_copy` | Host callback duration from callback entry through bank copy/enqueue |
 | `dsp_queue_wait` | Time from host enqueue timestamp to DSP worker dequeue |
 | `dsp_bank_processing` | Time spent handling a dequeued bank, including mode setup and its active processing path |
+| `decode_queue_wait` | Time from demodulated block insertion to decoder-worker dequeue |
 | `decoder_block_processing` | Time spent decoding a demodulated block and draining ready Fusion rows |
 
 Each stage has a sample count, arithmetic average, approximate p50/p95/p99 and maximum in microseconds. Percentiles use a fixed-memory logarithmic histogram and are bucket upper bounds, so treat them as coarse diagnostic estimates rather than high-resolution timing distributions. These are cumulative host-side measurements since open, not rolling-window percentiles. They do not include USB wire time before the callback, camera/transmitter delay, RF propagation, physical panel scanout or all compositor scheduling. The existing display timing / optical measurement APIs remain separate and must retain their timestamp-source labels.
