@@ -45,7 +45,7 @@ class KeepingUpScenariosTest : MenuScenarioSteps() {
         }
         fake.locked = true
         // the display says when it showed each frame
-        assertEquals("Adapter line capture→display pipeline (median, ~1 s): 46 ms top, 31 ms bottom, display-reported presentation time · 120 Hz display (not end-to-end)", measured(
+        assertEquals("Adapter line capture→display pipeline (steady clock; median, ~1 s): 46 ms top, 31 ms bottom, display-reported presentation time · 120 Hz display (not end-to-end)", measured(
             """{"queued_top_ms":24.0,"queued_bottom_ms":9.0,"shown_top_ms":46.2,"shown_bottom_ms":31.0,""" +
                 """"expected_top_ms":45.0,"expected_bottom_ms":30.0,"refresh_hz":120.0,"front":false}"""))
         // it does not: as the compositor expected to
