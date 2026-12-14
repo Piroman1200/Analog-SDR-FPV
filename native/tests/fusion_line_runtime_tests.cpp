@@ -77,6 +77,7 @@ bool test_wait_then_single_source_fallback() {
              "fallback copies complete source row")) return false;
   const auto &diag = runtime.diagnostics();
   if (!check(diag.fallback_b_rows == 1, "B fallback is counted")) return false;
+  if (!check(diag.fallback_b_pixels == 720, "B fallback contributes its full output row width")) return false;
   if (!check(diag.fallback_wait_expiries == 1, "bounded wait expiry is counted")) return false;
   if (!check(std::abs(diag.last_clock_offset_s - 0.001) < 1e-12 &&
              std::abs(diag.last_clock_uncertainty_s - 0.0001) < 1e-12,
