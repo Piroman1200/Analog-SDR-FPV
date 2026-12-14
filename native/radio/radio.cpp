@@ -897,10 +897,10 @@ void Radio::demod_for_decoder(bool gap, double t_sampled) {
   blk.line_identity = _line_identity;
   blk.gap = gap;
   blk.t_sampled = t_sampled;
-  blk.t_enqueued = std::chrono::duration<double>(
-      std::chrono::steady_clock::now().time_since_epoch()).count();
   _fe->set_picture(_picture.load(std::memory_order_relaxed));  // whatever set_picture() last said, block by block
   _fe->demod(_iq.data(), _iq.size(), blk.d);
+  blk.t_enqueued = std::chrono::duration<double>(
+      std::chrono::steady_clock::now().time_since_epoch()).count();
   _decq.push(std::move(blk));
 }
 
@@ -915,10 +915,10 @@ void Radio::demod_for_fusion_decoders(bool gap, double t_sampled) {
   a.fusion_path = 0;
   a.gap = gap;
   a.t_sampled = t_sampled;
-  a.t_enqueued = std::chrono::duration<double>(
-      std::chrono::steady_clock::now().time_since_epoch()).count();
   _fe->set_picture(picture);
   _fe->demod(_iq.data(), _iq.size(), a.d);
+  a.t_enqueued = std::chrono::duration<double>(
+      std::chrono::steady_clock::now().time_since_epoch()).count();
   _decq.push(std::move(a));
 
   DemodBlock b = _decq.blank();
@@ -928,10 +928,10 @@ void Radio::demod_for_fusion_decoders(bool gap, double t_sampled) {
   b.fusion_path = 1;
   b.gap = gap;
   b.t_sampled = t_sampled;
-  b.t_enqueued = std::chrono::duration<double>(
-      std::chrono::steady_clock::now().time_since_epoch()).count();
   _fe_b->set_picture(picture);
   _fe_b->demod(_iqb.data(), _iqb.size(), b.d);
+  b.t_enqueued = std::chrono::duration<double>(
+      std::chrono::steady_clock::now().time_since_epoch()).count();
   _decq.push(std::move(b));
 }
 
