@@ -42,6 +42,12 @@ struct FusionRuntimeDiagnostics {
   uint64_t fused_rows = 0;
   uint64_t fallback_a_rows = 0;
   uint64_t fallback_b_rows = 0;
+  // Cumulative output pixels attributed to each source since this runtime was created.
+  // Fused counts use the selector's actual per-region decisions; fallback counts use full rows.
+  uint64_t fused_a_pixels = 0;
+  uint64_t fused_b_pixels = 0;
+  uint64_t fallback_a_pixels = 0;
+  uint64_t fallback_b_pixels = 0;
   uint64_t no_output_rows = 0;
   uint64_t registration_rejections = 0;
   uint64_t pair_rejections = 0;
