@@ -609,7 +609,7 @@ class MainActivity : Activity(), MenuView.Listener, UsbLink.Events {
         val margin = (16f * density + 0.5f).toInt()
         engine.setPreview(w - margin - insetW, h - margin - insetH, w - margin, h - margin, 8f * density)
         val overlay = OpticalLatencyOverlay(this, { stopOpticalLatencyPreview() }) { white, frameTimeNs, commitTimeNs ->
-            engine.recordOpticalFrameCommit(white, frameTimeNs, commitTimeNs)
+            engine.recordOpticalFrameCommit(white, frameTimeNs, commitTimeNs, false)
         }
         opticalOverlay = overlay
         root.addView(overlay, FrameLayout.LayoutParams(-1, -1))
