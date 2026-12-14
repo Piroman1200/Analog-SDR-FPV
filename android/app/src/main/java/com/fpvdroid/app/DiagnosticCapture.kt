@@ -37,7 +37,7 @@ internal class DiagnosticCapture(
         var prefix = File(directory, "diag-" + stamp).absolutePath
         var manifest = File(prefix + ".session.json")
         var suffix = 1
-        while (!manifest.createNewFile()) {
+        while (manifest.exists()) {
             prefix = File(directory, "diag-" + stamp + "-" + suffix++).absolutePath
             manifest = File(prefix + ".session.json")
         }
