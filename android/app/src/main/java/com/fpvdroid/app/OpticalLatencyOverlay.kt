@@ -65,12 +65,12 @@ internal class OpticalLatencyOverlay(
         setBackgroundColor(0xCC101418.toInt())
     }
     private val start = TextView(context).apply {
-        text = "Align camera ROI"
+        text = "Start"
         textSize = 15f
-        setTextColor(Color.BLACK)
+        setTextColor(Skin.ON_LIGHT)
         gravity = android.view.Gravity.CENTER
         setPadding(dp(18), dp(12), dp(18), dp(12))
-        setBackgroundColor(Color.WHITE)
+        background = rounded(Skin.ACCENT, dp(18f))
         isClickable = true
         isFocusable = true
         setOnClickListener {
@@ -94,6 +94,8 @@ internal class OpticalLatencyOverlay(
                 rate.alpha = 0.65f
                 target.startSequence()
                 text = "Stop"
+                background = rounded(Skin.ERROR, dp(18f))
+                setTextColor(Color.WHITE)
                 isEnabled = true
                 alpha = 1f
                 return@setOnClickListener
@@ -106,6 +108,8 @@ internal class OpticalLatencyOverlay(
             rate.alpha = 0.65f
             target.startSequence()
             text = "Stop"
+            background = rounded(Skin.ERROR, dp(18f))
+            setTextColor(Color.WHITE)
             isEnabled = true
             alpha = 1f
         }
@@ -151,6 +155,8 @@ internal class OpticalLatencyOverlay(
             status.visibility = VISIBLE
         }
         start.text = if (alignedBounds == null) "Retry ROI alignment" else "Retry measurement"
+        start.background = rounded(Skin.ACCENT, dp(18f))
+        start.setTextColor(Skin.ON_LIGHT)
         start.isEnabled = true
         start.alpha = 1f
         rate.isEnabled = true
@@ -165,6 +171,8 @@ internal class OpticalLatencyOverlay(
                 captureSummary = "ROI alignment failed: no large, contiguous region followed the black/white target. Improve focus/lighting, fill more of the camera view with the target, hold still, and retry."
                 status.post { if (isAttachedToWindow) { status.text = "$instructions\n\n$captureSummary"; status.visibility = VISIBLE } }
                 start.text = "Retry ROI alignment"
+                start.background = rounded(Skin.ACCENT, dp(18f))
+                start.setTextColor(Skin.ON_LIGHT)
                 start.isEnabled = true
                 start.alpha = 1f
                 rate.isEnabled = true
@@ -188,6 +196,8 @@ internal class OpticalLatencyOverlay(
             rate.alpha = 0.65f
             target.startSequence()
             start.text = "Stop"
+            start.background = rounded(Skin.ERROR, dp(18f))
+            start.setTextColor(Color.WHITE)
             start.isEnabled = true
             start.alpha = 1f
             return
@@ -219,6 +229,8 @@ internal class OpticalLatencyOverlay(
         }
         status.post { if (isAttachedToWindow) { status.text = "$instructions\n\n$captureSummary"; status.visibility = VISIBLE } }
         start.text = "Run another sample"
+        start.background = rounded(Skin.ACCENT, dp(18f))
+        start.setTextColor(Skin.ON_LIGHT)
         start.isEnabled = true
         start.alpha = 1f
         rate.isEnabled = true
@@ -527,7 +539,7 @@ internal class OpticalLatencyOverlay(
             return usedPresentFence
         }
 
-        override fun onDraw(canvas) {
+        override fun onDraw(canvas: Canvas) {
             super.onDraw(canvas)
             val w = width.toFloat()
             val h = height.toFloat()
