@@ -91,6 +91,7 @@ class RadioStatusTest {
         assertEquals(750.0, fusion.contributionAPixels, 0.001)
         assertEquals(450.0, fusion.contributionBPixels, 0.001)
         assertEquals(62.5, fusion.contributionAPercent!!, 0.001)
+        assertEquals(1000L, fusion.contributionWindowMs)
         assertEquals(37.5, fusion.contributionBPercent!!, 0.001)
     }
 
