@@ -62,10 +62,8 @@ object UiScale {
         val widthDp = metrics.widthPixels / metrics.density
         val heightDp = metrics.heightPixels / metrics.density
         val shortSide = minOf(widthDp, heightDp)
-        val longSide = maxOf(widthDp, heightDp)
         // The menu is a landscape, side-by-side layout. Scale it against the long and short display axes.
-        factor = minOf((longSide - 32f) / 1010f, (shortSide - 32f) / 470f)
-            .coerceIn(1f, 1.8f)
+        factor = ((shortSide - 32f) / 470f).coerceIn(1f, 2f)
     }
 }
 
