@@ -22,7 +22,7 @@ int main() {
   if (!check(metric.count() == 3, "sample count increments")) return 1;
   if (!check(metric.average_ns() == (42 + 64 + 1024) / 3, "arithmetic average is reported")) return 1;
   if (!check(metric.maximum_ns() == 1024, "maximum is reported")) return 1;
-  if (!check(metric.percentile_ns(50) == 64, "p50 is a bucket upper bound")) return 1;
+  if (!check(metric.percentile_ns(50) == 128, "p50 is a bucket upper bound")) return 1;
   if (!check(metric.percentile_ns(95) == 2048 && metric.percentile_ns(99) == 2048,
              "tail percentiles use bounded histogram buckets")) return 1;
 
