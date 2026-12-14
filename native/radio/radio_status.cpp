@@ -60,12 +60,12 @@ std::string Radio::status_json() {
     << ",\"decode_queue_depth\":" << _decq.size()
     << ",\"decode_queue_capacity\":" << DecodeQueue::capacity();
   const auto stage_json = [&o](const char *name, const StageMetric &metric) {
-    const uint64_t count = metric.count.load(std::memory_order_relaxed);
+    const uint64_t count = metric.count();
     const uint64_t average = metric.average_ns();
     const uint64_t p50 = metric.percentile_ns(50);
     const uint64_t p95 = metric.percentile_ns(95);
     const uint64_t p99 = metric.percentile_ns(99);
-    const uint64_t maximum = metric.maximum_ns.load(std::memory_order_relaxed);
+    const uint64_t maximum = metric.maximum_ns();
     o << ",\"" << name << "\":{\"count\":" << count
       << ",\"average_us\":" << average / 1000.0
       << ",\"p50_us\":" << p50 / 1000.0
@@ -73,11 +73,11 @@ std::string Radio::status_json() {
       << ",\"p99_us\":" << p99 / 1000.0
       << ",\"maximum_us\":" << maximum / 1000.0 << "}";
   };
-  stage_json("usb_callback_copy", _usb_callback_metric);
-  stage_json("dsp_queue_wait", _dsp_queue_wait_metric);
-  stage_json("dsp_bank_processing", _dsp_bank_metric);
-  stage_json("decode_queue_wait", _decode_queue_wait_metric);
-  stage_json("decoder_block_processing", _decode_block_metric);
+  stage_json("usb_callback_copy", _pipeline_metrics.usb_callback_copy);
+  stage_json("dsp_queue_wait", _pipeline_metrics.dsp_queue_wait);
+  stage_json("dsp_bank_processing", _pipeline_metrics.dsp_bank_processing);
+  stage_json("decode_queue_wait", _pipeline_metrics.decode_queue_wait);
+  stage_json("decoder_block_processing", _pipeline_metrics.decoder_block_processing);
   o << "}"
     << ",\"kind\":\"" << kind_name(_watch_kind) << "\""
     << ",\"watch_msps\":" << (_mode == Mode::Watch ? wsdr::Receiver::rate_of(_req_rate) / 1e6 : 0)
