@@ -41,6 +41,30 @@ class RadioStatusTest {
     }
 
     @Test
+    fun wholePipelineStageMetricsAreParsedAndMissingMetricsStayOptional() {
+        val status = RadioStatus.parse("""{"dsp_load":0.42,"decode_load":0.31,"pipeline":{
+            "bank_queue_depth":12,"bank_queue_capacity":512,
+            "usb_callback_copy":{"count":1000,"average_us":42.5,"maximum_us":180.0},
+            "dsp_queue_wait":{"count":999,"average_us":210.0,"maximum_us":1200.0},
+            "dsp_bank_processing":{"count":999,"average_us":850.0,"maximum_us":2200.0},
+            "decoder_block_processing":{"count":180,"average_us":4200.0,"maximum_us":9100.0}
+        }}""")
+        val pipeline = status.pipeline!!
+        assertEquals(0.42, status.dspLoad, 0.0001)
+        assertEquals(0.31, status.decodeLoad, 0.0001)
+        assertEquals(12, pipeline.bankQueueDepth)
+        assertEquals(512, pipeline.bankQueueCapacity)
+        assertEquals(1000L, pipeline.usbCallback!!.count)
+        assertEquals(42.5, pipeline.usbCallback.averageUs, 0.001)
+        assertEquals(1200.0, pipeline.dspQueueWait!!.maximumUs, 0.001)
+        assertEquals(850.0, pipeline.dspBank!!.averageUs, 0.001)
+        assertEquals(9100.0, pipeline.decoderBlock!!.maximumUs, 0.001)
+
+        val oldNative = RadioStatus.parse("""{"mode":"watch"}""")
+        assertEquals(null, oldNative.pipeline)
+    }
+
+    @Test
     fun fusionDiagnosticsAreParsedAndSanitized() {
         val status = RadioStatus.parse("""{"fusion":{
             "active":true,"clock_state":"locked","queue_a":3,"queue_b":2,"overflow_a":4,"overflow_b":0,
