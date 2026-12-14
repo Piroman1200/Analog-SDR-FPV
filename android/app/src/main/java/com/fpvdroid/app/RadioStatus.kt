@@ -62,6 +62,9 @@ class RadioStatus private constructor(s: JSONObject) {
     class Stage(o: JSONObject) {
         val count = o.optLong("count").coerceAtLeast(0L)
         val averageUs = o.num("average_us").coerceAtLeast(0.0)
+        val p50Us = o.num("p50_us").coerceAtLeast(0.0)
+        val p95Us = o.num("p95_us").coerceAtLeast(0.0)
+        val p99Us = o.num("p99_us").coerceAtLeast(0.0)
         val maximumUs = o.num("maximum_us").coerceAtLeast(0.0)
     }
 
