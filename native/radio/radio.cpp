@@ -196,6 +196,7 @@ void Radio::open(int fd) {
   _usb_callback_metric.reset();
   _dsp_queue_wait_metric.reset();
   _dsp_bank_metric.reset();
+  _decode_queue_wait_metric.reset();
   _decode_block_metric.reset();
   _cores_back = 0;
   _stream_account.restart();  // this open's stream thread is a new one
@@ -896,6 +897,8 @@ void Radio::demod_for_decoder(bool gap, double t_sampled) {
   blk.line_identity = _line_identity;
   blk.gap = gap;
   blk.t_sampled = t_sampled;
+  blk.t_enqueued = std::chrono::duration<double>(
+      std::chrono::steady_clock::now().time_since_epoch()).count();
   _fe->set_picture(_picture.load(std::memory_order_relaxed));  // whatever set_picture() last said, block by block
   _fe->demod(_iq.data(), _iq.size(), blk.d);
   _decq.push(std::move(blk));
@@ -912,6 +915,8 @@ void Radio::demod_for_fusion_decoders(bool gap, double t_sampled) {
   a.fusion_path = 0;
   a.gap = gap;
   a.t_sampled = t_sampled;
+  a.t_enqueued = std::chrono::duration<double>(
+      std::chrono::steady_clock::now().time_since_epoch()).count();
   _fe->set_picture(picture);
   _fe->demod(_iq.data(), _iq.size(), a.d);
   _decq.push(std::move(a));
@@ -923,6 +928,8 @@ void Radio::demod_for_fusion_decoders(bool gap, double t_sampled) {
   b.fusion_path = 1;
   b.gap = gap;
   b.t_sampled = t_sampled;
+  b.t_enqueued = std::chrono::duration<double>(
+      std::chrono::steady_clock::now().time_since_epoch()).count();
   _fe_b->set_picture(picture);
   _fe_b->demod(_iqb.data(), _iqb.size(), b.d);
   _decq.push(std::move(b));
@@ -940,6 +947,11 @@ void Radio::decode_loop() {
     DemodBlock blk;
     if (!_decq.pop(blk, 200, _stop)) continue;
     const auto ta = std::chrono::steady_clock::now();
+    if (blk.t_enqueued > 0) {
+      const double now_s = std::chrono::duration<double>(ta.time_since_epoch()).count();
+      if (now_s >= blk.t_enqueued)
+        _decode_queue_wait_metric.add(static_cast<uint64_t>((now_s - blk.t_enqueued) * 1e9));
+    }
     const unsigned path = std::min<unsigned>(blk.fusion_path, 1);
     auto &cur = current[path];
     auto &cur_line_identity = current_identity[path];
