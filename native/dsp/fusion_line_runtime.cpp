@@ -60,7 +60,7 @@ void FusionLineRuntime::record_contribution(double now_seconds, uint64_t a_pixel
   constexpr int64_t kBuckets = static_cast<int64_t>(kContributionBuckets);
   const int64_t slot = static_cast<int64_t>(std::floor(now_seconds * 100.0));
   const int64_t oldest_slot = slot - (kBuckets - 1);
-  if (_next_contribution_slot < 0) _next_contribution_slot = oldest_slot;
+  if (_next_contribution_slot < 0) _next_contribution_slot = std::max<int64_t>(0, oldest_slot);
   while (_next_contribution_slot < oldest_slot) {
     auto &expired = _contribution_buckets[static_cast<std::size_t>(_next_contribution_slot % kBuckets)];
     if (expired.slot == _next_contribution_slot) {
