@@ -784,7 +784,7 @@ class MenuView(ctx: Context, private val s: Settings, private val on: Listener) 
         val optical = PillButton(context, "Open optical latency test").sized(dpi(220f)).apply {
             setOnClickListener { on.onOpticalLatencyTest() }
         }
-        p.addView(SettingRow(context, "Optical latency", "Run a bounded optical loopback: displayed target transition to the corresponding decoded camera return. This is separate from the decoder-callback→display pipeline estimate above; timestamps use a frame-commit proxy, not physical panel scanout.", optical))
+        p.addView(SettingRow(context, "Optical latency", "Run a bounded optical loopback: displayed target transition to the corresponding decoded camera return. This is separate from the adapter-line-capture→display pipeline estimate above (median over rolling ~1 s windows); timestamps use a frame-commit proxy, not physical panel scanout.", optical))
         return p
     }
 
