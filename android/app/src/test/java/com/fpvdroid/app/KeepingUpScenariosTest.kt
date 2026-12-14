@@ -36,28 +36,28 @@ class KeepingUpScenariosTest : MenuScenarioSteps() {
     fun thePicturesDelayIsOnTheSignalTab() {
         running()
         advance(500)
-        assertTrue("nothing measured, nothing said: ${statsText()}", !statsText().contains("Picture delay"))
+        assertTrue("nothing measured, nothing said: ${statsText()}", !statsText().contains("Decoder callback→display pipeline"))
 
         fun measured(json: String): String {
             fake.latencyJson = json
             advance(500)
-            return statsText().lines().firstOrNull { it.startsWith("Picture delay") } ?: ""
+            return statsText().lines().firstOrNull { it.startsWith("Decoder callback→display pipeline") } ?: ""
         }
         fake.locked = true
         // the display says when it showed each frame
-        assertEquals("Picture delay 46 ms at the top, 31 at the bottom · 120 Hz display", measured(
+        assertEquals("Decoder callback→display pipeline: 46 ms top, 31 ms bottom, display-reported presentation time · 120 Hz display (not end-to-end)", measured(
             """{"queued_top_ms":24.0,"queued_bottom_ms":9.0,"shown_top_ms":46.2,"shown_bottom_ms":31.0,""" +
                 """"expected_top_ms":45.0,"expected_bottom_ms":30.0,"refresh_hz":120.0,"front":false}"""))
         // it does not: as the compositor expected to
-        assertEquals("Picture delay 37 ms at the top, 33 at the bottom · 60 Hz display", measured(
+        assertEquals("Decoder callback→display pipeline: 37 ms top, 33 ms bottom, compositor estimate · 60 Hz display (not end-to-end)", measured(
             """{"queued_top_ms":4.0,"queued_bottom_ms":2.5,"shown_top_ms":0.0,"shown_bottom_ms":0.0,""" +
                 """"expected_top_ms":37.0,"expected_bottom_ms":33.0,"refresh_hz":60.0,"front":false}"""))
         // front-buffer drawing
-        assertEquals("Picture delay 9 ms at the top, 7 at the bottom, drawn straight to the screen · 120 Hz display", measured(
+        assertEquals("Decoder callback→display pipeline: 9 ms top, 7 ms bottom, compositor estimate (front-buffer draw) · 120 Hz display (not end-to-end)", measured(
             """{"queued_top_ms":4.7,"queued_bottom_ms":2.8,"expected_top_ms":8.9,"expected_bottom_ms":7.0,""" +
                 """"refresh_hz":120.0,"front":true}"""))
         // only up to the hand-over, and the display's rate not known
-        assertEquals("Picture delay 24 ms at the top, 9 at the bottom, before the display",
+        assertEquals("Decoder callback→display pipeline: 24 ms top, 9 ms bottom, timestamp ends at display queue handoff (not end-to-end)",
             measured("""{"queued_top_ms":24.0,"queued_bottom_ms":9.0,"refresh_hz":0.0}"""))
         assertEquals("not JSON: nothing said", "", measured("{"))
         fake.locked = false
