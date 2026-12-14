@@ -100,7 +100,7 @@ class MainActivityScenariosTest : AppHarness() {
                 message.contains("did not provide a valid presentation fence")
         })
         assertEquals(call("abortOpticalMeasurement"), fake.last("abortOpticalMeasurement"))
-        assertTrue(align.isEnabled)
+        assertTrue(start.isEnabled)
     }
 
     @Test
