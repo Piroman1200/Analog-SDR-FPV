@@ -72,9 +72,12 @@ class RadioStatus private constructor(s: JSONObject) {
     class Pipeline(o: JSONObject) {
         val bankQueueDepth = o.optInt("bank_queue_depth").coerceAtLeast(0)
         val bankQueueCapacity = o.optInt("bank_queue_capacity").coerceAtLeast(0)
+        val decodeQueueDepth = o.optInt("decode_queue_depth").coerceAtLeast(0)
+        val decodeQueueCapacity = o.optInt("decode_queue_capacity").coerceAtLeast(0)
         val usbCallback = o.optJSONObject("usb_callback_copy")?.let { Stage(it) }
         val dspQueueWait = o.optJSONObject("dsp_queue_wait")?.let { Stage(it) }
         val dspBank = o.optJSONObject("dsp_bank_processing")?.let { Stage(it) }
+        val decodeQueueWait = o.optJSONObject("decode_queue_wait")?.let { Stage(it) }
         val decoderBlock = o.optJSONObject("decoder_block_processing")?.let { Stage(it) }
     }
 
