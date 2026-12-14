@@ -34,7 +34,6 @@ internal class OpticalCallbackGeneration {
  */
 internal class OpticalLatencyOverlay(
     context: Context,
-    private val onStop: () -> Unit,
     private val onStartMeasurement: (OpticalRoiAlignment.Bounds) -> Boolean,
     private val onAbortMeasurement: () -> Unit,
     private val onFinishMeasurement: () -> String,
