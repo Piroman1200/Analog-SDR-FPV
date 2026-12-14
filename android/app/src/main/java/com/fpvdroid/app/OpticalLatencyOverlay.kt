@@ -27,7 +27,7 @@ internal class OpticalCallbackGeneration {
 }
 
 /**
- * Opt-in optical target preview. The transparent lower-right aperture reveals the native live-video inset.
+ * Opt-in optical target preview. The transparent lower-left aperture reveals the native live-video inset.
  *
  * Captures a SurfaceFlinger present-fence signal for each target transition on API 35+ when available. Older or
  * unsupported devices use the HWUI frame-commit callback; native code refuses to mix timestamp sources in one run.
@@ -118,7 +118,7 @@ internal class OpticalLatencyOverlay(
     private var slowRate = false
     private val rate = TextView(context).apply {
         text = "Rate: Standard (≤8 changes/s)"
-        textSize = 14f
+        textSize = 14f * UiScale.factor
         setTextColor(Color.WHITE)
         gravity = android.view.Gravity.CENTER
         setPadding(dp(14), dp(10), dp(14), dp(10))
@@ -545,7 +545,7 @@ internal class OpticalLatencyOverlay(
             val iw = min(w * 0.30f, h * 0.46f)
             val ih = iw * 9f / 16f
             val margin = dp(16)
-            inset.set(w - margin - iw, h - margin - ih, w - margin, h - margin)
+            inset.set(margin.toFloat(), h - margin - ih, margin + iw, h - margin)
             canvas.drawRoundRect(inset, dp(8).toFloat(), dp(8).toFloat(), clear)
             canvas.restoreToCount(layer)
 
@@ -560,6 +560,6 @@ internal class OpticalLatencyOverlay(
                 height - dp(86).toFloat(), paint)
         }
 
-        private fun dp(value: Int) = (value * resources.displayMetrics.density + 0.5f).toInt()
+        private fun dp(value: Int) = (value * resources.displayMetrics.density * UiScale.factor + 0.5f).toInt()
     }
 }
