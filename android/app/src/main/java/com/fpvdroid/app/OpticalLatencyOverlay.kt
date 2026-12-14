@@ -365,7 +365,7 @@ internal class OpticalLatencyOverlay(
         // Some devices/test environments never dispatch the first Choreographer or frame-commit
         // callback. Bound that startup phase too; otherwise the UI can remain in "Aligning" forever.
         private val totalWatchdog = Runnable {
-            if (running) failRun("Latency test exceeded its 18-second limit. The run was stopped; retry when the video is stable.")
+            if (running) failRun("Latency test exceeded its ${if (slowRate) 45 else 30}-second limit. The run was stopped; retry when the video is stable.")
         }
         private val startupWatchdog = Runnable {
             if (running && acceptedTransitions == 0 && pendingTransitionId == 0L) {
@@ -416,6 +416,7 @@ internal class OpticalLatencyOverlay(
                         acceptedTransitions++
                         if (acceptedTransitions >= requiredTransitions) {
                             running = false
+                            handler.removeCallbacks(totalWatchdog)
                             onRunComplete(sequencePresentFence == true)
                         } else scheduleNext(holdMs)
                     }
@@ -493,8 +494,11 @@ internal class OpticalLatencyOverlay(
             sequencePresentFence = null
             handler.removeCallbacks(transitionWatchdog)
             handler.removeCallbacks(startupWatchdog)
+            handler.removeCallbacks(totalWatchdog)
             handler.postDelayed(startupWatchdog, 2_000L)
-            handler.postDelayed(totalWatchdog, 18_000L)
+            // 56 PRBS transitions take longer at the optional half-rate; retain a bounded timeout
+            // without cutting off a healthy slow-rate run.
+            handler.postDelayed(totalWatchdog, if (slowRate) 45_000L else 30_000L)
             rng = 0x6D2B79F5
             white = false
             invalidate()
