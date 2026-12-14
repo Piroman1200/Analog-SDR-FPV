@@ -183,6 +183,8 @@ internal class OpticalLatencyOverlay(
                 captureSummary = "ROI alignment found rows ${bounds.rowBegin}–${bounds.rowEnd - 1}, bins ${bounds.binBegin}–${bounds.binEnd - 1}, but the native measurement could not start."
                 status.post { if (isAttachedToWindow) { status.text = "$instructions\n\n$captureSummary"; status.visibility = VISIBLE } }
                 start.text = "Retry ROI alignment"
+                start.background = rounded(Skin.ACCENT, dp(18f))
+                start.setTextColor(Skin.ON_LIGHT)
                 start.isEnabled = true
                 start.alpha = 1f
                 rate.isEnabled = true
@@ -242,7 +244,6 @@ internal class OpticalLatencyOverlay(
         if (aligning) {
             aligning = false
             alignment = OpticalRoiAlignment()
-            onAbortMeasurement()
             handleRunError("ROI alignment stopped by user. No measurement was started; retry alignment when the camera is steady.")
         } else {
             completeRun(usedPresentFence)
