@@ -43,10 +43,11 @@ class RadioStatusTest {
     @Test
     fun wholePipelineStageMetricsAreParsedAndMissingMetricsStayOptional() {
         val status = RadioStatus.parse("""{"dsp_load":0.42,"decode_load":0.31,"pipeline":{
-            "bank_queue_depth":12,"bank_queue_capacity":512,
+            "bank_queue_depth":12,"bank_queue_capacity":512,"decode_queue_depth":4,"decode_queue_capacity":128,
             "usb_callback_copy":{"count":1000,"average_us":42.5,"p50_us":32.0,"p95_us":64.0,"p99_us":128.0,"maximum_us":180.0},
             "dsp_queue_wait":{"count":999,"average_us":210.0,"p50_us":128.0,"p95_us":512.0,"p99_us":1024.0,"maximum_us":1200.0},
             "dsp_bank_processing":{"count":999,"average_us":850.0,"p50_us":512.0,"p95_us":1024.0,"p99_us":2048.0,"maximum_us":2200.0},
+            "decode_queue_wait":{"count":180,"average_us":1200.0,"p50_us":1024.0,"p95_us":2048.0,"p99_us":4096.0,"maximum_us":5000.0},
             "decoder_block_processing":{"count":180,"average_us":4200.0,"p50_us":4096.0,"p95_us":8192.0,"p99_us":8192.0,"maximum_us":9100.0}
         }}""")
         val pipeline = status.pipeline!!
@@ -54,12 +55,15 @@ class RadioStatusTest {
         assertEquals(0.31, status.decodeLoad, 0.0001)
         assertEquals(12, pipeline.bankQueueDepth)
         assertEquals(512, pipeline.bankQueueCapacity)
+        assertEquals(4, pipeline.decodeQueueDepth)
+        assertEquals(128, pipeline.decodeQueueCapacity)
         assertEquals(1000L, pipeline.usbCallback!!.count)
         assertEquals(42.5, pipeline.usbCallback.averageUs, 0.001)
         assertEquals(64.0, pipeline.usbCallback.p95Us, 0.001)
         assertEquals(128.0, pipeline.usbCallback.p99Us, 0.001)
         assertEquals(1200.0, pipeline.dspQueueWait!!.maximumUs, 0.001)
         assertEquals(850.0, pipeline.dspBank!!.averageUs, 0.001)
+        assertEquals(2048.0, pipeline.decodeQueueWait!!.p95Us, 0.001)
         assertEquals(9100.0, pipeline.decoderBlock!!.maximumUs, 0.001)
 
         val oldNative = RadioStatus.parse("""{"mode":"watch"}""")
