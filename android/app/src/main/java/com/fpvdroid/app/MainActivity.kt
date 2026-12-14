@@ -963,9 +963,9 @@ class MainActivity : Activity(), MenuView.Listener, UsbLink.Events {
                     "Decoder block" to p.decoderBlock,
                 ).filter { it.second != null && it.second.count > 0 }
                 if (stages.isNotEmpty()) {
-                    append("\nStage avg/max µs: ")
+                    append("\nStage p50/p95/max µs: ")
                     append(stages.joinToString(" · ") { (name, metric) ->
-                        "$name ${"%.0f".format(metric!!.averageUs)}/${"%.0f".format(metric.maximumUs)}"
+                        "$name ${"%.0f".format(metric!!.p50Us)}/${"%.0f".format(metric.p95Us)}/${"%.0f".format(metric.maximumUs)}"
                     })
                 }
             }
