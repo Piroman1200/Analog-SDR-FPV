@@ -78,10 +78,14 @@ bool test_wait_then_single_source_fallback() {
   const auto &diag = runtime.diagnostics();
   if (!check(diag.fallback_b_rows == 1, "B fallback is counted")) return false;
   if (!check(diag.fallback_b_pixels == 720, "B fallback contributes its full output row width")) return false;
+  if (!check(diag.window_b_pixels == 720, "B fallback appears in the live contribution window")) return false;
   if (!check(diag.fallback_wait_expiries == 1, "bounded wait expiry is counted")) return false;
   if (!check(std::abs(diag.last_clock_offset_s - 0.001) < 1e-12 &&
              std::abs(diag.last_clock_uncertainty_s - 0.0001) < 1e-12,
              "active clock calibration is exposed")) return false;
+  runtime.process(11.2, output);  // no new row; the previous one-second sample must expire
+  if (!check(runtime.diagnostics().window_b_pixels == 0,
+             "stale source contribution expires after the one-second window")) return false;
   return true;
 }
 
@@ -270,8 +274,9 @@ bool test_a_fallback_uses_host_arrival_not_source_clock() {
   return check(late.width == 720 && output[0] == pixels[0] &&
                std::abs(late.source_time_seconds - 60.0002) < 1e-9 &&
                runtime.diagnostics().fallback_a_rows == 1 &&
-               runtime.diagnostics().fallback_a_pixels == 720,
-               "A fallback is copied, host-timestamped and counted");
+               runtime.diagnostics().fallback_a_pixels == 720 &&
+               runtime.diagnostics().window_a_pixels == 720,
+               "A fallback is copied, host-timestamped and counted in the live window");
 }
 bool test_thirty_minute_mixed_fusion_and_fallback_soak_stays_bounded() {
   kp::fusion::FusionLineRuntime runtime({0.0001, 0.0, 0.0, 0.0001, true});
