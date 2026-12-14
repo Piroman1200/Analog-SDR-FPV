@@ -139,6 +139,8 @@ bool test_successful_pair_reports_registration_confidence() {
              "registration error is exposed")) return false;
   if (!check(result.output == kp::fusion::FusionRuntimeOutput::Fused,
              "textured corresponding rows fuse successfully")) return false;
+  if (!check(diag.fused_a_pixels + diag.fused_b_pixels == static_cast<uint64_t>(result.width),
+             "fused contribution counts include overlap selection and A-owned margins")) return false;
   return check(std::abs(result.source_time_seconds - 20.0003) < 1e-9,
                "fused frame timestamp uses common host callback-arrival time");
 }
