@@ -611,7 +611,7 @@ static void recording_writes_both_paths_then_its_json() {
   const std::string pre = d / "watch";
   RecPaths p;
   Recording r;
-  const Recording::Stream s{40e6, 5770e6, -1e6, 15};
+  const Recording::Stream s{40e6, 5770e6, -1e6, 15, 41, 7, 12.25, 12.30};
   r.bank(s, p.a, p.path_b);  // nothing asked for: nothing written, path B left alone
   CHECK(p.asked_b == 0 && file_size(pre + ".cs16") < 0);
   r.request(1.0 / 1024, pre);  // 39062.5 samples at 40 MS/s: 9 banks and 2198 samples of a 10th
@@ -619,12 +619,17 @@ static void recording_writes_both_paths_then_its_json() {
   CHECK(p.asked_b == 9 && file_size(pre + ".cs16") >= 0 && file_size(pre + ".json") < 0);
   Recording::Stream last = s;
   last.centre_hz = 5775e6, last.gain_db = 9;
+  last.seq = 99, last.generation = 8, last.t_sampled = 15.125, last.t_enqueued = 15.2;
   r.bank(last, p.a, p.path_b);
   CHECK(p.asked_b == 10);
   CHECK(file_size(pre + ".cs16") == 39062 * 4 && file_size(pre + "_b.cs16") == 39062 * 4);
   CHECK(file_text(pre + ".json") ==
         "{\"format\":\"cs16\",\"sample_rate\":40000000,\"centre_hz\":5770000000,\"shift_hz\":-1000000,"
-        "\"samples\":39062,\"source\":\"fpvDROID watch\",\"gain_db\":9,\"path_b\":\"watch_b.cs16\"}\n");
+        "\"samples\":39062,\"source\":\"fpvDROID watch\",\"gain_db\":9,\"path_b\":\"watch_b.cs16\",\"bank_index\":\"watch_banks.csv\"}\n");
+  const std::string banks = file_text(pre + "_banks.csv");
+  CHECK(banks.find("sample_offset,sample_count,bank_seq,stream_generation,t_sampled_steady_s,t_enqueued_steady_s,sample_rate_hz,centre_hz,shift_hz,gain_db\n") == 0);
+  CHECK(banks.find("0,4096,41,7,12.250000000,12.300000000,40000000,5770000000,-1000000,15.0\n") != std::string::npos);
+  CHECK(banks.find("36864,2198,99,8,15.125000000,15.200000000,40000000,5775000000,-1000000,9.0\n") != std::string::npos);
   // whole counts (the fraction dropped) << 4
   const std::string ra = file_text(pre + ".cs16"), rb = file_text(pre + "_b.cs16");
   CHECK(cs16_at(ra, 0) == std::make_pair(0, 0) && cs16_at(ra, 5) == std::make_pair(80, -80));
@@ -649,7 +654,8 @@ static void recording_of_path_a_alone() {
   for (int i = 0; i < 4; i++) r.bank(s, p.a, p.path_b);
   CHECK(p.asked_b == 0 && file_size(pre + ".cs16") == 9765 * 4);
   CHECK(file_text(pre + ".json") == "{\"format\":\"cs16\",\"sample_rate\":20000000,\"centre_hz\":5800000000,"
-                                    "\"shift_hz\":0,\"samples\":9765,\"source\":\"fpvDROID watch\",\"gain_db\":15}\n");
+                                    "\"shift_hz\":0,\"samples\":9765,\"source\":\"fpvDROID watch\",\"gain_db\":15,\"bank_index\":\"solo_banks.csv\"}\n");
+  CHECK(file_text(pre + "_banks.csv").find("0,4096,0,0,0.000000000,0.000000000,20000000,5800000000,0,15.0\n") != std::string::npos);
 }
 
 // A request waits for the recording under way, the last one asked counts and seconds 0 takes one back; one whose
