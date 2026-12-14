@@ -24,6 +24,8 @@ Claude is one optional role combining the former two Claude assignments. Token e
 | P0 | ChatGPT — Orchestrator | Resolve PR #49 CI/API precision defects; integrate #44 helper and deterministic decoder tests | [PR #49](https://github.com/Piroman1200/Analog-SDR-FPV/pull/49), [PR #44](https://github.com/Piroman1200/Analog-SDR-FPV/pull/44) | Focused implementation PR with passing native CI |
 | P0 | ChatGPT — Reviewer | Independently verify native CI, sanitizer coverage and merge readiness on exact PR heads | Relevant implementation PRs | Verified test evidence and independent GitHub review |
 | P1 | Claude — Optional Contributor | Combined receiver hardware feasibility and upstream provenance/licensing research | [Unified order](../.claude/commands/claude.md) | Concise partial/full research handoff; chat response is sufficient |
+| P1 | ChatGPT — Orchestrator | Implement quality/latency profiles and whole-pipeline observability | [PERF-001 handoff](results/PERF-001.md), [PR #145](https://github.com/Piroman1200/Analog-SDR-FPV/pull/145) | Exact-head CI green, focused fixes and implementation handoff |
+| P1 | ChatGPT — Reviewer | Independently review PERF-001 exact head, performance semantics and CI evidence | [PR #145](https://github.com/Piroman1200/Analog-SDR-FPV/pull/145) | Independent review findings and merge-readiness decision |
 
 ## Product scope and execution order
 
