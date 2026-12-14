@@ -84,7 +84,7 @@ class MainActivityScenariosTest : AppHarness() {
         showTab("Signal")
         layOut()
         click(control("Open optical latency test"))
-        val align = views().filterIsInstance<TextView>().first { it.text == "Align camera ROI" }
+        val align = views().filterIsInstance<TextView>().first { it.text == "START TEST" }
         assertTrue(align.performClick())
 
         // Robolectric may report a hardware-accelerated View while not dispatching the
@@ -137,7 +137,7 @@ class MainActivityScenariosTest : AppHarness() {
         assertEquals(call("setOpticalCapture", false), fake.last("setOpticalCapture"))
         assertTrue("the backdrop must be restored during diagnostic teardown", call("setBackdrop", false, true) in fake.calls("setBackdrop"))
         assertFalse("the diagnostic overlay must be removed after source loss",
-            views().any { it is TextView && it.text == "Stop" })
+            views().any { it is TextView && it.text == "Exit test" })
     }
 
     // ------------------------------------------------------------------------------------------ 1. no adapter
