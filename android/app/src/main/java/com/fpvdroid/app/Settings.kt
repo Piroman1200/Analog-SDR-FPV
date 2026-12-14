@@ -53,6 +53,9 @@ object Channels {
  */
 enum class Diversity(val code: Int) { OFF(0), BEST(2), COMBINE(1), FUSION(3) }
 
+/** Picture-processing preset. CUSTOM means the individual picture controls own their values. */
+enum class ProcessingProfile { QUALITY, BALANCED, LOW_LATENCY, CUSTOM }
+
 /** Everything the menu sets, kept across launches: each is read when this is made, and kept as soon as it is set. */
 class Settings(private val prefs: SharedPreferences) {
     constructor(ctx: Context) : this(ctx.getSharedPreferences("settings", Context.MODE_PRIVATE))
@@ -81,6 +84,8 @@ class Settings(private val prefs: SharedPreferences) {
     // picture
     var comb by pref("luma_comb", true)                      // the comb filter ("luma_comb" is where installs have it)
     var smoothLines by pref("smooth_lines", true)
+    // Presets only set the existing controls; CUSTOM preserves independently selected values.
+    var processingProfile by pref("processing_profile", ProcessingProfile.BALANCED)
     var maxScreenHz by pref("max_screen_hz", true)           // the display asked for its fastest refresh rate
     var vsync by pref("vsync", false)                        // each picture shown whole; off: in strips as it is decoded
     var osd by pref("hdz_osd", true)                         // HDZero: the flight controller's OSD over the picture
