@@ -952,6 +952,26 @@ class MainActivity : Activity(), MenuView.Listener, UsbLink.Events {
             if (st.watchMsps > 0 && st.gainAuto) append(" · gain %.0f dB".format(st.gainDb))
             append(" · processing %.0f%%".format(st.load * 100))
             append(" · $dropped dropped · ${st.restarts} restarts")
+            append("\nLoad: DSP %.0f%% · decoder %.0f%%".format(st.dspLoad * 100, st.decodeLoad * 100))
+            append("\nDrops: USB ${st.streamDropped} · bank queue ${st.queueDropped} · decode ${st.decodeDropped} · busy ${st.lateBusy}")
+            st.pipeline?.let { p ->
+                if (p.bankQueueCapacity > 0) append("\nBank queue: ${p.bankQueueDepth}/${p.bankQueueCapacity}")
+                val stages = listOf(
+                    "USB callback" to p.usbCallback,
+                    "DSP queue wait" to p.dspQueueWait,
+                    "DSP bank" to p.dspBank,
+                    "Decoder block" to p.decoderBlock,
+                ).filter { it.second != null && it.second.count > 0 }
+                if (stages.isNotEmpty()) {
+                    append("\nStage avg/max µs: ")
+                    append(stages.joinToString(" · ") { (name, metric) ->
+                        "$name ${"%.0f".format(metric!!.averageUs)}/${"%.0f".format(metric.maximumUs)}"
+                    })
+                }
+            }
+            st.video?.let { v ->
+                append("\nVideo: ${v.std.ifBlank { "—" }} · lock ${"%.0f".format(v.lockFraction * 100)}% · ${"%.1f".format(v.fps)} fps · ${v.decodedFrames} frames")
+            }
             if (mode == Mode.WATCH && locked) pictureDelay()?.let {
                 append("\n").append(if (st.antennas?.diversity == Diversity.FUSION) "Callback-to-display: $it" else it)
             }
