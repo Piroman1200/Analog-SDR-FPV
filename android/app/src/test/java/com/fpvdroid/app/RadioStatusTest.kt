@@ -77,6 +77,15 @@ class RadioStatusTest {
     }
 
     @Test
+    fun missingAntennaRssiAndContributionRemainUnavailable() {
+        val status = RadioStatus.parse("""{"antennas":{"diversity":"fusion"},"fusion":{"active":true}}""")
+        assertEquals(null, status.antennas!!.snrA)
+        assertEquals(null, status.antennas!!.snrB)
+        assertEquals(null, status.fusion!!.contributionAPercent)
+        assertEquals(null, status.fusion!!.contributionBPercent)
+    }
+
+    @Test
     fun fusionContributionPercentagesUseMeasuredOutputPixels() {
         val fusion = RadioStatus.parse("""{"fusion":{"active":true,"fused_a_pixels":650,"fused_b_pixels":350,"fallback_a_pixels":100,"fallback_b_pixels":100}}""").fusion!!
         assertEquals(750.0, fusion.contributionAPixels, 0.001)
