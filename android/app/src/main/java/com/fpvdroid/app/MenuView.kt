@@ -108,6 +108,7 @@ class MenuView(ctx: Context, private val s: Settings, private val on: Listener) 
         /** A finger has come down somewhere on the menu. */
         fun onTouched() {}
         fun onOpticalLatencyTest() {}
+        fun onDiagnosticCapture() {}
         fun onStatusAction()
         fun onClose()
         /**
@@ -828,6 +829,11 @@ class MenuView(ctx: Context, private val s: Settings, private val on: Listener) 
             setOnClickListener { on.onOpticalLatencyTest() }
         }
         p.addView(SettingRow(context, "Optical latency", "Run a bounded black/white optical loopback test with the live receiver inset. Results are line-quantized and use a frame-commit proxy, not physical panel scanout.", optical))
+        p.addView(divider(context))
+        val diagnostic = PillButton(context, "Capture diagnostics · 30 s").sized(dpi(220f)).apply {
+            setOnClickListener { on.onDiagnosticCapture() }
+        }
+        p.addView(SettingRow(context, "Raw receiver capture", "Save both antenna IQ paths as separate CS16 files, with 4 Hz timestamped radio telemetry and a device/settings manifest. Use an analog watch; Fusion is recommended when investigating fusion behavior.", diagnostic))
         return p
     }
 

@@ -25,6 +25,7 @@ import android.view.WindowInsets
 import android.view.WindowInsetsController
 import android.view.WindowManager
 import android.widget.FrameLayout
+import android.widget.Toast
 import com.fpvdroid.app.RadioStatus.Mode
 import java.io.File
 import kotlin.math.abs
@@ -465,6 +466,19 @@ class MainActivity : Activity(), MenuView.Listener, UsbLink.Events {
 
     // ---------------------------------------------------------------------------------------- MenuView.Listener
     override fun onOpticalLatencyTest() = startOpticalLatencyPreview()
+
+    override fun onDiagnosticCapture() {
+        if (link.state != UsbLink.State.RUNNING || mode != Mode.WATCH || settings.hdzero) {
+            Toast.makeText(this, "Start a live analog channel watch first", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val prefix = DiagnosticCapture(this, engine, settings).start()
+        if (prefix != null) {
+            Toast.makeText(this, "Diagnostic capture started · 30 s", Toast.LENGTH_SHORT).show()
+        } else {
+            Toast.makeText(this, "Could not start diagnostic capture; check the app log", Toast.LENGTH_LONG).show()
+        }
+    }
     override fun onTune() {
         // A manual channel choice takes precedence over an in-progress local retune.
         menu.clearRetuneSelection()
