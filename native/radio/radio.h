@@ -232,7 +232,7 @@ private:
       uint64_t seen = 0;
       for (size_t i = 0; i < kBuckets; ++i) {
         seen += histogram[i].load(std::memory_order_relaxed);
-        if (seen >= target) return i + 1 >= 64 ? UINT64_MAX : (uint64_t{1} << (i + 1));
+        if (seen >= target) return uint64_t{1} << (i + 1);
       }
       return maximum_ns.load(std::memory_order_relaxed);
     }
