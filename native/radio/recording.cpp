@@ -30,8 +30,15 @@ void Recording::bank(const Stream &s, const std::vector<cf> &a, const PathB &pat
   std::vector<int16_t> buf;
   write_cs16(_a, a, ns, buf);
   if (_b) write_cs16(_b, path_b(), ns, buf);
+  if (_index) {
+    std::fprintf(_index, "%llu,%zu,%llu,%u,%.9f,%.9f,%.0f,%.0f,%.0f,%.1f\n",
+                 static_cast<unsigned long long>(_samples), ns,
+                 static_cast<unsigned long long>(s.seq), s.generation,
+                 s.t_sampled, s.t_enqueued, s.fs, s.centre_hz, s.shift_hz, s.gain_db);
+  }
   _left -= ns;
   _samples += ns;
+  ++_bank_index;
   if (_left == 0) end(s.gain_db);
 }
 
@@ -44,6 +51,7 @@ bool Recording::wanted() {
 void Recording::close() {
   if (_a) std::fclose(_a), _a = nullptr;
   if (_b) std::fclose(_b), _b = nullptr;
+  if (_index) std::fclose(_index), _index = nullptr;
 }
 
 // Takes up a request made with request(). False: there is none, or its file cannot be written.
@@ -65,9 +73,18 @@ bool Recording::begin(const Stream &s) {
   std::setvbuf(_a, nullptr, _IOFBF, 1 << 20);
   _b = std::fopen((prefix + "_b.cs16").c_str(), "wb");
   if (_b) std::setvbuf(_b, nullptr, _IOFBF, 1 << 20);
+  else KP_LOGW("record: path B unavailable; recording path A only");
+  _index = std::fopen((prefix + "_banks.csv").c_str(), "w");
+  if (_index) {
+    std::setvbuf(_index, nullptr, _IOFBF, 1 << 16);
+    std::fprintf(_index, "sample_offset,sample_count,bank_seq,stream_generation,t_sampled_steady_s,t_enqueued_steady_s,sample_rate_hz,centre_hz,shift_hz,gain_db\n");
+  } else {
+    KP_LOGW("record: cannot open %s_banks.csv", prefix.c_str());
+  }
   _prefix = prefix;
   _left = static_cast<uint64_t>(secs * s.fs);
   _samples = 0;
+  _bank_index = 0;
   _first = s;
   KP_LOGI("record: %.1f s at %.0f MS/s -> %s.cs16", secs, s.fs / 1e6, prefix.c_str());
   return true;
@@ -79,12 +96,15 @@ void Recording::end(double gain_db) {
   _a = nullptr;
   const bool with_b = _b != nullptr;
   if (_b) std::fclose(_b), _b = nullptr;
+  const bool with_index = _index != nullptr;
+  if (_index) std::fclose(_index), _index = nullptr;
   const std::string base = _prefix.substr(_prefix.find_last_of("/\\") + 1);
   if (FILE *j = std::fopen((_prefix + ".json").c_str(), "w")) {
     std::fprintf(j, "{\"format\":\"cs16\",\"sample_rate\":%.0f,\"centre_hz\":%.0f,\"shift_hz\":%.0f,\"samples\":%llu,"
                  "\"source\":\"fpvDROID watch\",\"gain_db\":%.0f", _first.fs, _first.centre_hz, _first.shift_hz,
                  (unsigned long long)_samples, gain_db);
     if (with_b) std::fprintf(j, ",\"path_b\":\"%s_b.cs16\"", base.c_str());  // beside it, as Play RX writes it
+    if (with_index) std::fprintf(j, ",\"bank_index\":\"%s_banks.csv\"", base.c_str());
     std::fprintf(j, "}\n");
     std::fclose(j);
   }

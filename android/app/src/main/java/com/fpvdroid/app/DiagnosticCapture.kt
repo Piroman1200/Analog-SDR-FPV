@@ -31,7 +31,7 @@ internal class DiagnosticCapture(
         val prefix = File(directory, "diag-" + stamp).absolutePath
         val telemetry = File(prefix + ".telemetry.jsonl")
         val manifest = File(prefix + ".session.json")
-        val startNs = SystemClock.elapsedRealtimeNanos()
+        val startNs = System.nanoTime()
         val endNs = startNs + (durationSeconds * 1e9).toLong()
 
         return try {
@@ -81,7 +81,7 @@ internal class DiagnosticCapture(
                     val nowNs = SystemClock.elapsedRealtimeNanos()
                     try {
                         val sample = JSONObject()
-                            .put("elapsed_realtime_ns", nowNs)
+                            .put("host_monotonic_ns", nowNs)
                             .put("utc", utcNow())
                             .put("status", JSONObject(engine.status()))
                         telemetry.appendText(sample.toString() + "\n")
