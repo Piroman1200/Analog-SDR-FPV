@@ -148,12 +148,12 @@ internal class OpticalLatencyOverlay(
         isClickable = true
         addView(target, LayoutParams(-1, -1))
         addView(status, LayoutParams(-1, -2, android.view.Gravity.TOP))
-        addView(start, LayoutParams(-2, -2, android.view.Gravity.CENTER)
-            .apply { leftMargin = dp(16); bottomMargin = dp(18) })
+        addView(start, LayoutParams(-2, -2, android.view.Gravity.BOTTOM or android.view.Gravity.END)
+            .apply { rightMargin = dp(16); bottomMargin = dp(18) })
         addView(rate, LayoutParams(-2, -2, android.view.Gravity.BOTTOM or android.view.Gravity.CENTER_HORIZONTAL)
             .apply { bottomMargin = dp(18) })
-        addView(stop, LayoutParams(-2, -2, android.view.Gravity.BOTTOM or android.view.Gravity.END)
-            .apply { rightMargin = dp(16); bottomMargin = dp(18) })
+        addView(stop, LayoutParams(-2, -2, android.view.Gravity.TOP or android.view.Gravity.END)
+            .apply { rightMargin = dp(16); topMargin = dp(150) })
     }
 
     private fun handleRunError(message: String) {
