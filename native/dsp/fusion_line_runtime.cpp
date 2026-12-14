@@ -110,8 +110,13 @@ FusionRuntimeResult FusionLineRuntime::fallback(double now, std::span<uint32_t> 
     return {};
   std::copy_n(_staging.begin(), result.width, output.begin());
   result.source_age_seconds = now - chosen.common_completion_time;
-  if (choose_a) ++_diagnostics.fallback_a_rows;
-  else ++_diagnostics.fallback_b_rows;
+  if (choose_a) {
+    ++_diagnostics.fallback_a_rows;
+    _diagnostics.fallback_a_pixels += static_cast<uint64_t>(chosen.row->width);
+  } else {
+    ++_diagnostics.fallback_b_rows;
+    _diagnostics.fallback_b_pixels += static_cast<uint64_t>(chosen.row->width);
+  }
   return result;
 }
 
@@ -188,8 +193,13 @@ FusionRuntimeResult FusionLineRuntime::process(double now, std::span<uint32_t> o
           }
           std::copy_n(_staging.begin(), result.width, output.begin());
           result.source_age_seconds = now - chosen.common_completion_time;
-          if (choose_a) ++_diagnostics.fallback_a_rows;
-          else ++_diagnostics.fallback_b_rows;
+          if (choose_a) {
+            ++_diagnostics.fallback_a_rows;
+            _diagnostics.fallback_a_pixels += static_cast<uint64_t>(chosen.row->width);
+          } else {
+            ++_diagnostics.fallback_b_rows;
+            _diagnostics.fallback_b_pixels += static_cast<uint64_t>(chosen.row->width);
+          }
           return result;
         }
       } else {
@@ -321,6 +331,13 @@ FusionRuntimeResult FusionLineRuntime::process(double now, std::span<uint32_t> o
         return none;
       }
       ++_diagnostics.fused_rows;
+      // The unregistered margins are copied from A; the overlap is attributed using
+      // the selector's actual region decisions, not a synthetic A/B split.
+      const uint64_t overlap = static_cast<uint64_t>(processed.output_width);
+      const uint64_t full_width = static_cast<uint64_t>(width);
+      const uint64_t margins_from_a = full_width > overlap ? full_width - overlap : 0;
+      _diagnostics.fused_a_pixels += static_cast<uint64_t>(processed.selected_a_pixels) + margins_from_a;
+      _diagnostics.fused_b_pixels += static_cast<uint64_t>(processed.selected_b_pixels);
       return result;
     }
 
@@ -346,8 +363,13 @@ FusionRuntimeResult FusionLineRuntime::process(double now, std::span<uint32_t> o
         ++_diagnostics.no_output_rows;
         return none;
       }
-      if (choose_a) ++_diagnostics.fallback_a_rows;
-      else ++_diagnostics.fallback_b_rows;
+      if (choose_a) {
+        ++_diagnostics.fallback_a_rows;
+        _diagnostics.fallback_a_pixels += static_cast<uint64_t>(chosen.row->width);
+      } else {
+        ++_diagnostics.fallback_b_rows;
+        _diagnostics.fallback_b_pixels += static_cast<uint64_t>(chosen.row->width);
+      }
       return result;
     }
     if (!_pairer.consume_pair()) ++_diagnostics.pair_rejections;
