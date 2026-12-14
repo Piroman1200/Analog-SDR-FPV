@@ -76,8 +76,11 @@ class RadioStatus private constructor(s: JSONObject) {
         val fusedBPixels = o.optLong("fused_b_pixels").coerceAtLeast(0L)
         val fallbackAPixels = o.optLong("fallback_a_pixels").coerceAtLeast(0L)
         val fallbackBPixels = o.optLong("fallback_b_pixels").coerceAtLeast(0L)
-        val contributionAPixels: Double = fusedAPixels.toDouble() + fallbackAPixels.toDouble()
-        val contributionBPixels: Double = fusedBPixels.toDouble() + fallbackBPixels.toDouble()
+        val contributionWindowMs = o.optLong("contribution_window_ms", 1000L).coerceIn(100L, 5000L)
+        val windowAPixels = o.optLong("window_a_pixels").coerceAtLeast(0L)
+        val windowBPixels = o.optLong("window_b_pixels").coerceAtLeast(0L)
+        val contributionAPixels: Double = windowAPixels.toDouble()
+        val contributionBPixels: Double = windowBPixels.toDouble()
         val contributionTotalPixels: Double = contributionAPixels + contributionBPixels
         val contributionAPercent: Double? = if (contributionTotalPixels > 0.0) contributionAPixels * 100.0 / contributionTotalPixels else null
         val contributionBPercent: Double? = if (contributionTotalPixels > 0.0) contributionBPixels * 100.0 / contributionTotalPixels else null
