@@ -200,6 +200,26 @@ private:
     std::atomic<double> sum{0.0};
     std::atomic<uint64_t> lines{0};
   };
+  // Lock-free cumulative stage timings. Average and maximum are intentionally reported
+  // separately from display latency: these are host-side processing costs, not glass-to-glass measurements.
+  struct StageMetric {
+    std::atomic<uint64_t> count{0}, total_ns{0}, maximum_ns{0};
+    void add(uint64_t ns) noexcept {
+      count.fetch_add(1, std::memory_order_relaxed);
+      total_ns.fetch_add(ns, std::memory_order_relaxed);
+      uint64_t old = maximum_ns.load(std::memory_order_relaxed);
+      while (old < ns && !maximum_ns.compare_exchange_weak(old, ns, std::memory_order_relaxed)) {}
+    }
+    void reset() noexcept {
+      count.store(0, std::memory_order_relaxed);
+      total_ns.store(0, std::memory_order_relaxed);
+      maximum_ns.store(0, std::memory_order_relaxed);
+    }
+    uint64_t average_ns() const noexcept {
+      const uint64_t n = count.load(std::memory_order_relaxed);
+      return n ? total_ns.load(std::memory_order_relaxed) / n : 0;
+    }
+  };
   enum class Mode { Idle, Scan, Watch, Test, Sweep };
   struct Bank {
     std::vector<uint8_t> data;
@@ -207,6 +227,7 @@ private:
     uint32_t gen;
     double fs, centre_hz, shift_hz;
     double t_sampled;  // when its last sample was taken (steady clock, s): it came in, less the adapter's shipping
+    double t_enqueued; // host callback time after copying into the bounded bank queue
     double gain_db;    // the gain the chip took it at (wifi-sdr's stamp, BankMeta::gain_db; < 0: not known)
     // It is of the stream tuned to hz at `rate`: not one from before the retune, or the change of rate.
     bool tuned_to(double hz, double rate) const { return std::fabs(centre_hz + shift_hz - hz) <= 1e3 && fs == rate; }
@@ -308,6 +329,7 @@ private:
   std::vector<std::vector<uint8_t>> _pool;
   size_t _qcap = 512;  // 100 ms at 40 MS/s
   std::atomic<uint64_t> _banks{0}, _dropped{0};
+  StageMetric _usb_callback_metric, _dsp_queue_wait_metric, _dsp_bank_metric, _decode_block_metric;
   StreamAccount _stream_account;  // the stream thread's cost, for the status line of the log (open() restarts it)
 
   std::thread _dsp;
