@@ -401,6 +401,31 @@ class MainActivityScenariosTest : AppHarness() {
     }
 
     @Test
+    fun qualityLatencyProfilesApplyAndManualChangesBecomeCustom() {
+        running()
+        showTab("Picture")
+        fake.clearCalls()
+
+        pick(control("Quality / latency") as Segmented, 0, 4)
+        assertChanges(call("setPicture", true, true, false))
+        assertEquals(ProcessingProfile.QUALITY, savedSettings().processingProfile)
+        assertTrue(savedSettings().comb)
+        assertTrue(savedSettings().smoothLines)
+        assertTrue(savedSettings().vsync)
+
+        fake.clearCalls()
+        pick(control("Quality / latency") as Segmented, 2, 4)
+        assertChanges(call("setPicture", false, false, true))
+        assertEquals(ProcessingProfile.LOW_LATENCY, savedSettings().processingProfile)
+        assertFalse(savedSettings().comb)
+        assertFalse(savedSettings().smoothLines)
+        assertFalse(savedSettings().vsync)
+
+        click(control("Comb filter"))
+        assertEquals(ProcessingProfile.CUSTOM, savedSettings().processingProfile)
+    }
+
+    @Test
     fun vsyncShowsWholePicturesAndWithoutItStripsGoUp() {
         running()
         showTab("Picture")
