@@ -217,7 +217,8 @@ internal class OpticalLatencyOverlay(
             append(metric("Full frame (two opposite-parity fields)", full)).append('\n')
             val timestampSource = if (lastResultUsedPresentFence == true)
                 "SurfaceFlinger present-fence timestamp (compositor presentation proxy)"
-            else "HWUI frame-commit proxy"            append("Aligned ROI: rows ${alignedBounds?.rowBegin}–${(alignedBounds?.rowEnd ?: 1) - 1}, bins ${alignedBounds?.binBegin}–${(alignedBounds?.binEnd ?: 1) - 1}. Timestamp: $timestampSource; not a direct panel-pixel photodiode measurement. Scope: optical loopback.")
+            else "HWUI frame-commit proxy"
+            append("Aligned ROI: rows ${alignedBounds?.rowBegin}–${(alignedBounds?.rowEnd ?: 1) - 1}, bins ${alignedBounds?.binBegin}–${(alignedBounds?.binEnd ?: 1) - 1}. Timestamp: $timestampSource; not a direct panel-pixel photodiode measurement. Scope: optical loopback.")
         }
         status.post { if (isAttachedToWindow) status.text = "$instructions\n\n$captureSummary" }
         start.text = "Run another sample"
@@ -436,7 +437,8 @@ internal class OpticalLatencyOverlay(
                             }
                             pendingSurfaceTransaction = transaction
                             if (root.applyTransactionOnDraw(transaction)) {
-                                postInvalidateOnAnimation()                                return@postFrameCallback
+                                postInvalidateOnAnimation()
+                                return@postFrameCallback
                             }
                             closePendingSurfaceTransaction()
                         }
