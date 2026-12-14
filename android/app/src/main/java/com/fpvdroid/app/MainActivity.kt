@@ -1095,7 +1095,7 @@ class MainActivity : Activity(), MenuView.Listener, UsbLink.Events {
 
         val delay = if (video?.locked == true) latestPictureDelayMs
             ?.takeIf { it.isFinite() && it > 0.0 }
-            ?.let { if (st.antennas?.diversity == Diversity.FUSION) "pipeline estimate ~%.0f ms (decoder callback→display; not end-to-end)".format(java.util.Locale.US, it) else "delay ~%.0f ms".format(java.util.Locale.US, it) } else null
+            ?.let { if (st.antennas?.diversity == Diversity.FUSION) "pipeline estimate ~%.0f ms (adapter line capture→display; median over ~1 s; not end-to-end)".format(java.util.Locale.US, it) else "delay ~%.0f ms".format(java.util.Locale.US, it) } else null
         val lock = if (video?.locked == true) "VIDEO LOCKED" else "SEARCHING FOR VIDEO"
         lines += listOfNotNull(delay, lock).joinToString("  ·  ")
         appOverlay.showInfo(lines.joinToString("\n"))
@@ -1214,12 +1214,12 @@ class MainActivity : Activity(), MenuView.Listener, UsbLink.Events {
         val d = try { PictureDelay.parse(engine.latency()) } catch (e: org.json.JSONException) { return null }
         // as far along as the display lets it be measured
         val (ends, how) = d.shown?.let { it to ", display-reported presentation time" }
-            ?: d.expected?.let { it to if (d.front) ", compositor estimate (front-buffer draw)" else ", compositor estimate" }
+            ?: d.expected?.let { it to if (d.front) ", front-buffer draw + half-refresh estimate" else ", compositor estimate" }
             ?: d.queued?.let { it to ", timestamp ends at display queue handoff" }
             ?: run { latestPictureDelayMs = null; return null }
         latestPictureDelayMs = ends.topMs.takeIf { it.isFinite() && it > 0.0 }
         val hz = if (d.refreshHz > 0) " · %.0f Hz display".format(d.refreshHz) else ""
-        return "Decoder callback→display pipeline: %.0f ms top, %.0f ms bottom".format(ends.topMs, ends.bottomMs) + how + hz + " (not end-to-end)"
+        return "Adapter line capture→display pipeline (median, ~1 s): %.0f ms top, %.0f ms bottom".format(ends.topMs, ends.bottomMs) + how + hz + " (not end-to-end)"
     }
 
     // ---------------------------------------------------------------------------------------- UI
