@@ -392,10 +392,10 @@ class MenuScreenshotTest {
             val previewAt = IntArray(2)
             menu.getLocationInWindow(menuAt)
             preview!!.getLocationInWindow(previewAt)
-            assertEquals(previewAt[0] - menuAt[0], quiet.preview.left)
-            assertEquals(previewAt[1] - menuAt[1], quiet.preview.top)
-            assertEquals(previewAt[0] - menuAt[0] + preview.width, quiet.preview.right)
-            assertEquals(previewAt[1] - menuAt[1] + preview.height, quiet.preview.bottom)
+            assertEquals((previewAt[0] - menuAt[0]).toFloat(), quiet.preview.left, 0.5f)
+            assertEquals((previewAt[1] - menuAt[1]).toFloat(), quiet.preview.top, 0.5f)
+            assertEquals((previewAt[0] - menuAt[0] + preview.width).toFloat(), quiet.preview.right, 0.5f)
+            assertEquals((previewAt[1] - menuAt[1] + preview.height).toFloat(), quiet.preview.bottom, 0.5f)
         }
 
         menu.close()
