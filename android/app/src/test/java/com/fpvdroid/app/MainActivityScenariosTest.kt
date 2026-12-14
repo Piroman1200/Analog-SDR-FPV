@@ -73,7 +73,7 @@ class MainActivityScenariosTest : AppHarness() {
         assertTrue("the same control stops the active sequence", start.performClick())
         assertEquals("Retry ROI alignment", start.text.toString())
         assertEquals(call("abortOpticalMeasurement"), fake.last("abortOpticalMeasurement"))
-        assertEquals(call("setOpticalCapture", false), fake.last("setOpticalCapture"))
+        assertEquals("decoder capture stays enabled so the user can retry ROI alignment", call("setOpticalCapture", true), fake.last("setOpticalCapture"))
     }
 
 
