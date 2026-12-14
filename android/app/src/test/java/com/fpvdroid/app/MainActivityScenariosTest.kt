@@ -53,7 +53,7 @@ class MainActivityScenariosTest : AppHarness() {
         // does not provide a hardware-accelerated frame-commit callback, so verify that the
         // UI enters alignment without prematurely starting native measurement, then exercise
         // the supported cancellation path.
-        val align = views().filterIsInstance<TextView>().firstOrNull { it.text == "Align camera ROI" }
+        val align = views().filterIsInstance<TextView>().firstOrNull { it.text == "START TEST" }
             ?: throw AssertionError("optical ROI alignment control was not shown")
         assertEquals(call("setOpticalCapture", true), fake.last("setOpticalCapture"))
         assertTrue(views().filterIsInstance<TextView>().any {
@@ -67,12 +67,10 @@ class MainActivityScenariosTest : AppHarness() {
         assertEquals("Rate: Standard (≤8 changes/s)", rate.text.toString())
         assertTrue(align.performClick())
         assertFalse("transition rate cannot change during a sequence", rate.isEnabled)
-        assertEquals("Aligning camera…", align.text.toString())
+        assertEquals("STOP TEST", align.text.toString())
         assertNull("native measurement must wait for successful ROI alignment", fake.last("startOpticalMeasurement"))
 
-        val stop = views().filterIsInstance<TextView>().firstOrNull { it.text == "Stop" }
-            ?: throw AssertionError("optical stop control was not shown")
-        assertTrue(stop.performClick())
+        assertTrue("the main control must stop an active test", align.performClick())
         assertEquals(call("abortOpticalMeasurement"), fake.last("abortOpticalMeasurement"))
         assertEquals(call("setOpticalCapture", false), fake.last("setOpticalCapture"))
     }
@@ -92,7 +90,7 @@ class MainActivityScenariosTest : AppHarness() {
         // Robolectric may report a hardware-accelerated View while not dispatching the
         // renderer's frame callbacks. Both conditions must fail closed within a bounded time.
         looper.idleFor(Duration.ofMillis(2_500))
-        assertEquals("Retry ROI alignment", align.text.toString())
+        assertEquals("START TEST", align.text.toString())
         assertTrue(views().filterIsInstance<TextView>().any {
             val message = it.text.toString()
             message.contains("requires Android hardware acceleration") ||
@@ -120,7 +118,7 @@ class MainActivityScenariosTest : AppHarness() {
         assertEquals(call("setOpticalCapture", false), fake.last("setOpticalCapture"))
         assertTrue("the backdrop must be restored during diagnostic teardown", call("setBackdrop", false, true) in fake.calls("setBackdrop"))
         assertFalse("the diagnostic overlay must be removed on stop",
-            views().any { it is TextView && it.text == "Stop" })
+            views().any { it is TextView && it.text == "Exit test" })
     }
 
     @Test
@@ -549,10 +547,10 @@ class MainActivityScenariosTest : AppHarness() {
         fun antennas() = views(menu).filterIsInstance<TextView>().flatMap { it.text.lines() }.firstOrNull { it.startsWith("Antenna") }
         fake.diversity = "combine"
         advance(500)
-        assertEquals("Antenna A 24 dB · B 19 dB · together 26 dB", antennas())
+        assertEquals("Antenna A 24 dB · B 19 dB · A+B · 26 dB", antennas())
         fake.watchHdz = true
         advance(500)
-        assertEquals("Antenna A 24 dB · B 19 dB · combined", antennas())
+        assertEquals("Antenna A 24 dB · B 19 dB · A+B combined", antennas())
         fake.watchHdz = false
         fake.diversity = "best"
         fake.activeAntenna = 1
@@ -560,10 +558,10 @@ class MainActivityScenariosTest : AppHarness() {
         assertEquals("Antenna A 24 dB · B 19 dB · using B", antennas())
         fake.diversity = "fusion"
         advance(500)
-        assertEquals("Antenna A 24 dB · B 19 dB · independently decoded A/B", antennas())
+        assertEquals("Antenna A 24 dB · B 19 dB · A/B independently decoded", antennas())
         fake.diversity = "off"
         advance(500)
-        assertNull(antennas())
+        assertEquals("Antenna A 24 dB · B 19 dB · A only", antennas())
     }
 
     /** Diversity was a switch: a phone that had it saved keeps what it chose, on as Combine and off as Off. */
