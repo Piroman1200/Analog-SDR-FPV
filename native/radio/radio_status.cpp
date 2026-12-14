@@ -113,7 +113,8 @@ std::string Radio::status_json() {
     << ",\"fallback_b_rows\":" << fd.fallback_b_rows
     << ",\"fused_a_pixels\":" << fd.fused_a_pixels << ",\"fused_b_pixels\":" << fd.fused_b_pixels
     << ",\"fallback_a_pixels\":" << fd.fallback_a_pixels << ",\"fallback_b_pixels\":" << fd.fallback_b_pixels
-    << ",\"no_output_rows\":" << fd.no_output_rows
+    << ",\"window_a_pixels\":" << fd.window_a_pixels << ",\"window_b_pixels\":" << fd.window_b_pixels
+    << ",\"contribution_window_ms\":1000,\"no_output_rows\":" << fd.no_output_rows
     << ",\"fallback_wait_expiries\":" << fd.fallback_wait_expiries
     << ",\"fallback_without_eligible_source\":" << fd.fallback_without_eligible_source
     << ",\"stale_fallback_rejections\":" << fd.stale_fallback_rejections
