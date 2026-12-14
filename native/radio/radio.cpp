@@ -193,11 +193,7 @@ void Radio::open(int fd) {
   }
   _banks = 0;
   _dropped = 0;
-  _usb_callback_metric.reset();
-  _dsp_queue_wait_metric.reset();
-  _dsp_bank_metric.reset();
-  _decode_queue_wait_metric.reset();
-  _decode_block_metric.reset();
+  _pipeline_metrics.reset();
   _cores_back = 0;
   _stream_account.restart();  // this open's stream thread is a new one
   _stop = false;
@@ -281,7 +277,7 @@ void Radio::on_bank(const uint8_t *b, size_t n, const wsdr::BankMeta &m) {
     _q.push_back(Bank{std::move(v), m.seq, m.gen, m.fs, m.centre_hz, m.shift_hz, t_sampled, enqueued, m.gain_db});
   }
   _banks++;
-  _usb_callback_metric.add(static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(
+  _pipeline_metrics.usb_callback_copy.add(static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(
       std::chrono::steady_clock::now() - callback_started).count()));
   _qcv.notify_one();
 }
@@ -467,7 +463,7 @@ void Radio::dsp_loop() {
     if (b.t_enqueued > 0) {
       const double now_s = std::chrono::duration<double>(t0.time_since_epoch()).count();
       if (now_s >= b.t_enqueued)
-        _dsp_queue_wait_metric.add(static_cast<uint64_t>((now_s - b.t_enqueued) * 1e9));
+        _pipeline_metrics.dsp_queue_wait.add(static_cast<uint64_t>((now_s - b.t_enqueued) * 1e9));
     }
     Mode mode;
     Kind kind;
@@ -515,7 +511,7 @@ void Radio::dsp_loop() {
       if (_pool.size() < _qcap) _pool.push_back(std::move(b.data));
     }
     const auto bank_finished = std::chrono::steady_clock::now();
-    _dsp_bank_metric.add(static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(
+    _pipeline_metrics.dsp_bank_processing.add(static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(
         bank_finished - t0).count()));
     _busy_s += std::chrono::duration<double>(bank_finished - t0).count();
     const int64_t t = now_ms();
@@ -950,7 +946,7 @@ void Radio::decode_loop() {
     if (blk.t_enqueued > 0) {
       const double now_s = std::chrono::duration<double>(ta.time_since_epoch()).count();
       if (now_s >= blk.t_enqueued)
-        _decode_queue_wait_metric.add(static_cast<uint64_t>((now_s - blk.t_enqueued) * 1e9));
+        _pipeline_metrics.decode_queue_wait.add(static_cast<uint64_t>((now_s - blk.t_enqueued) * 1e9));
     }
     const unsigned path = std::min<unsigned>(blk.fusion_path, 1);
     auto &cur = current[path];
@@ -1034,7 +1030,7 @@ void Radio::decode_loop() {
       _fps_t0_ms = t;
     }
     const auto decode_finished = std::chrono::steady_clock::now();
-    _decode_block_metric.add(static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(
+    _pipeline_metrics.decoder_block_processing.add(static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(
         decode_finished - ta).count()));
     _decq.recycle(std::move(blk));
     if (t - t0 >= 1000) {
