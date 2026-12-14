@@ -204,15 +204,14 @@ class SpectrumView(ctx: Context) : View(ctx) {
             }
             c.drawRect(x - dp(0.5f), plotTop, x + dp(0.5f), bottom, paint)
         }
-        // The exact tuned frequency may fall between channel centres. Keep its green marker
-        // independent of the channel-name grid so the +/- controls visibly move it.
+        // the spectrum: a filled line, broken where nothing has been seen
+        if (sp != null && !sp.empty) drawTrace(c, sp, bottom)
+        else if (emptyText.isNotEmpty()) c.drawText(emptyText, w / 2, (plotTop + bottom) / 2 - (middle.descent() + middle.ascent()) / 2, middle)
+        // Draw the exact tuned-frequency marker over the trace so it remains visible between channels.
         if (chosenMhz.isFinite() && chosenMhz in span.first.toDouble()..span.second.toDouble()) {
             paint.color = Skin.ACCENT
             c.drawRect(xOf(chosenMhz) - dp(1.25f), plotTop, xOf(chosenMhz) + dp(1.25f), bottom, paint)
         }
-        // the spectrum: a filled line, broken where nothing has been seen
-        if (sp != null && !sp.empty) drawTrace(c, sp, bottom)
-        else if (emptyText.isNotEmpty()) c.drawText(emptyText, w / 2, (plotTop + bottom) / 2 - (middle.descent() + middle.ascent()) / 2, middle)
         drawWifiNames(c)
         c.restore()
         paint.style = Paint.Style.STROKE
