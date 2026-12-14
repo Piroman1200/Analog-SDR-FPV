@@ -203,10 +203,15 @@ private:
   // Lock-free cumulative stage timings. Average and maximum are intentionally reported
   // separately from display latency: these are host-side processing costs, not glass-to-glass measurements.
   struct StageMetric {
+    static constexpr size_t kBuckets = 32;
     std::atomic<uint64_t> count{0}, total_ns{0}, maximum_ns{0};
+    std::array<std::atomic<uint64_t>, kBuckets> histogram{};
     void add(uint64_t ns) noexcept {
       count.fetch_add(1, std::memory_order_relaxed);
       total_ns.fetch_add(ns, std::memory_order_relaxed);
+      size_t bucket = 0;
+      for (uint64_t value = ns; value > 1 && bucket + 1 < kBuckets; value >>= 1) ++bucket;
+      histogram[bucket].fetch_add(1, std::memory_order_relaxed);
       uint64_t old = maximum_ns.load(std::memory_order_relaxed);
       while (old < ns && !maximum_ns.compare_exchange_weak(old, ns, std::memory_order_relaxed)) {}
     }
@@ -214,10 +219,22 @@ private:
       count.store(0, std::memory_order_relaxed);
       total_ns.store(0, std::memory_order_relaxed);
       maximum_ns.store(0, std::memory_order_relaxed);
+      for (auto &bucket : histogram) bucket.store(0, std::memory_order_relaxed);
     }
     uint64_t average_ns() const noexcept {
       const uint64_t n = count.load(std::memory_order_relaxed);
       return n ? total_ns.load(std::memory_order_relaxed) / n : 0;
+    }
+    uint64_t percentile_ns(uint64_t percentile) const noexcept {
+      const uint64_t n = count.load(std::memory_order_relaxed);
+      if (!n) return 0;
+      const uint64_t target = (n / 100) * percentile + ((n % 100) * percentile + 99) / 100;
+      uint64_t seen = 0;
+      for (size_t i = 0; i < kBuckets; ++i) {
+        seen += histogram[i].load(std::memory_order_relaxed);
+        if (seen >= target) return i + 1 >= 64 ? UINT64_MAX : (uint64_t{1} << (i + 1));
+      }
+      return maximum_ns.load(std::memory_order_relaxed);
     }
   };
   enum class Mode { Idle, Scan, Watch, Test, Sweep };
