@@ -268,8 +268,6 @@ void Radio::on_bank(const uint8_t *b, size_t n, const wsdr::BankMeta &m) {
     }
   }
   v.assign(b, b + n);
-  const double enqueued = std::chrono::duration<double>(
-      std::chrono::steady_clock::now().time_since_epoch()).count();
   {
     std::lock_guard<std::mutex> l(_qm);
     if (_q.size() >= _qcap) {
@@ -277,6 +275,8 @@ void Radio::on_bank(const uint8_t *b, size_t n, const wsdr::BankMeta &m) {
       _q.pop_front();
       _dropped++;
     }
+    const double enqueued = std::chrono::duration<double>(
+        std::chrono::steady_clock::now().time_since_epoch()).count();
     _q.push_back(Bank{std::move(v), m.seq, m.gen, m.fs, m.centre_hz, m.shift_hz, t_sampled, enqueued, m.gain_db});
   }
   _banks++;
