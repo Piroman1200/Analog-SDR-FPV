@@ -21,6 +21,7 @@ struct DemodBlock {
   std::vector<float> d;          // discriminator output
   bool gap = false;              // the stream lost samples before this block (a restart, a dropped bank)
   double t_sampled = 0;          // when its last sample was taken (steady clock, s; 0: not known)
+  double t_enqueued = 0;         // host timestamp when this block entered the bounded decode queue
 };
 
 // The DSP thread fills blocks and push()es them, the decode thread pop()s and decodes them. A decoder that falls
@@ -51,6 +52,8 @@ public:
   void recycle(DemodBlock &&b) { _pool.give(std::move(b.d)); }
   void wake() { _q.wake(); }    // a pop() that is waiting looks at `stop` again
   void clear() { _q.clear(); }  // the blocks queued go (their buffers too)
+  size_t size() const { return _q.size(); }
+  static constexpr size_t capacity() { return kCap; }
   uint64_t dropped() const { return _q.dropped(); }  // blocks lost to a full queue since reset_dropped()
   void reset_dropped() { _q.reset_dropped(); }
 
