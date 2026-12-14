@@ -364,7 +364,10 @@ internal class OpticalLatencyOverlay(
         }
         // Some devices/test environments never dispatch the first Choreographer or frame-commit
         // callback. Bound that startup phase too; otherwise the UI can remain in "Aligning" forever.
-        private val totalWatchdog = Runnable {\n            if (running) failRun("Latency test exceeded its 18-second limit. The run was stopped; retry when the video is stable.")\n        }\n        private val startupWatchdog = Runnable {
+        private val totalWatchdog = Runnable {
+            if (running) failRun("Latency test exceeded its 18-second limit. The run was stopped; retry when the video is stable.")
+        }
+        private val startupWatchdog = Runnable {
             if (running && acceptedTransitions == 0 && pendingTransitionId == 0L) {
                 failRun("The display did not deliver an initial presentation callback. No latency result was produced; check hardware acceleration and retry.")
             }
