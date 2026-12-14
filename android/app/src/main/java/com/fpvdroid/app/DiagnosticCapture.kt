@@ -4,7 +4,6 @@ import android.content.Context
 import android.os.Build
 import android.os.Handler
 import android.os.HandlerThread
-import android.os.SystemClock
 import org.json.JSONObject
 import java.io.File
 import java.text.SimpleDateFormat
@@ -25,13 +24,24 @@ internal class DiagnosticCapture(
     private val handler = Handler(worker.looper)
 
     fun start(durationSeconds: Double = DURATION_SECONDS): String? {
-        if (!durationSeconds.isFinite() || durationSeconds <= 0.0) return null
+        if (!durationSeconds.isFinite() || durationSeconds <= 0.0 || durationSeconds > DURATION_SECONDS) {
+            worker.quitSafely()
+            return null
+        }
         val directory = context.dataDir()
-        if (!directory.exists() && !directory.mkdirs()) return null
-        val stamp = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date())
-        val prefix = File(directory, "diag-" + stamp).absolutePath
+        if (!directory.exists() && !directory.mkdirs()) {
+            worker.quitSafely()
+            return null
+        }
+        val stamp = SimpleDateFormat("yyyyMMdd-HHmmss-SSS", Locale.US).format(Date())
+        var prefix = File(directory, "diag-" + stamp).absolutePath
+        var manifest = File(prefix + ".session.json")
+        var suffix = 1
+        while (!manifest.createNewFile()) {
+            prefix = File(directory, "diag-" + stamp + "-" + suffix++).absolutePath
+            manifest = File(prefix + ".session.json")
+        }
         val telemetry = File(prefix + ".telemetry.jsonl")
-        val manifest = File(prefix + ".session.json")
         val startNs = System.nanoTime()
         val endNs = startNs + (durationSeconds * 1e9).toLong()
 
@@ -82,7 +92,7 @@ internal class DiagnosticCapture(
             telemetry.writeText("")
             val sampler = object : Runnable {
                 override fun run() {
-                    val nowNs = SystemClock.elapsedRealtimeNanos()
+                    val nowNs = System.nanoTime()
                     try {
                         val sample = JSONObject()
                             .put("host_monotonic_ns", nowNs)
@@ -91,7 +101,7 @@ internal class DiagnosticCapture(
                         telemetry.appendText(sample.toString() + "\n")
                     } catch (e: Exception) {
                         telemetry.appendText(JSONObject()
-                            .put("elapsed_realtime_ns", nowNs)
+                            .put("host_monotonic_ns", nowNs)
                             .put("utc", utcNow())
                             .put("telemetry_error", e.toString()).toString() + "\n")
                     }
@@ -106,6 +116,7 @@ internal class DiagnosticCapture(
             engine.log("diagnostic: started " + durationSeconds + "s capture -> " + prefix)
             prefix
         } catch (e: Exception) {
+            worker.quitSafely()
             engine.log("diagnostic: could not start capture (" + e + ")")
             null
         }
