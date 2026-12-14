@@ -56,6 +56,7 @@ internal class OpticalLatencyOverlay(
     @Volatile private var alignment = OpticalRoiAlignment()
     @Volatile private var alignedBounds: OpticalRoiAlignment.Bounds? = null
     @Volatile private var resultDisplayed = false
+    @Volatile private var sequenceRunning = false
     private var lastResultUsedPresentFence: Boolean? = null
     private val status = TextView(context).apply {
         text = "$instructions\n\n$captureSummary"
@@ -65,45 +66,53 @@ internal class OpticalLatencyOverlay(
         setBackgroundColor(0xCC101418.toInt())
     }
     private val start = TextView(context).apply {
-        text = "Align camera ROI"
-        textSize = 15f
+        text = "START TEST"
+        textSize = 20f
         setTextColor(Color.BLACK)
         gravity = android.view.Gravity.CENTER
-        setPadding(dp(18), dp(12), dp(18), dp(12))
-        setBackgroundColor(Color.WHITE)
+        setPadding(dp(30), dp(20), dp(30), dp(20))
+        setBackgroundColor(0xFF35D06F.toInt())
         isClickable = true
         isFocusable = true
         setOnClickListener {
+            if (sequenceRunning) {
+                target.stopSequence()
+                onAbortMeasurement()
+                sequenceRunning = false
+                aligning = false
+                resultDisplayed = true
+                captureSummary = "Test stopped by user. No partial latency result was retained."
+                status.text = "$instructions\n\n$captureSummary"
+                text = if (alignedBounds == null) "START TEST" else "START AGAIN"
+                isEnabled = true
+                alpha = 1f
+                rate.isEnabled = true
+                rate.alpha = 1f
+                return@setOnClickListener
+            }
             resultDisplayed = false
             val previousBounds = alignedBounds
             if (previousBounds != null) {
-                // Repeated samples in this overlay session must reuse the calibrated ROI and
-                // the same native accumulator. Re-opening the diagnostic performs a new alignment.
                 if (!onStartMeasurement(previousBounds)) {
-                    captureSummary = "The measurement could not restart with the previously aligned ROI."
+                    captureSummary = "The measurement could not start with the aligned ROI."
                     status.text = "$instructions\n\n$captureSummary"
                     return@setOnClickListener
                 }
-                captureSummary = "Running another sample with aligned rows ${previousBounds.rowBegin}–${previousBounds.rowEnd - 1}, bins ${previousBounds.binBegin}–${previousBounds.binEnd - 1}. Keep the camera still."
+                captureSummary = "Measurement running with aligned rows ${previousBounds.rowBegin}–${previousBounds.rowEnd - 1}, bins ${previousBounds.binBegin}–${previousBounds.binEnd - 1}. Press STOP TEST at any time."
                 status.text = "$instructions\n\n$captureSummary"
-                rate.isEnabled = false
-                rate.alpha = 0.65f
-                target.startSequence()
-                text = "Sequence running"
-                isEnabled = false
-                alpha = 0.65f
-                return@setOnClickListener
+            } else {
+                alignment = OpticalRoiAlignment()
+                aligning = true
+                captureSummary = "Aligning camera ROI. Hold the camera steady; press STOP TEST to cancel."
+                status.text = "$instructions\n\n$captureSummary"
             }
-            alignment = OpticalRoiAlignment()
-            aligning = true
-            captureSummary = "Aligning: hold the camera steady while the target alternates black and white."
-            status.text = "$instructions\n\n$captureSummary"
+            sequenceRunning = true
             rate.isEnabled = false
             rate.alpha = 0.65f
             target.startSequence()
-            text = "Aligning camera…"
-            isEnabled = false
-            alpha = 0.65f
+            text = "STOP TEST"
+            isEnabled = true
+            alpha = 1f
         }
     }
     private var slowRate = false
@@ -124,7 +133,7 @@ internal class OpticalLatencyOverlay(
         }
     }
     private val stop = TextView(context).apply {
-        text = "Stop"
+        text = "Exit test"
         textSize = 15f
         setTextColor(Color.WHITE)
         gravity = android.view.Gravity.CENTER
@@ -139,7 +148,7 @@ internal class OpticalLatencyOverlay(
         isClickable = true
         addView(target, LayoutParams(-1, -1))
         addView(status, LayoutParams(-1, -2, android.view.Gravity.TOP))
-        addView(start, LayoutParams(-2, -2, android.view.Gravity.BOTTOM or android.view.Gravity.START)
+        addView(start, LayoutParams(-2, -2, android.view.Gravity.CENTER)
             .apply { leftMargin = dp(16); bottomMargin = dp(18) })
         addView(rate, LayoutParams(-2, -2, android.view.Gravity.BOTTOM or android.view.Gravity.CENTER_HORIZONTAL)
             .apply { bottomMargin = dp(18) })
@@ -149,6 +158,7 @@ internal class OpticalLatencyOverlay(
 
     private fun handleRunError(message: String) {
         aligning = false
+        sequenceRunning = false
         resultDisplayed = true // keep telemetry refreshes from overwriting the actionable failure
         // Discard any partial native run so retries cannot inherit stale transitions or ROI data.
         onAbortMeasurement()
@@ -157,7 +167,7 @@ internal class OpticalLatencyOverlay(
         // and SurfaceControl executor are main-thread bound). Update synchronously so a detached
         // View.post queue cannot swallow the only actionable failure message.
         if (isAttachedToWindow) status.text = "$instructions\n\n$captureSummary"
-        start.text = if (alignedBounds == null) "Retry ROI alignment" else "Retry measurement"
+        start.text = if (alignedBounds == null) "START TEST" else "START AGAIN"
         start.isEnabled = true
         start.alpha = 1f
         rate.isEnabled = true
@@ -171,7 +181,8 @@ internal class OpticalLatencyOverlay(
             if (bounds == null) {
                 captureSummary = "ROI alignment failed: no large, contiguous region followed the black/white target. Improve focus/lighting, fill more of the camera view with the target, hold still, and retry."
                 status.post { if (isAttachedToWindow) status.text = "$instructions\n\n$captureSummary" }
-                start.text = "Retry ROI alignment"
+                sequenceRunning = false
+                start.text = "START TEST"
                 start.isEnabled = true
                 start.alpha = 1f
                 rate.isEnabled = true
@@ -181,7 +192,8 @@ internal class OpticalLatencyOverlay(
             if (!onStartMeasurement(bounds)) {
                 captureSummary = "ROI alignment found rows ${bounds.rowBegin}–${bounds.rowEnd - 1}, bins ${bounds.binBegin}–${bounds.binEnd - 1}, but the native measurement could not start."
                 status.post { if (isAttachedToWindow) status.text = "$instructions\n\n$captureSummary" }
-                start.text = "Retry ROI alignment"
+                sequenceRunning = false
+                start.text = "START TEST"
                 start.isEnabled = true
                 start.alpha = 1f
                 rate.isEnabled = true
@@ -191,8 +203,9 @@ internal class OpticalLatencyOverlay(
             alignedBounds = bounds
             captureSummary = "ROI aligned: field rows ${bounds.rowBegin}–${bounds.rowEnd - 1}, luma bins ${bounds.binBegin}–${bounds.binEnd - 1}. Starting measurement sequence; keep the camera still."
             status.post { if (isAttachedToWindow) status.text = "$instructions\n\n$captureSummary" }
+            sequenceRunning = true
             target.startSequence()
-            start.text = "Measurement running"
+            start.text = "STOP TEST"
             return
         }
         resultDisplayed = true
@@ -221,7 +234,8 @@ internal class OpticalLatencyOverlay(
             append("Aligned ROI: rows ${alignedBounds?.rowBegin}–${(alignedBounds?.rowEnd ?: 1) - 1}, bins ${alignedBounds?.binBegin}–${(alignedBounds?.binEnd ?: 1) - 1}. Timestamp: $timestampSource; not a direct panel-pixel photodiode measurement. Scope: optical loopback.")
         }
         status.post { if (isAttachedToWindow) status.text = "$instructions\n\n$captureSummary" }
-        start.text = "Run another sample"
+        sequenceRunning = false
+        start.text = "START AGAIN"
         start.isEnabled = true
         start.alpha = 1f
         rate.isEnabled = true
@@ -350,7 +364,7 @@ internal class OpticalLatencyOverlay(
         }
         // Some devices/test environments never dispatch the first Choreographer or frame-commit
         // callback. Bound that startup phase too; otherwise the UI can remain in "Aligning" forever.
-        private val startupWatchdog = Runnable {
+        private val totalWatchdog = Runnable {\n            if (running) failRun("Latency test exceeded its 18-second limit. The run was stopped; retry when the video is stable.")\n        }\n        private val startupWatchdog = Runnable {
             if (running && acceptedTransitions == 0 && pendingTransitionId == 0L) {
                 failRun("The display did not deliver an initial presentation callback. No latency result was produced; check hardware acceleration and retry.")
             }
@@ -477,6 +491,7 @@ internal class OpticalLatencyOverlay(
             handler.removeCallbacks(transitionWatchdog)
             handler.removeCallbacks(startupWatchdog)
             handler.postDelayed(startupWatchdog, 2_000L)
+            handler.postDelayed(totalWatchdog, 18_000L)
             rng = 0x6D2B79F5
             white = false
             invalidate()
@@ -500,6 +515,7 @@ internal class OpticalLatencyOverlay(
             handler.removeCallbacks(transition)
             handler.removeCallbacks(transitionWatchdog)
             handler.removeCallbacks(startupWatchdog)
+            handler.removeCallbacks(totalWatchdog)
             onRunError(message)
         }
 
@@ -511,6 +527,7 @@ internal class OpticalLatencyOverlay(
             handler.removeCallbacks(transition)
             handler.removeCallbacks(transitionWatchdog)
             handler.removeCallbacks(startupWatchdog)
+            handler.removeCallbacks(totalWatchdog)
             white = true
             invalidate()
         }
