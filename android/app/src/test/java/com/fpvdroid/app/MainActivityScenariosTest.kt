@@ -71,7 +71,12 @@ class MainActivityScenariosTest : AppHarness() {
         assertNull("native measurement must wait for successful ROI alignment", fake.last("startOpticalMeasurement"))
 
         assertTrue("the main control must stop an active test", align.performClick())
+        assertEquals("START TEST", align.text.toString())
+        assertTrue("stopping a run must leave the diagnostic open", align.isAttachedToWindow)
         assertEquals(call("abortOpticalMeasurement"), fake.last("abortOpticalMeasurement"))
+        assertEquals(call("setOpticalCapture", true), fake.last("setOpticalCapture"))
+        val exit = views().filterIsInstance<TextView>().first { it.text == "Exit test" }
+        assertTrue(exit.performClick())
         assertEquals(call("setOpticalCapture", false), fake.last("setOpticalCapture"))
     }
 
