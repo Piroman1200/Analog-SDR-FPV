@@ -955,11 +955,14 @@ class MainActivity : Activity(), MenuView.Listener, UsbLink.Events {
             append("\nLoad: DSP %.0f%% · decoder %.0f%%".format(st.dspLoad * 100, st.decodeLoad * 100))
             append("\nDrops: USB ${st.streamDropped} · bank queue ${st.queueDropped} · decode ${st.decodeDropped} · busy ${st.lateBusy}")
             st.pipeline?.let { p ->
-                if (p.bankQueueCapacity > 0) append("\nBank queue: ${p.bankQueueDepth}/${p.bankQueueCapacity}")
+                if (p.bankQueueCapacity > 0 || p.decodeQueueCapacity > 0) {
+                    append("\nQueues: bank ${p.bankQueueDepth}/${p.bankQueueCapacity} · decode ${p.decodeQueueDepth}/${p.decodeQueueCapacity}")
+                }
                 val stages = listOf(
                     "USB callback" to p.usbCallback,
                     "DSP queue wait" to p.dspQueueWait,
                     "DSP bank" to p.dspBank,
+                    "Decode queue wait" to p.decodeQueueWait,
                     "Decoder block" to p.decoderBlock,
                 ).filter { (it.second?.count ?: 0L) > 0L }
                 if (stages.isNotEmpty()) {
