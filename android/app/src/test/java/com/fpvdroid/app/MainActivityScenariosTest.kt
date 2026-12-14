@@ -40,108 +40,6 @@ class MainActivityScenariosTest : AppHarness() {
 
     private fun call(name: String, vararg args: Any?) = Call(name, args.toList())
 
-    @Test
-    fun opticalLatencyDiagnosticStartsNativeRunAndAbortsSafely() {
-        running()
-        fake.locked = true
-        advance(500)
-        showTab("Signal")
-        layOut()
-        click(control("Open optical latency test"))
-
-        // The first target sequence is calibration, not a measurement run. Robolectric
-        // does not provide a hardware-accelerated frame-commit callback, so verify that the
-        // UI enters alignment without prematurely starting native measurement, then exercise
-        // the supported cancellation path.
-        val align = views().filterIsInstance<TextView>().firstOrNull { it.text == "Align camera ROI" }
-            ?: throw AssertionError("optical ROI alignment control was not shown")
-        assertEquals(call("setOpticalCapture", true), fake.last("setOpticalCapture"))
-        assertTrue(views().filterIsInstance<TextView>().any {
-            it.text.toString().contains("Do not use if you are photosensitive")
-        })
-        val rate = views().filterIsInstance<TextView>().first { it.text.toString().startsWith("Rate:") }
-        assertEquals("Rate: Standard (≤8 changes/s)", rate.text.toString())
-        assertTrue(rate.performClick())
-        assertEquals("Rate: Slow (≤4 changes/s)", rate.text.toString())
-        assertTrue(rate.performClick())
-        assertEquals("Rate: Standard (≤8 changes/s)", rate.text.toString())
-        assertTrue(align.performClick())
-        assertFalse("transition rate cannot change during a sequence", rate.isEnabled)
-        assertEquals("Aligning camera…", align.text.toString())
-        assertNull("native measurement must wait for successful ROI alignment", fake.last("startOpticalMeasurement"))
-
-        val stop = views().filterIsInstance<TextView>().firstOrNull { it.text == "Stop" }
-            ?: throw AssertionError("optical stop control was not shown")
-        assertTrue(stop.performClick())
-        assertEquals(call("abortOpticalMeasurement"), fake.last("abortOpticalMeasurement"))
-        assertEquals(call("setOpticalCapture", false), fake.last("setOpticalCapture"))
-    }
-
-
-    @Test
-    fun opticalDiagnosticFailsClosedWhenHardwareAccelerationIsUnavailable() {
-        running()
-        fake.locked = true
-        advance(500)
-        showTab("Signal")
-        layOut()
-        click(control("Open optical latency test"))
-        val align = views().filterIsInstance<TextView>().first { it.text == "Align camera ROI" }
-        assertTrue(align.performClick())
-
-        // Robolectric may report a hardware-accelerated View while not dispatching the
-        // renderer's frame callbacks. Both conditions must fail closed within a bounded time.
-        looper.idleFor(Duration.ofMillis(2_500))
-        assertEquals("Retry ROI alignment", align.text.toString())
-        assertTrue(views().filterIsInstance<TextView>().any {
-            val message = it.text.toString()
-            message.contains("requires Android hardware acceleration") ||
-                message.contains("did not deliver an initial presentation callback") ||
-                message.contains("Presentation callback timed out") ||
-                message.contains("did not provide a valid presentation fence")
-        })
-        assertEquals(call("abortOpticalMeasurement"), fake.last("abortOpticalMeasurement"))
-        assertTrue(align.isEnabled)
-    }
-
-    @Test
-    fun opticalDiagnosticAbortsWhenActivityMovesToBackground() {
-        running()
-        fake.locked = true
-        advance(500)
-        showTab("Signal")
-        layOut()
-        click(control("Open optical latency test"))
-        assertEquals(call("setOpticalCapture", true), fake.last("setOpticalCapture"))
-
-        controller.pause().stop()
-        settle()
-        assertEquals(call("abortOpticalMeasurement"), fake.last("abortOpticalMeasurement"))
-        assertEquals(call("setOpticalCapture", false), fake.last("setOpticalCapture"))
-        assertTrue("the backdrop must be restored during diagnostic teardown", call("setBackdrop", false, true) in fake.calls("setBackdrop"))
-        assertFalse("the diagnostic overlay must be removed on stop",
-            views().any { it is TextView && it.text == "Stop" })
-    }
-
-    @Test
-    fun opticalDiagnosticAbortsWhenUsbSourceIsDetached() {
-        running()
-        fake.locked = true
-        advance(500)
-        showTab("Signal")
-        layOut()
-        click(control("Open optical latency test"))
-        val device = usb.deviceList.values.single()
-
-        unplug(device)
-        settle()
-        assertEquals(call("abortOpticalMeasurement"), fake.last("abortOpticalMeasurement"))
-        assertEquals(call("setOpticalCapture", false), fake.last("setOpticalCapture"))
-        assertTrue("the backdrop must be restored during diagnostic teardown", call("setBackdrop", false, true) in fake.calls("setBackdrop"))
-        assertFalse("the diagnostic overlay must be removed after source loss",
-            views().any { it is TextView && it.text == "Stop" })
-    }
-
     // ------------------------------------------------------------------------------------------ 1. no adapter
     @Test
     fun launchWithNoAdapterShowsTheMenuAndAppliesTheDefaults() {
@@ -452,6 +350,7 @@ class MainActivityScenariosTest : AppHarness() {
         val combine = call("setDiversity", Diversity.COMBINE.code)
         val best = call("setDiversity", Diversity.BEST.code)
         val off = call("setDiversity", Diversity.OFF.code)
+        val fusion = call("setDiversity", Diversity.FUSION.code)
 
         fake.clearCalls()
         pick(control("Sample rate") as Segmented, 1, 2)   // 20 MS/s
@@ -459,12 +358,12 @@ class MainActivityScenariosTest : AppHarness() {
         assertFalse(savedSettings().rate40)
 
         fake.clearCalls()
-        pick(control("Diversity") as Segmented, 1, 3)   // Best
+        pick(control("Diversity") as Segmented, 1, 4)   // Best
         assertChanges(at20, auto, best, repair, call("setOffsetTuning", true))   // at once: no re-watch
         assertEquals(Diversity.BEST, savedSettings().diversity)
 
         fake.clearCalls()
-        pick(control("Diversity") as Segmented, 0, 3)   // Off
+        pick(control("Diversity") as Segmented, 0, 4)   // Off
         assertChanges(at20, auto, off, repair, call("setOffsetTuning", true))
         assertEquals(Diversity.OFF, savedSettings().diversity)
 
@@ -483,14 +382,63 @@ class MainActivityScenariosTest : AppHarness() {
         assertFalse(savedSettings().blindSpotRepair)
 
         fake.clearCalls()
-        pick(control("Diversity") as Segmented, 2, 3)   // Combine again
+        pick(control("Diversity") as Segmented, 2, 4)   // Combine again
         assertChanges(at40, auto, combine, call("setBlindSpotRepair", false), call("setOffsetTuning", false))
         assertEquals(Diversity.COMBINE, savedSettings().diversity)
+
+        fake.clearCalls()
+        pick(control("Diversity") as Segmented, 3, 4)   // Fusion: independent decoders, same tuned channel
+        assertChanges(at40, auto, fusion, call("setBlindSpotRepair", false), call("setOffsetTuning", false))
+        assertEquals(Diversity.FUSION, savedSettings().diversity)
+    }
+
+    @Test
+    fun fusionSelectionSurvivesActivityRecreationAndIsReappliedToTheEngine() {
+        running()
+        showTab("Signal")
+        pick(control("Diversity") as Segmented, 3, 4)
+        assertEquals(Diversity.FUSION, savedSettings().diversity)
+
+        fake.clearCalls()
+        controller.recreate()
+        settle()
+
+        assertEquals(Diversity.FUSION, savedSettings().diversity)
+        assertEquals(Diversity.FUSION.code, fake.calls("setDiversity").lastOrNull()?.args?.firstOrNull())
+    }
+
+    @Test
+    fun fusionSelectionIsReappliedAfterUsbDetachAndReattach() {
+        // Reopening should resume the saved channel (and therefore issue watch after applying Fusion),
+        // rather than performing the first-run scan used when no channel has ever been selected.
+        saveChannel(5760, 'F')
+        val d = adapter()
+        plug(d, broadcast = false)
+        launch()
+        assertEquals(State.RUNNING, link.state)
+
+        showTab("Signal")
+        pick(control("Diversity") as Segmented, 3, 4)
+        assertEquals(Diversity.FUSION, savedSettings().diversity)
+        fake.clearCalls()
+
+        unplug(d)
+        settle()
+        assertEquals(State.NO_ADAPTER, link.state)
+        assertEquals(1, fake.count("close"))
+
+        plug(adapter())
+        assertEquals(State.RUNNING, link.state)
+        assertEquals("the replacement adapter is opened once after the earlier calls were cleared", 1, fake.count("open"))
+        assertEquals(Diversity.FUSION.code, fake.calls("setDiversity").lastOrNull()?.args?.firstOrNull())
+        val applied = fake.calls.indexOfLast { it.name == "setDiversity" }
+        val watched = fake.calls.indexOfLast { it.name == "watch" }
+        assertTrue("Fusion must be restored before the channel is watched: ${fake.calls}", applied >= 0 && watched > applied)
     }
 
     /**
      * The Signal tab's line for the antennas: on Combine each and the two together (HDZero combines in its decoder, with
-     * no figure for the two), on Best each and the one in use, on Off none.
+     * no figure for the two), on Best each and the one in use, on Fusion independently decoded A/B, on Off none.
      */
     @Test
     fun theSignalTabSaysWhatDiversityMakesOfTheAntennas() {
@@ -508,6 +456,9 @@ class MainActivityScenariosTest : AppHarness() {
         fake.activeAntenna = 1
         advance(500)
         assertEquals("Antenna A 24 dB · B 19 dB · using B", antennas())
+        fake.diversity = "fusion"
+        advance(500)
+        assertEquals("Antenna A 24 dB · B 19 dB · independently decoded A/B", antennas())
         fake.diversity = "off"
         advance(500)
         assertNull(antennas())

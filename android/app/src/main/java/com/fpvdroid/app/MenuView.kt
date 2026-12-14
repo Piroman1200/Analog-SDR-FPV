@@ -730,11 +730,11 @@ class MenuView(ctx: Context, private val s: Settings, private val on: Listener) 
                 on.onSignal()
             }.sized(dpi(184f))))
         p.addView(divider(context))
-        p.addView(SettingRow(context, "Diversity", "Combine adds both of the adapter's antennas, so a fade on one is covered by the other. Best uses the cleaner one, for less processing",
-            Segmented(context, listOf("Off", "Best", "Combine"), Diversity.entries.indexOf(s.diversity)) { i ->
+        p.addView(SettingRow(context, "Diversity", "Best and Combine use the adapter's antennas before decoding. Fusion (analog only) decodes A/B independently and selects or blends corresponding rows; A/B are same-frequency antenna observations, not two tuners.",
+            Segmented(context, listOf("Off", "Best", "Combine", "Fusion"), Diversity.entries.indexOf(s.diversity)) { i ->
                 s.diversity = Diversity.entries[i]
                 on.onSignal()
-            }.sized(dpi(216f))))
+            }.sized(dpi(252f))))
         p.addView(divider(context))
         // at 20 MS/s the stream is too narrow to sit beside the channel, and the radio stays centred whatever this says
         offsetRow = SettingRow(context, "Tune beside the channel", "Keeps the chip's blind spot out of the picture, where it would show as stripes at the left edge and ghost outlines. Needs sample rate 40",
@@ -784,7 +784,7 @@ class MenuView(ctx: Context, private val s: Settings, private val on: Listener) 
         val optical = PillButton(context, "Open optical latency test").sized(dpi(220f)).apply {
             setOnClickListener { on.onOpticalLatencyTest() }
         }
-        p.addView(SettingRow(context, "Optical latency", "Run a bounded black/white optical loopback test with the live receiver inset. Results are line-quantized and use a frame-commit proxy, not physical panel scanout.", optical))
+        p.addView(SettingRow(context, "Optical latency", "Show a black/white target with the live receiver picture inset. This is setup preview only; latency measurement is not yet available.", optical))
         return p
     }
 
