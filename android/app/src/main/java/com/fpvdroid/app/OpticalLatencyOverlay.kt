@@ -61,13 +61,13 @@ internal class OpticalLatencyOverlay(
     private val status = TextView(context).apply {
         text = "$instructions\n\n$captureSummary"
         setTextColor(Color.WHITE)
-        textSize = 14f
+        textSize = 14f * UiScale.factor
         setPadding(dp(16), dp(12), dp(16), dp(12))
         setBackgroundColor(0xCC101418.toInt())
     }
     private val start = TextView(context).apply {
         text = "START TEST"
-        textSize = 20f
+        textSize = 20f * UiScale.factor
         setTextColor(Color.BLACK)
         gravity = android.view.Gravity.CENTER
         setPadding(dp(30), dp(20), dp(30), dp(20))
@@ -134,7 +134,7 @@ internal class OpticalLatencyOverlay(
     }
     private val stop = TextView(context).apply {
         text = "Exit test"
-        textSize = 15f
+        textSize = 15f * UiScale.factor
         setTextColor(Color.WHITE)
         gravity = android.view.Gravity.CENTER
         setPadding(dp(22), dp(12), dp(22), dp(12))
@@ -332,7 +332,7 @@ internal class OpticalLatencyOverlay(
 
     fun stopSequence() = target.stopSequence()
 
-    private fun dp(value: Int) = (value * resources.displayMetrics.density + 0.5f).toInt()
+    private fun dp(value: Int) = (value * resources.displayMetrics.density * UiScale.factor + 0.5f).toInt()
 
     private class TargetView(
         context: Context,
