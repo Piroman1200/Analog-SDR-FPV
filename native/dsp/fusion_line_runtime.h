@@ -48,6 +48,9 @@ struct FusionRuntimeDiagnostics {
   uint64_t fused_b_pixels = 0;
   uint64_t fallback_a_pixels = 0;
   uint64_t fallback_b_pixels = 0;
+  // Rolling one-second output contribution, refreshed on every process() call.
+  uint64_t window_a_pixels = 0;
+  uint64_t window_b_pixels = 0;
   uint64_t no_output_rows = 0;
   uint64_t registration_rejections = 0;
   uint64_t pair_rejections = 0;
@@ -108,6 +111,12 @@ class FusionLineRuntime {
   uint64_t completion_time_regressions_b() const noexcept { return _b.completion_time_regression_count(); }
 
  private:
+  struct ContributionBucket {
+    int64_t slot = -1;
+    uint64_t a_pixels = 0;
+    uint64_t b_pixels = 0;
+  };
+
   struct Candidate {
     const FusionLineRecord *row = nullptr;
     double common_completion_time = 0;
@@ -115,6 +124,7 @@ class FusionLineRuntime {
   };
 
   Candidate candidate(const FusionLineRecord *row, double now) const noexcept;
+  void record_contribution(double now_seconds, uint64_t a_pixels, uint64_t b_pixels) noexcept;
   bool copy_candidate(const Candidate &candidate, std::span<uint32_t> output,
                       FusionRuntimeResult &result, FusionRuntimeOutput source) noexcept;
   FusionRuntimeResult fallback(double now, std::span<uint32_t> output,
@@ -132,6 +142,9 @@ class FusionLineRuntime {
   RegionSelector _selector;
   FusionLineWorkspace _workspace{};
   std::array<uint32_t, kFusionLineMaxWidth> _staging{};
+  static constexpr std::size_t kContributionBuckets = 100;  // 100 x 10 ms = 1 s
+  std::array<ContributionBucket, kContributionBuckets> _contribution_buckets{};
+  int64_t _next_contribution_slot = -1;
   FusionRuntimeDiagnostics _diagnostics{};
 };
 
