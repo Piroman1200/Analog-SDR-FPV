@@ -3,7 +3,7 @@ name: native-tests
 on:
   pull_request:
   push:
-    branches: [main]
+    branches: [main, testing]
   workflow_dispatch:
 
 permissions:
