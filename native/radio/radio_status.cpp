@@ -60,9 +60,15 @@ std::string Radio::status_json() {
   const auto stage_json = [&o](const char *name, const StageMetric &metric) {
     const uint64_t count = metric.count.load(std::memory_order_relaxed);
     const uint64_t average = metric.average_ns();
+    const uint64_t p50 = metric.percentile_ns(50);
+    const uint64_t p95 = metric.percentile_ns(95);
+    const uint64_t p99 = metric.percentile_ns(99);
     const uint64_t maximum = metric.maximum_ns.load(std::memory_order_relaxed);
     o << ",\"" << name << "\":{\"count\":" << count
       << ",\"average_us\":" << average / 1000.0
+      << ",\"p50_us\":" << p50 / 1000.0
+      << ",\"p95_us\":" << p95 / 1000.0
+      << ",\"p99_us\":" << p99 / 1000.0
       << ",\"maximum_us\":" << maximum / 1000.0 << "}";
   };
   stage_json("usb_callback_copy", _usb_callback_metric);
