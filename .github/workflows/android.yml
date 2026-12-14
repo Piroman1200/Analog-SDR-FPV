@@ -5,7 +5,7 @@ name: android
 on:
   pull_request:
   push:
-    branches: [main]
+    branches: [main, testing]
   workflow_dispatch:
 
 permissions:
