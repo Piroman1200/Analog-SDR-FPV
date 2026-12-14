@@ -50,7 +50,7 @@ internal class DiagnosticCapture(
                 .put("android_release", Build.VERSION.RELEASE)
                 .put("android_sdk", Build.VERSION.SDK_INT)
                 .put("build_fingerprint", Build.FINGERPRINT)
-                .put("app_version", BuildConfig.VERSION_NAME)
+                .put("app_version", context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: "unknown")
                 .put("radio_status_at_start", initialStatus)
                 .put("settings", JSONObject()
                     .put("channel_mhz", settings.channelMhz)
