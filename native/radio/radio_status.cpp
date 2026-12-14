@@ -56,7 +56,9 @@ std::string Radio::status_json() {
     << ",\"gain_retries\":" << rs.gain_retries << ",\"cores_back\":" << _cores_back.load()
     << ",\"dsp_load\":" << num(_load)
     << ",\"pipeline\":{\"bank_queue_depth\":" << bank_queue_depth
-    << ",\"bank_queue_capacity\":" << _qcap;
+    << ",\"bank_queue_capacity\":" << _qcap
+    << ",\"decode_queue_depth\":" << _decq.size()
+    << ",\"decode_queue_capacity\":" << DecodeQueue::capacity();
   const auto stage_json = [&o](const char *name, const StageMetric &metric) {
     const uint64_t count = metric.count.load(std::memory_order_relaxed);
     const uint64_t average = metric.average_ns();
@@ -74,6 +76,7 @@ std::string Radio::status_json() {
   stage_json("usb_callback_copy", _usb_callback_metric);
   stage_json("dsp_queue_wait", _dsp_queue_wait_metric);
   stage_json("dsp_bank_processing", _dsp_bank_metric);
+  stage_json("decode_queue_wait", _decode_queue_wait_metric);
   stage_json("decoder_block_processing", _decode_block_metric);
   o << "}"
     << ",\"kind\":\"" << kind_name(_watch_kind) << "\""
