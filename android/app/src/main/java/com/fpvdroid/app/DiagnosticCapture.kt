@@ -3,7 +3,7 @@ package com.fpvdroid.app
 import android.content.Context
 import android.os.Build
 import android.os.Handler
-import android.os.Looper
+import android.os.HandlerThread
 import android.os.SystemClock
 import org.json.JSONObject
 import java.io.File
@@ -21,7 +21,8 @@ internal class DiagnosticCapture(
     private val engine: Engine,
     private val settings: Settings,
 ) {
-    private val handler = Handler(Looper.getMainLooper())
+    private val worker = HandlerThread("diagnostic-capture").apply { start() }
+    private val handler = Handler(worker.looper)
 
     fun start(durationSeconds: Double = DURATION_SECONDS): String? {
         if (!durationSeconds.isFinite() || durationSeconds <= 0.0) return null
@@ -68,6 +69,7 @@ internal class DiagnosticCapture(
                     .put("iq_format", "interleaved signed int16 I,Q; little-endian on Android")
                     .put("iq_scale", 16)
                     .put("radio_metadata", File(prefix + ".json").name)
+                    .put("bank_index_csv", File(prefix + "_banks.csv").name)
                     .put("telemetry", telemetry.name))
                 .put("notes", "A and B are same-frequency antenna observations from one RTL8812BU adapter, not independent tuners. Path B is present only if the adapter exposes it and the file could be opened.")
             manifest.writeText(session.toString(2) + "\n")
@@ -92,7 +94,10 @@ internal class DiagnosticCapture(
                             .put("telemetry_error", e.toString()).toString() + "\n")
                     }
                     if (nowNs < endNs) handler.postDelayed(this, SAMPLE_INTERVAL_MS)
-                    else engine.log("diagnostic: telemetry complete -> " + telemetry.name)
+                    else {
+                        engine.log("diagnostic: telemetry complete -> " + telemetry.name)
+                        worker.quitSafely()
+                    }
                 }
             }
             handler.post(sampler)
