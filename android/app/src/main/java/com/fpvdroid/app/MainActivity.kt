@@ -1221,7 +1221,7 @@ class MainActivity : Activity(), MenuView.Listener, UsbLink.Events {
     }
 
     // ---------------------------------------------------------------------------------------- UI
-    private fun dp(v: Float) = v * resources.displayMetrics.density
+    private fun dp(v: Float) = v * resources.displayMetrics.density * UiScale.factor
 
     @SuppressLint("ClickableViewAccessibility")
     private fun buildUi() {
@@ -1257,7 +1257,7 @@ class MainActivity : Activity(), MenuView.Listener, UsbLink.Events {
         root.addView(hint, FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL)
             .apply { bottomMargin = dp(30f).roundToInt() })
 
-        menu = MenuView(this, settings, this)
+        UiScale.configure(resources.displayMetrics)\n        menu = MenuView(this, settings, this)
         root.addView(menu, FrameLayout.LayoutParams(-1, -1))
 
         // a tap on the picture: the MENU button, for three seconds
