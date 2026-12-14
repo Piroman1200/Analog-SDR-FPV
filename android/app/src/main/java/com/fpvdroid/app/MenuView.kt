@@ -259,8 +259,8 @@ class MenuView(ctx: Context, private val s: Settings, private val on: Listener) 
     }
 
     /**
-     * On a phone the menu takes the whole screen; on anything larger it stays a phone-sized group in the middle.
-     * The channel tiles take what height the card can spare, within reason.
+     * The menu and all child controls use the shared display scale: phones retain their original dimensions,
+     * while tablets expand the menu into the available display area. The channel tiles use the remaining height.
      */
     override fun onMeasure(w: Int, h: Int) {
         val lp = group.layoutParams

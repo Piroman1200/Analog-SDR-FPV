@@ -607,7 +607,7 @@ class MainActivity : Activity(), MenuView.Listener, UsbLink.Events {
         val insetW = minOf((w * 0.30f).toInt(), (h * 0.46f).toInt())
         val insetH = (insetW * 9f / 16f).toInt()
         val margin = (16f * density + 0.5f).toInt()
-        engine.setPreview(w - margin - insetW, h - margin - insetH, w - margin, h - margin, 8f * density)
+        engine.setPreview(margin, h - margin - insetH, margin + insetW, h - margin, 8f * density)
         val overlay = OpticalLatencyOverlay(
             this,
             { stopOpticalLatencyPreview() },
@@ -979,7 +979,10 @@ class MainActivity : Activity(), MenuView.Listener, UsbLink.Events {
                 append("\n").append(if (st.antennas?.diversity == Diversity.FUSION) "Callback-to-display: $it" else it)
             }
             st.fusion?.takeIf { it.active }?.let { f ->
-                append("\nFusion: ${f.fusedRows} fused · ${f.fallbackARows + f.fallbackBRows} fallback")
+                val totalRows = f.fusedRows + f.fallbackARows + f.fallbackBRows
+                val fusionPercent = if (totalRows > 0) 100.0 * f.fusedRows / totalRows else 0.0
+                append("\nA/B fusion: %.0f%% fused".format(fusionPercent))
+                append(" · A fallback ${f.fallbackARows} · B fallback ${f.fallbackBRows}")
                 append(" · ${f.clockState} · queues ${f.queueA}/${f.queueB}")
                 append(" · skew ${"%.1f".format(f.pairSkewUs)} µs")
                 if (f.clockUncertaintyValid) {
@@ -1000,10 +1003,10 @@ class MainActivity : Activity(), MenuView.Listener, UsbLink.Events {
                 val each = "\nAntenna A %.0f dB · B %.0f dB".format(a.snrA, a.snrB)
                 when (a.diversity) {
                     // (HDZero combines carrier by carrier, in its decoder: there is no figure for the two together)
-                    Diversity.COMBINE -> append(each).append(if (st.hdzero) " · combined" else " · together %.0f dB".format(a.snrC))
+                    Diversity.COMBINE -> append(each).append(" · A+B").append(if (st.hdzero) " combined" else " · %.0f dB".format(a.snrC))
                     Diversity.BEST -> append(each).append(" · using ").append(if (a.active == 1) "B" else "A")
-                    Diversity.FUSION -> append(each).append(" · independently decoded A/B")
-                    Diversity.OFF -> {}
+                    Diversity.FUSION -> append(each).append(" · A/B independently decoded")
+                    Diversity.OFF -> append(each).append(" · A only")
                 }
             }
         }
@@ -1241,10 +1244,11 @@ class MainActivity : Activity(), MenuView.Listener, UsbLink.Events {
     }
 
     // ---------------------------------------------------------------------------------------- UI
-    private fun dp(v: Float) = v * resources.displayMetrics.density
+    private fun dp(v: Float) = v * resources.displayMetrics.density * UiScale.factor
 
     @SuppressLint("ClickableViewAccessibility")
     private fun buildUi() {
+        UiScale.configure(resources.displayMetrics)
         root = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
         video = SurfaceView(this)
         video.holder.addCallback(object : SurfaceHolder.Callback {

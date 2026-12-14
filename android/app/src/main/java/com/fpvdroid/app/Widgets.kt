@@ -50,9 +50,26 @@ object Skin {
     }
 }
 
-fun View.dp(v: Float): Float = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v, resources.displayMetrics)
+/**
+ * Shared UI scale. Phones retain the original sizing; larger displays scale controls, typography,
+ * spacing and custom-drawn labels together instead of leaving a phone-sized menu centred on a tablet.
+ */
+object UiScale {
+    @Volatile var factor: Float = 1f
+        private set
+
+    fun configure(metrics: android.util.DisplayMetrics) {
+        val widthDp = metrics.widthPixels / metrics.density
+        val heightDp = metrics.heightPixels / metrics.density
+        val shortSide = minOf(widthDp, heightDp)
+        // The menu is a landscape, side-by-side layout. Scale it against the long and short display axes.
+        factor = ((shortSide - 32f) / 470f).coerceIn(1f, 2f)
+    }
+}
+
+fun View.dp(v: Float): Float = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v * UiScale.factor, resources.displayMetrics)
 fun View.dpi(v: Float): Int = dp(v).roundToInt()
-fun View.sp(v: Float): Float = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, v, resources.displayMetrics)
+fun View.sp(v: Float): Float = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, v * UiScale.factor, resources.displayMetrics)
 
 fun rounded(color: Int, radius: Float, stroke: Int = 0, strokeWidth: Int = 0) = GradientDrawable().apply {
     setColor(color)
@@ -62,7 +79,7 @@ fun rounded(color: Int, radius: Float, stroke: Int = 0, strokeWidth: Int = 0) = 
 
 fun label(ctx: Context, text: String, size: Float, color: Int, medium: Boolean = false) = TextView(ctx).apply {
     this.text = text
-    setTextSize(TypedValue.COMPLEX_UNIT_SP, size)
+    setTextSize(TypedValue.COMPLEX_UNIT_SP, size * UiScale.factor)
     setTextColor(color)
     typeface = if (medium) Skin.MEDIUM else Skin.REGULAR
     includeFontPadding = false
@@ -76,7 +93,7 @@ fun TextView.overPicture() = apply { setShadowLayer(dp(3f), 0f, dp(1f), Color.ar
 class PillButton(ctx: Context, text: String, private val primary: Boolean = false) : TextView(ctx) {
     init {
         this.text = text
-        setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f * UiScale.factor)
         typeface = Skin.MEDIUM
         gravity = Gravity.CENTER
         includeFontPadding = false
@@ -163,7 +180,7 @@ class PreviewTile(ctx: Context) : View(ctx) {
 class MenuHint(ctx: Context) : TextView(ctx) {
     init {
         text = "MENU"
-        setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f * UiScale.factor)
         typeface = Skin.MEDIUM
         letterSpacing = 0.22f
         setTextColor(Color.WHITE)

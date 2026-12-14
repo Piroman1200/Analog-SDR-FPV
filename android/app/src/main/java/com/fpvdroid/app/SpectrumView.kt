@@ -198,7 +198,7 @@ class SpectrumView(ctx: Context) : View(ctx) {
         for ((m, _) in names()) {
             val x = xOf(m.mhz)
             paint.color = when {
-                m.mhz == chosenMhz -> Color.argb(110, 255, 255, 255)
+                m.mhz == chosenMhz -> Skin.ACCENT
                 lit(m) -> Color.argb(90, Color.red(Skin.ACCENT), Color.green(Skin.ACCENT), Color.blue(Skin.ACCENT))
                 else -> Color.argb(20, 255, 255, 255)
             }
@@ -207,6 +207,11 @@ class SpectrumView(ctx: Context) : View(ctx) {
         // the spectrum: a filled line, broken where nothing has been seen
         if (sp != null && !sp.empty) drawTrace(c, sp, bottom)
         else if (emptyText.isNotEmpty()) c.drawText(emptyText, w / 2, (plotTop + bottom) / 2 - (middle.descent() + middle.ascent()) / 2, middle)
+        // Draw the exact tuned-frequency marker over the trace so it remains visible between channels.
+        if (chosenMhz.isFinite() && chosenMhz in span.first.toDouble()..span.second.toDouble()) {
+            paint.color = Skin.ACCENT
+            c.drawRect(xOf(chosenMhz) - dp(1.25f), plotTop, xOf(chosenMhz) + dp(1.25f), bottom, paint)
+        }
         drawWifiNames(c)
         c.restore()
         paint.style = Paint.Style.STROKE
