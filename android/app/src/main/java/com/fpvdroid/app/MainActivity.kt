@@ -1219,7 +1219,7 @@ class MainActivity : Activity(), MenuView.Listener, UsbLink.Events {
             ?: run { latestPictureDelayMs = null; return null }
         latestPictureDelayMs = ends.topMs.takeIf { it.isFinite() && it > 0.0 }
         val hz = if (d.refreshHz > 0) " · %.0f Hz display".format(d.refreshHz) else ""
-        return "Adapter line capture→display pipeline (median, ~1 s): %.0f ms top, %.0f ms bottom".format(ends.topMs, ends.bottomMs) + how + hz + " (not end-to-end)"
+        return "Adapter line capture→display pipeline (steady clock; median, ~1 s): %.0f ms top, %.0f ms bottom".format(ends.topMs, ends.bottomMs) + how + hz + " (not end-to-end)"
     }
 
     // ---------------------------------------------------------------------------------------- UI
