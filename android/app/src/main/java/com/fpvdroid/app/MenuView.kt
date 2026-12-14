@@ -186,6 +186,10 @@ class MenuView(ctx: Context, private val s: Settings, private val on: Listener) 
     // picture page
     private lateinit var maxHzRow: SettingRow
     private lateinit var vsyncRow: SettingRow
+    private lateinit var processingPicker: Segmented
+    private lateinit var combToggle: Toggle
+    private lateinit var smoothLinesToggle: Toggle
+    private lateinit var vsyncToggle: Toggle
 
     // signal page
     private lateinit var offsetRow: SettingRow
@@ -674,21 +678,60 @@ class MenuView(ctx: Context, private val s: Settings, private val on: Listener) 
     // ------------------------------------------------------------------------------------------ picture
     private fun buildPicturePage(): View {
         val p = page()
-        fun toggle(title: String, words: String, value: Boolean, set: (Boolean) -> Unit) =
-            SettingRow(context, title, words, Toggle(context, value) { v ->
-                set(v)
-                on.onPicture()
-            })
-        p.addView(toggle("Comb filter", "A sharper picture with no rainbow fringes on text and fine detail. Off saves processing",
-            s.comb) { s.comb = it })
+        processingPicker = Segmented(context, listOf("Quality", "Balanced", "Low latency", "Custom"),
+            when (s.processingProfile) {
+                ProcessingProfile.QUALITY -> 0
+                ProcessingProfile.BALANCED -> 1
+                ProcessingProfile.LOW_LATENCY -> 2
+                ProcessingProfile.CUSTOM -> 3
+            }) { i ->
+            s.processingProfile = when (i) {
+                0 -> ProcessingProfile.QUALITY
+                1 -> ProcessingProfile.BALANCED
+                2 -> ProcessingProfile.LOW_LATENCY
+                else -> ProcessingProfile.CUSTOM
+            }
+            when (s.processingProfile) {
+                ProcessingProfile.QUALITY -> { s.comb = true; s.smoothLines = true; s.vsync = true }
+                ProcessingProfile.BALANCED -> { s.comb = true; s.smoothLines = true; s.vsync = false }
+                ProcessingProfile.LOW_LATENCY -> { s.comb = false; s.smoothLines = false; s.vsync = false }
+                ProcessingProfile.CUSTOM -> Unit
+            }
+            combToggle.set(s.comb, animate = false)
+            smoothLinesToggle.set(s.smoothLines, animate = false)
+            vsyncToggle.set(s.vsync, animate = false)
+            on.onPicture()
+        }.sized(dpi(280f))
+        p.addView(SettingRow(context, "Quality / latency", "Quality keeps comb filtering and frame-synchronised presentation. Low latency disables the extra picture processing and presents decoded strips as they arrive. Balanced keeps picture processing but uses strip presentation. Custom leaves the controls below independent.",
+            processingPicker))
         p.addView(divider(context))
-        p.addView(toggle("Smooth lines", "A steady picture with clean diagonals instead of stair steps", s.smoothLines) { s.smoothLines = it })
+        fun toggle(title: String, words: String, value: Boolean, set: (Boolean) -> Unit, profileControl: Boolean = false): SettingRow {
+            val control = Toggle(context, value) { v ->
+                set(v)
+                if (profileControl) {
+                    s.processingProfile = ProcessingProfile.CUSTOM
+                    processingPicker.select(3, animate = false)
+                }
+                on.onPicture()
+            }
+            when (title) {
+                "Comb filter" -> combToggle = control
+                "Smooth lines" -> smoothLinesToggle = control
+                "Vsync" -> vsyncToggle = control
+            }
+            return SettingRow(context, title, words, control)
+        }
+        p.addView(toggle("Comb filter", "A sharper picture with no rainbow fringes on text and fine detail. Off saves processing",
+            s.comb, { s.comb = it }, profileControl = true))
+        p.addView(divider(context))
+        p.addView(toggle("Smooth lines", "A steady picture with clean diagonals instead of stair steps",
+            s.smoothLines, { s.smoothLines = it }, profileControl = true))
         p.addView(divider(context))
         maxHzRow = toggle("Max screen Hz", MAX_HZ_WORDS, s.maxScreenHz) { s.maxScreenHz = it }
         p.addView(maxHzRow)
         p.addView(divider(context))
         vsyncRow = toggle("Vsync", "On: Show only complete video frames. Off: Draw rows of each frame as they arrive, minimises latency",
-            s.vsync) { s.vsync = it }
+            s.vsync, { s.vsync = it }, profileControl = true)
         p.addView(vsyncRow)
         p.addView(divider(context))
         p.addView(toggle("HDZero OSD", "The flight controller's on-screen display over an HDZero picture, as the goggles show it",
