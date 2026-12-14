@@ -56,9 +56,6 @@ class MainActivityScenariosTest : AppHarness() {
         val start = views().filterIsInstance<TextView>().firstOrNull { it.text == "Start" }
             ?: throw AssertionError("optical Start control was not shown")
         assertEquals(call("setOpticalCapture", true), fake.last("setOpticalCapture"))
-        assertFalse("instructional copy is hidden while the target runs", views().filterIsInstance<TextView>().any {
-            it.isShown && it.text.toString().contains("Do not use if you are photosensitive")
-        })
         val rate = views().filterIsInstance<TextView>().first { it.text.toString().startsWith("Rate:") }
         assertEquals("Rate: Standard (≤8 changes/s)", rate.text.toString())
         assertTrue(rate.performClick())
@@ -66,6 +63,9 @@ class MainActivityScenariosTest : AppHarness() {
         assertTrue(rate.performClick())
         assertEquals("Rate: Standard (≤8 changes/s)", rate.text.toString())
         assertTrue(start.performClick())
+        assertFalse("instructional copy is hidden while the target runs", views().filterIsInstance<TextView>().any {
+            it.isShown && it.text.toString().contains("Do not use if you are photosensitive")
+        })
         assertFalse("transition rate cannot change during a sequence", rate.isEnabled)
         assertEquals("Stop", start.text.toString())
         assertNull("native measurement must wait for successful ROI alignment", fake.last("startOpticalMeasurement"))
