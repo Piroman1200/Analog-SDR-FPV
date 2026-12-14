@@ -193,6 +193,7 @@ void Radio::open(int fd) {
   }
   _banks = 0;
   _dropped = 0;
+  _pipeline_metrics.reset();
   _cores_back = 0;
   _stream_account.restart();  // this open's stream thread is a new one
   _stop = false;
@@ -249,7 +250,8 @@ void Radio::close() {
 
 // Receiver stream thread: copy only.
 void Radio::on_bank(const uint8_t *b, size_t n, const wsdr::BankMeta &m) {
-  const double now = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
+  const auto callback_started = std::chrono::steady_clock::now();
+  const double now = std::chrono::duration<double>(callback_started.time_since_epoch()).count();
   // when its last sample was taken: now, less the adapter's own shipping time (the USB transfer is not counted)
   const double t_sampled = now - m.end_us * 1e-6;
   thread_local StreamThread self;  // at this thread's first bank (every open's receiver has a thread of its own)
@@ -270,9 +272,13 @@ void Radio::on_bank(const uint8_t *b, size_t n, const wsdr::BankMeta &m) {
       _q.pop_front();
       _dropped++;
     }
-    _q.push_back(Bank{std::move(v), m.seq, m.gen, m.fs, m.centre_hz, m.shift_hz, t_sampled, m.gain_db});
+    const double enqueued = std::chrono::duration<double>(
+        std::chrono::steady_clock::now().time_since_epoch()).count();
+    _q.push_back(Bank{std::move(v), m.seq, m.gen, m.fs, m.centre_hz, m.shift_hz, t_sampled, enqueued, m.gain_db});
   }
   _banks++;
+  _pipeline_metrics.usb_callback_copy.add(static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(
+      std::chrono::steady_clock::now() - callback_started).count()));
   _qcv.notify_one();
 }
 
@@ -454,6 +460,11 @@ void Radio::dsp_loop() {
       continue;
     }
     const auto t0 = std::chrono::steady_clock::now();
+    if (b.t_enqueued > 0) {
+      const double now_s = std::chrono::duration<double>(t0.time_since_epoch()).count();
+      if (now_s >= b.t_enqueued)
+        _pipeline_metrics.dsp_queue_wait.add(static_cast<uint64_t>((now_s - b.t_enqueued) * 1e9));
+    }
     Mode mode;
     Kind kind;
     uint64_t epoch;
@@ -499,7 +510,10 @@ void Radio::dsp_loop() {
       std::lock_guard<std::mutex> l(_qm);
       if (_pool.size() < _qcap) _pool.push_back(std::move(b.data));
     }
-    _busy_s += std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+    const auto bank_finished = std::chrono::steady_clock::now();
+    _pipeline_metrics.dsp_bank_processing.add(static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(
+        bank_finished - t0).count()));
+    _busy_s += std::chrono::duration<double>(bank_finished - t0).count();
     const int64_t t = now_ms();
     if (t - _load_t0_ms >= 1000) {
       // between two banks: has Android taken the thread's cores off it (a trip out of the app does)?
@@ -881,6 +895,8 @@ void Radio::demod_for_decoder(bool gap, double t_sampled) {
   blk.t_sampled = t_sampled;
   _fe->set_picture(_picture.load(std::memory_order_relaxed));  // whatever set_picture() last said, block by block
   _fe->demod(_iq.data(), _iq.size(), blk.d);
+  blk.t_enqueued = std::chrono::duration<double>(
+      std::chrono::steady_clock::now().time_since_epoch()).count();
   _decq.push(std::move(blk));
 }
 
@@ -897,6 +913,8 @@ void Radio::demod_for_fusion_decoders(bool gap, double t_sampled) {
   a.t_sampled = t_sampled;
   _fe->set_picture(picture);
   _fe->demod(_iq.data(), _iq.size(), a.d);
+  a.t_enqueued = std::chrono::duration<double>(
+      std::chrono::steady_clock::now().time_since_epoch()).count();
   _decq.push(std::move(a));
 
   DemodBlock b = _decq.blank();
@@ -908,6 +926,8 @@ void Radio::demod_for_fusion_decoders(bool gap, double t_sampled) {
   b.t_sampled = t_sampled;
   _fe_b->set_picture(picture);
   _fe_b->demod(_iqb.data(), _iqb.size(), b.d);
+  b.t_enqueued = std::chrono::duration<double>(
+      std::chrono::steady_clock::now().time_since_epoch()).count();
   _decq.push(std::move(b));
 }
 
@@ -923,6 +943,11 @@ void Radio::decode_loop() {
     DemodBlock blk;
     if (!_decq.pop(blk, 200, _stop)) continue;
     const auto ta = std::chrono::steady_clock::now();
+    if (blk.t_enqueued > 0) {
+      const double now_s = std::chrono::duration<double>(ta.time_since_epoch()).count();
+      if (now_s >= blk.t_enqueued)
+        _pipeline_metrics.decode_queue_wait.add(static_cast<uint64_t>((now_s - blk.t_enqueued) * 1e9));
+    }
     const unsigned path = std::min<unsigned>(blk.fusion_path, 1);
     auto &cur = current[path];
     auto &cur_line_identity = current_identity[path];
@@ -1004,6 +1029,9 @@ void Radio::decode_loop() {
       _frames_at_last = stats.frames;
       _fps_t0_ms = t;
     }
+    const auto decode_finished = std::chrono::steady_clock::now();
+    _pipeline_metrics.decoder_block_processing.add(static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(
+        decode_finished - ta).count()));
     _decq.recycle(std::move(blk));
     if (t - t0 >= 1000) {
       if (cores.look()) _cores_back++;

@@ -58,6 +58,29 @@ class RadioStatus private constructor(s: JSONObject) {
         val snrC = o.num("snr_c")
     }
 
+    /** One cumulative host-side stage timer. These are processing costs, not display or RF latency. */
+    class Stage(o: JSONObject) {
+        val count = o.optLong("count").coerceAtLeast(0L)
+        val averageUs = o.num("average_us").coerceAtLeast(0.0)
+        val p50Us = o.num("p50_us").coerceAtLeast(0.0)
+        val p95Us = o.num("p95_us").coerceAtLeast(0.0)
+        val p99Us = o.num("p99_us").coerceAtLeast(0.0)
+        val maximumUs = o.num("maximum_us").coerceAtLeast(0.0)
+    }
+
+    /** Queue and stage measurements spanning USB callback, DSP scheduling, DSP and decoder work. */
+    class Pipeline(o: JSONObject) {
+        val bankQueueDepth = o.optInt("bank_queue_depth").coerceAtLeast(0)
+        val bankQueueCapacity = o.optInt("bank_queue_capacity").coerceAtLeast(0)
+        val decodeQueueDepth = o.optInt("decode_queue_depth").coerceAtLeast(0)
+        val decodeQueueCapacity = o.optInt("decode_queue_capacity").coerceAtLeast(0)
+        val usbCallback = o.optJSONObject("usb_callback_copy")?.let { Stage(it) }
+        val dspQueueWait = o.optJSONObject("dsp_queue_wait")?.let { Stage(it) }
+        val dspBank = o.optJSONObject("dsp_bank_processing")?.let { Stage(it) }
+        val decodeQueueWait = o.optJSONObject("decode_queue_wait")?.let { Stage(it) }
+        val decoderBlock = o.optJSONObject("decoder_block_processing")?.let { Stage(it) }
+    }
+
     /** Live diagnostics for the independent same-frequency A/B fusion runtime. */
     class Fusion(o: JSONObject) {
         val active = o.optBoolean("active")
@@ -153,7 +176,11 @@ class RadioStatus private constructor(s: JSONObject) {
      */
     val lateBusy = s.optLong("late_busy")
     /** The busier of the two processing threads, 0..1 of its time. */
-    val load = maxOf(s.num("dsp_load"), s.num("decode_load"))
+    val dspLoad = s.num("dsp_load")
+    val decodeLoad = s.num("decode_load")
+    val load = maxOf(dspLoad, decodeLoad)
+    /** null when the native build predates stage-level telemetry. */
+    val pipeline: Pipeline? = s.optJSONObject("pipeline")?.let { Pipeline(it) }
 
     // the watch
     val watchHz = s.num("watch_hz")

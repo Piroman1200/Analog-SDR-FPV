@@ -206,6 +206,11 @@ if(NOT ANDROID)
   target_link_libraries(kp_fusion_quality_tests PRIVATE fpvdroid_fusion)
   target_compile_options(kp_fusion_quality_tests PRIVATE -O2 -Wall -Wextra)
   add_test(NAME fusion_quality COMMAND kp_fusion_quality_tests)
+  # Fixed-memory host pipeline stage metrics and percentile histogram behaviour.
+  add_executable(kp_pipeline_metrics_tests tests/pipeline_metrics_tests.cpp)
+  target_include_directories(kp_pipeline_metrics_tests PRIVATE radio)
+  target_compile_options(kp_pipeline_metrics_tests PRIVATE -O2 -Wall -Wextra)
+  add_test(NAME pipeline_metrics COMMAND kp_pipeline_metrics_tests)
   # the decoder's sync tracking, on a signal the test makes itself
   add_executable(kp_decoder_tests tests/decoder_tests.cpp)
   target_link_libraries(kp_decoder_tests PRIVATE fpvdroid_dsp)

@@ -17,6 +17,7 @@
 #include <cstdint>
 #include <deque>
 #include <memory>
+#include <limits>
 #include <mutex>
 #include <string>
 #include <string_view>
@@ -37,6 +38,7 @@
 #include "hdz_scan.h"
 #include "hdz_watch.h"
 #include "pilots.h"
+#include "pipeline_metrics.h"
 #include "recording.h"
 #include "scan.h"
 #include "spectrum.h"
@@ -207,6 +209,7 @@ private:
     uint32_t gen;
     double fs, centre_hz, shift_hz;
     double t_sampled;  // when its last sample was taken (steady clock, s): it came in, less the adapter's shipping
+    double t_enqueued; // host callback time after copying into the bounded bank queue
     double gain_db;    // the gain the chip took it at (wifi-sdr's stamp, BankMeta::gain_db; < 0: not known)
     // It is of the stream tuned to hz at `rate`: not one from before the retune, or the change of rate.
     bool tuned_to(double hz, double rate) const { return std::fabs(centre_hz + shift_hz - hz) <= 1e3 && fs == rate; }
@@ -308,6 +311,7 @@ private:
   std::vector<std::vector<uint8_t>> _pool;
   size_t _qcap = 512;  // 100 ms at 40 MS/s
   std::atomic<uint64_t> _banks{0}, _dropped{0};
+  PipelineMetrics _pipeline_metrics;
   StreamAccount _stream_account;  // the stream thread's cost, for the status line of the log (open() restarts it)
 
   std::thread _dsp;

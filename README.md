@@ -39,7 +39,7 @@ The established baseline is an Android phone connected over USB 3 to an RTL8812B
 - Adapter board revisions, antenna paths and USB IDs should be recorded when reporting results.
 - The current implementation is not a generic receiver for arbitrary Wi-Fi adapters or SDR devices.
 
-See [development notes](docs/development.md) for the currently documented setup and build requirements.
+See [development notes](docs/development.md) for the currently documented setup and build requirements. The [pipeline architecture and metrics guide](docs/pipeline-architecture-and-metrics.md) describes the processing boundaries, quality/latency presets, telemetry semantics and validation gates.
 
 ## Development roadmap
 

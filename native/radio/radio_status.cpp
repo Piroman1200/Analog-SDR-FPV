@@ -23,6 +23,11 @@ static std::string jstr(const std::string &s) {
 std::string Radio::status_json() {
   std::ostringstream o;
   wsdr::RxStatus rs;
+  size_t bank_queue_depth = 0;
+  {
+    std::lock_guard<std::mutex> q(_qm);
+    bank_queue_depth = _q.size();
+  }
   {
     std::lock_guard<std::mutex> l(_rxm);
     if (_rx) rs = _rx->status();
@@ -50,6 +55,30 @@ std::string Radio::status_json() {
     << ",\"restarts\":" << rs.restarts << ",\"unwedged\":" << rs.unwedged
     << ",\"gain_retries\":" << rs.gain_retries << ",\"cores_back\":" << _cores_back.load()
     << ",\"dsp_load\":" << num(_load)
+    << ",\"pipeline\":{\"bank_queue_depth\":" << bank_queue_depth
+    << ",\"bank_queue_capacity\":" << _qcap
+    << ",\"decode_queue_depth\":" << _decq.size()
+    << ",\"decode_queue_capacity\":" << DecodeQueue::capacity();
+  const auto stage_json = [&o](const char *name, const StageMetric &metric) {
+    const uint64_t count = metric.count();
+    const uint64_t average = metric.average_ns();
+    const uint64_t p50 = metric.percentile_ns(50);
+    const uint64_t p95 = metric.percentile_ns(95);
+    const uint64_t p99 = metric.percentile_ns(99);
+    const uint64_t maximum = metric.maximum_ns();
+    o << ",\"" << name << "\":{\"count\":" << count
+      << ",\"average_us\":" << average / 1000.0
+      << ",\"p50_us\":" << p50 / 1000.0
+      << ",\"p95_us\":" << p95 / 1000.0
+      << ",\"p99_us\":" << p99 / 1000.0
+      << ",\"maximum_us\":" << maximum / 1000.0 << "}";
+  };
+  stage_json("usb_callback_copy", _pipeline_metrics.usb_callback_copy);
+  stage_json("dsp_queue_wait", _pipeline_metrics.dsp_queue_wait);
+  stage_json("dsp_bank_processing", _pipeline_metrics.dsp_bank_processing);
+  stage_json("decode_queue_wait", _pipeline_metrics.decode_queue_wait);
+  stage_json("decoder_block_processing", _pipeline_metrics.decoder_block_processing);
+  o << "}"
     << ",\"kind\":\"" << kind_name(_watch_kind) << "\""
     << ",\"watch_msps\":" << (_mode == Mode::Watch ? wsdr::Receiver::rate_of(_req_rate) / 1e6 : 0)
     << ",\"fallback\":" << (_fb.active() ? "true" : "false") << ",\"dead\":" << (_dead ? "true" : "false")
