@@ -961,7 +961,7 @@ class MainActivity : Activity(), MenuView.Listener, UsbLink.Events {
                     "DSP queue wait" to p.dspQueueWait,
                     "DSP bank" to p.dspBank,
                     "Decoder block" to p.decoderBlock,
-                ).filter { it.second != null && it.second.count > 0 }
+                ).filter { (it.second?.count ?: 0L) > 0L }
                 if (stages.isNotEmpty()) {
                     append("\nStage p50/p95/max µs: ")
                     append(stages.joinToString(" · ") { (name, metric) ->
