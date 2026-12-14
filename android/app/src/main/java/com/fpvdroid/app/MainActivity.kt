@@ -608,14 +608,8 @@ class MainActivity : Activity(), MenuView.Listener, UsbLink.Events {
         val insetH = (insetW * 9f / 16f).toInt()
         val margin = (16f * density + 0.5f).toInt()
         engine.setPreview(w - margin - insetW, h - margin - insetH, w - margin, h - margin, 8f * density)
-        val overlay = OpticalLatencyOverlay(
-            this,
-            { stopOpticalLatencyPreview() },
-            { bounds -> engine.startOpticalMeasurement(bounds.rowBegin, bounds.rowEnd, bounds.binBegin, bounds.binEnd) },
-            { engine.abortOpticalMeasurement() },
-            { engine.finishOpticalMeasurement() },
-        ) { white, frameTimeNs, presentationTimeNs, presentFence ->
-            engine.recordOpticalFrameCommit(white, frameTimeNs, presentationTimeNs, presentFence)
+        val overlay = OpticalLatencyOverlay(this, { stopOpticalLatencyPreview() }) { white, frameTimeNs, commitTimeNs ->
+            engine.recordOpticalFrameCommit(white, frameTimeNs, commitTimeNs)
         }
         opticalOverlay = overlay
         root.addView(overlay, FrameLayout.LayoutParams(-1, -1))
@@ -629,7 +623,7 @@ class MainActivity : Activity(), MenuView.Listener, UsbLink.Events {
         }
         opticalPollHandler?.removeCallbacks(opticalPoll)
         opticalPollHandler?.post(opticalPoll)
-        engine.log("optical: target preview opened; decoder telemetry and bounded measurement callbacks enabled")
+        engine.log("optical: target preview opened; background decoder telemetry enabled, measurement is not connected")
     }
 
     private fun stopOpticalLatencyPreview() {
