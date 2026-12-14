@@ -13,6 +13,8 @@ Read [`AGENTS.md`](../AGENTS.md) before starting. It is the authoritative source
 
 Targeted builds during implementation are encouraged to catch structural mistakes early. They do not replace the feature-complete phase or final stabilization pass. Never weaken checks to make CI green.
 
+Use the repository [pull request template](../.github/pull_request_template.md) for every implementation, integration or validation PR. Keep the finite feature checklist, exact base/head SHAs, exact-head test evidence and hardware-only gates current. Record durable handoffs under `results/` and link them from the PR.
+
 ## Roles
 
 Current ownership and assignments are maintained in [`DISPATCH.md`](DISPATCH.md):
