@@ -1095,7 +1095,7 @@ class MainActivity : Activity(), MenuView.Listener, UsbLink.Events {
 
         val delay = if (video?.locked == true) latestPictureDelayMs
             ?.takeIf { it.isFinite() && it > 0.0 }
-            ?.let { if (st.antennas?.diversity == Diversity.FUSION) "pipeline estimate ~%.0f ms (adapter line capture→display; median over ~1 s; not end-to-end)".format(java.util.Locale.US, it) else "delay ~%.0f ms".format(java.util.Locale.US, it) } else null
+            ?.let { if (st.antennas?.diversity == Diversity.FUSION) "pipeline estimate ~%.0f ms (adapter line capture→display; steady clock, median over ~1 s; not end-to-end)".format(java.util.Locale.US, it) else "delay ~%.0f ms".format(java.util.Locale.US, it) } else null
         val lock = if (video?.locked == true) "VIDEO LOCKED" else "SEARCHING FOR VIDEO"
         lines += listOfNotNull(delay, lock).joinToString("  ·  ")
         appOverlay.showInfo(lines.joinToString("\n"))
