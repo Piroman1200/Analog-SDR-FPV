@@ -45,7 +45,7 @@ class KeepingUpScenariosTest : MenuScenarioSteps() {
         }
         fake.locked = true
         // the display says when it showed each frame
-        assertEquals("Decoder callback→display pipeline: 46 ms top, 31 ms bottom, display-reported presentation time · 120 Hz display (not end-to-end)", measured(
+        assertEquals("Adapter line capture→display pipeline (median, ~1 s): 46 ms top, 31 ms bottom, display-reported presentation time · 120 Hz display (not end-to-end)", measured(
             """{"queued_top_ms":24.0,"queued_bottom_ms":9.0,"shown_top_ms":46.2,"shown_bottom_ms":31.0,""" +
                 """"expected_top_ms":45.0,"expected_bottom_ms":30.0,"refresh_hz":120.0,"front":false}"""))
         // it does not: as the compositor expected to
@@ -53,7 +53,7 @@ class KeepingUpScenariosTest : MenuScenarioSteps() {
             """{"queued_top_ms":4.0,"queued_bottom_ms":2.5,"shown_top_ms":0.0,"shown_bottom_ms":0.0,""" +
                 """"expected_top_ms":37.0,"expected_bottom_ms":33.0,"refresh_hz":60.0,"front":false}"""))
         // front-buffer drawing
-        assertEquals("Decoder callback→display pipeline: 9 ms top, 7 ms bottom, compositor estimate (front-buffer draw) · 120 Hz display (not end-to-end)", measured(
+        assertEquals("Decoder callback→display pipeline: 9 ms top, 7 ms bottom, front-buffer draw + half-refresh estimate · 120 Hz display (not end-to-end)", measured(
             """{"queued_top_ms":4.7,"queued_bottom_ms":2.8,"expected_top_ms":8.9,"expected_bottom_ms":7.0,""" +
                 """"refresh_hz":120.0,"front":true}"""))
         // only up to the hand-over, and the display's rate not known
