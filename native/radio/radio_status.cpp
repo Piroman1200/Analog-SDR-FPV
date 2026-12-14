@@ -23,6 +23,11 @@ static std::string jstr(const std::string &s) {
 std::string Radio::status_json() {
   std::ostringstream o;
   wsdr::RxStatus rs;
+  size_t bank_queue_depth = 0;
+  {
+    std::lock_guard<std::mutex> q(_qm);
+    bank_queue_depth = _q.size();
+  }
   {
     std::lock_guard<std::mutex> l(_rxm);
     if (_rx) rs = _rx->status();
@@ -50,6 +55,21 @@ std::string Radio::status_json() {
     << ",\"restarts\":" << rs.restarts << ",\"unwedged\":" << rs.unwedged
     << ",\"gain_retries\":" << rs.gain_retries << ",\"cores_back\":" << _cores_back.load()
     << ",\"dsp_load\":" << num(_load)
+    << ",\"pipeline\":{\"bank_queue_depth\":" << bank_queue_depth
+    << ",\"bank_queue_capacity\":" << _qcap;
+  const auto stage_json = [&o](const char *name, const StageMetric &metric) {
+    const uint64_t count = metric.count.load(std::memory_order_relaxed);
+    const uint64_t average = metric.average_ns();
+    const uint64_t maximum = metric.maximum_ns.load(std::memory_order_relaxed);
+    o << ",\"" << name << "\":{\"count\":" << count
+      << ",\"average_us\":" << average / 1000.0
+      << ",\"maximum_us\":" << maximum / 1000.0 << "}";
+  };
+  stage_json("usb_callback_copy", _usb_callback_metric);
+  stage_json("dsp_queue_wait", _dsp_queue_wait_metric);
+  stage_json("dsp_bank_processing", _dsp_bank_metric);
+  stage_json("decoder_block_processing", _decode_block_metric);
+  o << "}"
     << ",\"kind\":\"" << kind_name(_watch_kind) << "\""
     << ",\"watch_msps\":" << (_mode == Mode::Watch ? wsdr::Receiver::rate_of(_req_rate) / 1e6 : 0)
     << ",\"fallback\":" << (_fb.active() ? "true" : "false") << ",\"dead\":" << (_dead ? "true" : "false")
