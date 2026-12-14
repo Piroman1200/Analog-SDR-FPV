@@ -64,9 +64,9 @@ bool test_wait_then_single_source_fallback() {
   std::array<uint32_t, 720> pixels{};
   pixels.fill(0x00112233u);
   std::array<uint32_t, 720> output{};
-  if (!check(runtime.push_b(line(pixels, 0.0, 0.0002, 1), 0.0002), "enqueue B line")) return false;
+  if (!check(runtime.push_b(line(pixels, 0.001, 0.0012, 1), 0.0012), "enqueue B line")) return false;
 
-  auto early = runtime.process(0.001, output);
+  auto early = runtime.process(0.002, output);
   if (!check(early.output == kp::fusion::FusionRuntimeOutput::None,
              "wait briefly for the other channel")) return false;
 
