@@ -160,6 +160,46 @@ bool test_bad_input_does_not_write_output() {
   for (uint32_t p : output) if (!check(p == 77u, "output modified after short source span")) return false;
   return true;
 }
+
+bool test_temporal_smoothing_and_immediate_failover() {
+  constexpr std::size_t width = 8;
+  std::array<uint32_t, width> a{}, b{}, output{};
+  a.fill(1u); b.fill(2u);
+  std::array<float, 1> qa{0.60f}, qb{0.55f};
+  std::array<uint8_t, 1> ea{1}, eb{1};
+  RegionSelector selector({8, 0.03f, 2, 0.25f});
+  SourceLine sa{a, qa, ea}, sb{b, qb, eb};
+
+  if (!check(selector.fuse(sa, sb, output), "smoothed selector rejected initial row")) return false;
+  for (uint32_t p : output)
+    if (!check(p == 1u, "initial quality winner was not selected")) return false;
+
+  // Small alternating score changes model noisy per-row quality estimates.
+  for (int line = 0; line < 16; ++line) {
+    qa[0] = (line & 1) ? 0.54f : 0.58f;
+    qb[0] = (line & 1) ? 0.57f : 0.53f;
+    if (!check(selector.fuse(sa, sb, output), "selector rejected score-jitter row")) return false;
+    for (uint32_t p : output)
+      if (!check(p == 1u, "small score jitter caused region source flicker")) return false;
+  }
+
+  qa[0] = 0.40f; qb[0] = 0.95f;
+  bool switched = false;
+  for (int line = 0; line < 12; ++line) {
+    if (!check(selector.fuse(sa, sb, output), "selector rejected sustained challenger row")) return false;
+    switched = output[0] == 2u;
+    if (switched) break;
+  }
+  if (!check(switched, "selector did not follow a sustained quality improvement")) return false;
+
+  // Eligibility loss bypasses EMA and dwell: stale data must never be held by smoothing.
+  eb[0] = 0;
+  if (!check(selector.fuse(sa, sb, output), "selector rejected hard-loss fallback row")) return false;
+  for (uint32_t p : output)
+    if (!check(p == 1u, "invalid selected source was not replaced immediately")) return false;
+  return true;
+}
+
 } // namespace
 
 int main() {
