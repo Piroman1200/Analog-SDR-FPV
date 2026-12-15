@@ -40,7 +40,7 @@ struct QualityOptions {
   double max_holdover_age_seconds = 0.050; // initial holdover bound; tune from replay
   // Small positive timestamp skew can arise from independent line-time estimates.
   // This is a validity tolerance only; it does not extend stale-line lifetime.
-  double max_future_skew_seconds = 0.0001;
+  double max_future_skew_seconds = 0.00007;
 };
 
 // Score one decoded RGBX row. Pixel memory order is R,G,B,X (the decoder's Frame contract).
