@@ -666,10 +666,10 @@ private:
   double _lat_t0 = 0;
   uint64_t _lat_logged = 0;
   float _refresh_hz = 0;  // the display's, as last known (refresh_hz)
-  std::thread _th;
   std::atomic<uint64_t> _frames_posted{0}, _render_submissions{0}, _swap_successes{0}, _swap_failures{0};
   std::atomic<bool> _surface_ready{false};
   std::atomic<int> _last_swap_error{0};
+  std::thread _th;  // constructed last: the render thread must not observe uninitialised counters
 };
 
 }  // namespace kp
