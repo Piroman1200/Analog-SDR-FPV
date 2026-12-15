@@ -204,7 +204,8 @@ bool test_temporal_smoothing_and_immediate_failover() {
 
 int main() {
   if (!test_region_widths() || !test_eligibility_and_invalid_quality() ||
-      !test_hysteresis_and_reset() || !test_temporal_smoothing_and_immediate_failover() ||\n      !test_aliased_source_and_output() ||
+      !test_hysteresis_and_reset() || !test_temporal_smoothing_and_immediate_failover() ||
+      !test_aliased_source_and_output() ||
       !test_bad_input_does_not_write_output()) return 1;
   std::cout << "Fusion region selector tests passed\n";
   return 0;
