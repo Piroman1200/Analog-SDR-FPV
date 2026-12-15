@@ -59,6 +59,9 @@ OpticalLineCapture g_optical_lines;
 std::mutex g_optical_measurement_mutex;
 std::unique_ptr<OpticalMeasurement> g_optical_measurement;
 bool g_optical_measurement_active = false;
+std::atomic<bool> g_optical_new_session{false};
+int g_optical_roi_row_begin = -1, g_optical_roi_row_end = -1;
+int g_optical_roi_bin_begin = -1, g_optical_roi_bin_end = -1;
 // Serializes JNI-side queue consumers and clear operations; decoder push remains the sole producer.
 std::mutex g_optical_line_poll_mutex;
 struct OpticalFrameCommit {
@@ -393,6 +396,7 @@ JNIEXPORT void JNICALL Java_com_fpvdroid_app_Native_setOpticalCapture(JNIEnv *, 
   std::lock_guard<std::mutex> poll_lock(g_optical_line_poll_mutex);
   if (g_radio) g_radio->set_line_capture_enabled(enabled);
   if (enabled) {
+    g_optical_new_session.store(true, std::memory_order_release);
     OpticalLineSample discard;
     while (g_optical_lines.pop(discard)) {}
     {
@@ -530,18 +534,30 @@ JNIEXPORT jboolean JNICALL Java_com_fpvdroid_app_Native_startOpticalMeasurement(
     g_optical_frame_commit_head = g_optical_frame_commit_tail = g_optical_frame_commit_count = 0;
     g_optical_frame_commit_drops = 0;
   }
-  OpticalMeasurement::Config config;
-  config.roi.row_begin = row_begin;
-  config.roi.row_end = row_end;
-  config.roi.bin_begin = bin_begin;
-  config.roi.bin_end = bin_end;
-  auto measurement = std::make_unique<OpticalMeasurement>(config);
-  if (!measurement->valid()) {
-    g_optical_measurement.reset();
-    g_optical_measurement_active = false;
-    return JNI_FALSE;
+  const bool new_session = g_optical_new_session.exchange(false, std::memory_order_acq_rel) ||
+      !g_optical_measurement || row_begin != g_optical_roi_row_begin ||
+      row_end != g_optical_roi_row_end || bin_begin != g_optical_roi_bin_begin ||
+      bin_end != g_optical_roi_bin_end;
+  if (new_session) {
+    OpticalMeasurement::Config config;
+    config.roi.row_begin = row_begin;
+    config.roi.row_end = row_end;
+    config.roi.bin_begin = bin_begin;
+    config.roi.bin_end = bin_end;
+    auto measurement = std::make_unique<OpticalMeasurement>(config);
+    if (!measurement->valid()) {
+      g_optical_measurement.reset();
+      g_optical_measurement_active = false;
+      return JNI_FALSE;
+    }
+    g_optical_measurement = std::move(measurement);
+    g_optical_roi_row_begin = row_begin;
+    g_optical_roi_row_end = row_end;
+    g_optical_roi_bin_begin = bin_begin;
+    g_optical_roi_bin_end = bin_end;
   }
-  g_optical_measurement = std::move(measurement);
+  // finish_run()/abort_run() already reset the per-run correlators while retaining
+  // accepted medians. Reuse that session for subsequent samples in this same ROI.
   g_optical_measurement_active = true;
   KP_LOGI("optical: native measurement started; ROI rows %d-%d bins %d-%d",
           row_begin, row_end, bin_begin, bin_end);
