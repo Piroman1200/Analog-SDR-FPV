@@ -97,9 +97,13 @@ class MenuRailScrollRelayoutTest {
         menu.requestLayout()
         layout(menu, 1600, 1000)
         assertPreviewAspect(menu, settings.aspect)
+        scroller.scrollTo(0, 0)
+        scroller.requestLayout()
+        menu.requestLayout()
         layout(menu, 1600, 720)
-        assertTrue("short viewport becomes scrollable again after relayout",
-            scroller.getChildAt(0).height > scroller.height && scroller.canScrollVertically(1))
+        assertTrue("short viewport content exceeds viewport after relayout (content=${scroller.getChildAt(0).height}, viewport=${scroller.height})",
+            scroller.getChildAt(0).height > scroller.height)
+        assertTrue("short viewport can scroll down after relayout", scroller.canScrollVertically(1))
         assertPreviewAspect(menu, settings.aspect)
     }
 }
