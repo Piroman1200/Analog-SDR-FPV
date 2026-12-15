@@ -142,7 +142,7 @@ bool score_line_regions(std::span<const uint32_t> pixels,
         ? clamp01(1.0f - static_cast<float>(sign_changes) /
                             static_cast<float>(gradient_count - 1))
         : 1.0f;
-    const float mean_gradient = static_cast<float>(static_cast<double>(gradient_sum) / n);
+    const float mean_gradient = static_cast<float>(static_cast<double>(gradient_sum) /\n        static_cast<double>(std::max<std::size_t>(1, gradient_count)));
     const float detail_score = clamp01((mean_gradient / 24.0f) * coherence);
 
     const float rail_fraction = static_cast<float>(static_cast<double>(rail_count) / n);
