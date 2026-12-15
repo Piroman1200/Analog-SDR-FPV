@@ -1,7 +1,10 @@
 package com.fpvdroid.app
 
+import android.content.ContentValues
 import android.content.Context
 import android.os.Build
+import android.os.Environment
+import android.provider.MediaStore
 import android.os.Handler
 import android.os.HandlerThread
 import org.json.JSONObject
@@ -107,8 +110,18 @@ internal class DiagnosticCapture(
                     }
                     if (nowNs < endNs) handler.postDelayed(this, SAMPLE_INTERVAL_MS)
                     else {
-                        engine.log("diagnostic: telemetry complete -> " + telemetry.name)
-                        worker.quitSafely()
+                        // Native recording uses the same bounded duration. Give its close/finalize path a
+                        // short grace period, then publish the finished files outside the capture worker.
+                        handler.postDelayed({
+                            Thread {
+                                publishToDownloads(File(prefix))
+                            }.apply {
+                                name = "diagnostic-export"
+                                isDaemon = true
+                                start()
+                            }
+                            worker.quitSafely()
+                        }, EXPORT_GRACE_MS)
                     }
                 }
             }
@@ -122,6 +135,67 @@ internal class DiagnosticCapture(
         }
     }
 
+    /**
+     * Publish the completed capture as ordinary files in the public Downloads collection.
+     * MediaStore avoids legacy storage permissions and makes every file visible to file managers/USB.
+     * Staged originals are retained if any item fails, so a failed export is recoverable.
+     */
+    private fun publishToDownloads(prefix: File) {
+        val base = prefix.name
+        val expected = listOf(
+            "$base.cs16",
+            "${base}_b.cs16",
+            "$base.json",
+            "${base}_banks.csv",
+            "$base.telemetry.jsonl",
+            "$base.session.json",
+        )
+        val files = expected.map { File(prefix.parentFile, it) }.filter { it.isFile && it.length() > 0L }
+        if (files.isEmpty()) {
+            engine.log("diagnostic: export failed; no completed capture files found in ${prefix.parent}")
+            return
+        }
+
+        val resolver = context.contentResolver
+        val published = mutableListOf<android.net.Uri>()
+        try {
+            for (file in files) {
+                val mime = when (file.extension.lowercase(Locale.US)) {
+                    "cs16" -> "application/octet-stream"
+                    "json", "jsonl" -> "application/json"
+                    "csv" -> "text/csv"
+                    else -> "application/octet-stream"
+                }
+                val values = ContentValues().apply {
+                    put(MediaStore.MediaColumns.DISPLAY_NAME, file.name)
+                    put(MediaStore.MediaColumns.MIME_TYPE, mime)
+                    put(
+                        MediaStore.MediaColumns.RELATIVE_PATH,
+                        Environment.DIRECTORY_DOWNLOADS + "/fpvDROID"
+                    )
+                    put(MediaStore.MediaColumns.IS_PENDING, 1)
+                }
+                val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+                    ?: throw IllegalStateException("MediaStore refused ${file.name}")
+                published += uri
+                resolver.openOutputStream(uri, "w")?.use { output ->
+                    file.inputStream().use { input -> input.copyTo(output) }
+                } ?: throw IllegalStateException("Could not open Downloads output for ${file.name}")
+                val ready = ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }
+                if (resolver.update(uri, ready, null, null) != 1) {
+                    throw IllegalStateException("Could not finalize ${file.name} in Downloads")
+                }
+            }
+            files.forEach { it.delete() }
+            engine.log("diagnostic: exported ${files.size} files to Downloads/fpvDROID")
+        } catch (e: Exception) {
+            published.forEach { uri ->
+                try { resolver.delete(uri, null, null) } catch (_: Exception) {}
+            }
+            engine.log("diagnostic: Downloads export failed; staged files retained ($e)")
+        }
+    }
+
     private fun utcNow(): String =
         SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.US).apply {
             timeZone = TimeZone.getTimeZone("UTC")
@@ -130,5 +204,6 @@ internal class DiagnosticCapture(
     companion object {
         const val DURATION_SECONDS = 30.0
         private const val SAMPLE_INTERVAL_MS = 250L
+        private const val EXPORT_GRACE_MS = 1_500L
     }
 }
