@@ -10,8 +10,10 @@ void FrameGate::frame(const Frame &f) {
     }
     return;
   }
-  _forwarded.fetch_add(1, std::memory_order_relaxed);
   _out(f);
+  // With strip delivery, several callbacks make one picture. Count only its final strip,
+  // matching hidden() which counts completed pictures rather than strip callbacks.
+  if (f.finished()) _forwarded.fetch_add(1, std::memory_order_relaxed);
 }
 
 void FrameGate::gap(int64_t now_ms) {
