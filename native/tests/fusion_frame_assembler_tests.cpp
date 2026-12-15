@@ -302,6 +302,7 @@ int main() {
       !source_switches_keep_one_logical_field_contiguous() ||
       !reject_gaps_duplicates_and_mid_field_stream_generation_changes() ||
       !early_clean_boundary_counts_the_previous_partial_field_as_aborted() ||
+      !malformed_row_aborts_partial_field_and_requires_clean_restart() ||
       !pal_uses_full_height_and_nine_batched_strips() ||
       !smooth_lines_match_upper_and_lower_field_semantics() ||
       !backwards_source_timestamps_keep_video_but_invalidate_timing() ||
