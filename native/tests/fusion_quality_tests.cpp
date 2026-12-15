@@ -112,6 +112,43 @@ bool freshness_and_holdover_age_gates() {
   return true;
 }
 
+
+bool future_timestamp_tolerance_and_contradictory_lock() {
+  std::array<uint32_t, 16> pixels{};
+  pixels.fill(rgb(120));
+  std::array<RegionQuality, 4> scores{};
+  QualityOptions options{};
+  auto meta = valid_meta();
+
+  meta.source_line_time_seconds = options.now_seconds + 0.00005;
+  if (!check(score_line_regions(pixels, meta, options, scores),
+             "timestamp within future-skew tolerance was malformed")) return false;
+  for (const auto &s : scores)
+    if (!check(s.eligible, "timestamp within future-skew tolerance was rejected")) return false;
+
+  meta.source_line_time_seconds = options.now_seconds + options.max_future_skew_seconds + 0.000001;
+  if (!check(score_line_regions(pixels, meta, options, scores),
+             "timestamp beyond future-skew tolerance was malformed")) return false;
+  for (const auto &s : scores)
+    if (!check(!s.eligible, "timestamp beyond future-skew tolerance remained eligible")) return false;
+
+  meta = valid_meta();
+  meta.holdover = true;
+  if (!check(score_line_regions(pixels, meta, options, scores),
+             "contradictory sync metadata was malformed")) return false;
+  for (const auto &s : scores)
+    if (!check(!s.eligible, "contradictory sync/holdover metadata remained eligible")) return false;
+
+  options.max_future_skew_seconds = -0.001;
+  scores.fill({0.25f, true});
+  if (!check(!score_line_regions(pixels, valid_meta(), options, scores),
+             "negative future-skew tolerance was accepted")) return false;
+  for (const auto &s : scores)
+    if (!check(s.eligible && s.score == 0.25f,
+               "invalid future-skew option modified output")) return false;
+  return true;
+}
+
 bool paired_row_correspondence_gates() {
   std::array<uint32_t, 16> a{}, b{};
   a.fill(rgb(100)); b.fill(rgb(110));
@@ -156,7 +193,20 @@ bool paired_row_correspondence_gates() {
   ma = valid_meta(); mb = valid_meta(); mb.sync_locked = false; mb.holdover = true;
   mb.holdover_age_seconds = 0.025;
   score_line_pair_regions(a, ma, b, mb, options, qa, qb);
-  return check(qa[0].score > qb[0].score, "direct sync was not preferred over holdover");
+  if (!check(qa[0].score > qb[0].score, "direct sync was not preferred over holdover")) return false;
+
+  std::array<RegionQuality, 5> overlapping{};
+  overlapping.fill({0.25f, true});
+  const auto before = overlapping;
+  if (!check(!score_line_pair_regions(a, ma, b, mb, options,
+                                      std::span<RegionQuality>(overlapping.data(), 4),
+                                      std::span<RegionQuality>(overlapping.data() + 1, 4)),
+             "overlapping paired output spans were accepted")) return false;
+  for (std::size_t i = 0; i < overlapping.size(); ++i)
+    if (!check(overlapping[i].score == before[i].score &&
+               overlapping[i].eligible == before[i].eligible,
+               "overlapping paired outputs modified result memory")) return false;
+  return true;
 }
 
 bool extremes_and_determinism() {
@@ -274,6 +324,7 @@ bool quality_adapter_drives_region_selector() {
 int main() {
   if (!clean_edge_beats_snow() || !noise_never_improves_score() ||
       !hard_gates() || !freshness_and_holdover_age_gates() ||
+      !future_timestamp_tolerance_and_contradictory_lock() ||
       !paired_row_correspondence_gates() || !extremes_and_determinism() ||
       !bounds_and_partial_region() || !quality_adapter_drives_region_selector()) return 1;
   std::cout << "Fusion quality tests passed\n";
