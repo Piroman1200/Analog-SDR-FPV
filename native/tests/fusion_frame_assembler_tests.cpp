@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cstdint>
 #include <iostream>
+#include <limits>
 #include <vector>
 
 namespace {
@@ -133,6 +134,28 @@ bool reject_gaps_duplicates_and_mid_field_stream_generation_changes() {
                diag.field_start_rejections == 3 && diag.row_order_rejections == 1 &&
                diag.invalid_rows == 0 && diag.last_reject == 2,
                "assembly diagnostics classify field-start and row-order rejection causes");
+}
+
+bool malformed_row_aborts_partial_field_and_requires_clean_restart() {
+  kp::fusion::FusionFieldAssembler assembler;
+  assembler.prepare(4);
+  std::array<uint32_t, 4> pixels{};
+  kp::FrameSink sink = [](const kp::Frame &) {};
+  if (!check(assembler.push(row(0), pixels.data(), sink), "begin a field before malformed input")) return false;
+  auto malformed = row(1);
+  malformed.source_time_seconds = std::numeric_limits<double>::quiet_NaN();
+  if (!check(!assembler.push(malformed, pixels.data(), sink), "reject malformed row timestamp")) return false;
+  if (!check(assembler.diagnostics().active_rows == 0 &&
+             assembler.diagnostics().aborted_fields == 1,
+             "malformed row aborts the partial field and clears active-row state")) return false;
+  if (!check(!assembler.push(row(1), pixels.data(), sink),
+             "do not resume a field after malformed row")) return false;
+  if (!check(assembler.push(row(0), pixels.data(), sink),
+             "resume only from the next clean row-zero boundary")) return false;
+  const auto &diag = assembler.diagnostics();
+  return check(diag.invalid_rows == 1 && diag.rejected_rows == 2 &&
+               diag.aborted_fields == 1 && diag.active_rows == 1,
+               "malformed-row diagnostics preserve rejection and restart accounting");
 }
 
 bool pal_uses_full_height_and_nine_batched_strips() {
