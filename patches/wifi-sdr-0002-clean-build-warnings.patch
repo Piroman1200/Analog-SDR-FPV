@@ -1,0 +1,5 @@
+diff --git a/src/stream88xx.cpp b/src/stream88xx.cpp
+--- a/src/stream88xx.cpp
++++ b/src/stream88xx.cpp
+@@ -24,1 +24,0 @@
+-constexpr uint32_t kMagic = 0x57535431u;
