@@ -186,6 +186,7 @@ internal class SpectrumPage(
         selectedRetuneMhz = 0.0
         retuneStatus = ""
         retuneBusy = false
+        graph.sweepPositionMhz = null
         updateRetuneControls()
     }
 
