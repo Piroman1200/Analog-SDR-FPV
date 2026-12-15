@@ -12,6 +12,9 @@ RegionSelector::RegionSelector(SelectorOptions options) : _options(options) {
   if (!std::isfinite(_options.switch_margin) || _options.switch_margin < 0)
     _options.switch_margin = 0.05f;
   if (_options.switch_dwell_lines == 0) _options.switch_dwell_lines = 1;
+  if (!std::isfinite(_options.score_smoothing) || _options.score_smoothing <= 0.0f ||
+      _options.score_smoothing > 1.0f)
+    _options.score_smoothing = 0.5f;
 }
 
 void RegionSelector::prepare(std::size_t width) {
@@ -63,15 +66,32 @@ bool RegionSelector::fuse(const SourceLine &a, const SourceLine &b, std::span<ui
   }
 
   for (std::size_t r = 0; r < count; ++r) {
-    // Reject out-of-contract scores as well as NaN/Inf; eligibility is a hard gate, not a score penalty.
+    RegionState &state = _regions[r];
+    // Eligibility is a hard gate. Never let a smoothed score keep a stale source alive.
     const bool valid_a = a.eligible[r] != 0 && std::isfinite(a.quality[r]) &&
                          a.quality[r] >= 0.0f && a.quality[r] <= 1.0f;
     const bool valid_b = b.eligible[r] != 0 && std::isfinite(b.quality[r]) &&
                          b.quality[r] >= 0.0f && b.quality[r] <= 1.0f;
-    RegionState &state = _regions[r];
+
+    if (valid_a) {
+      state.smoothed_a = state.has_a
+          ? state.smoothed_a + _options.score_smoothing * (a.quality[r] - state.smoothed_a)
+          : a.quality[r];
+      state.has_a = true;
+    } else {
+      state.has_a = false;
+    }
+    if (valid_b) {
+      state.smoothed_b = state.has_b
+          ? state.smoothed_b + _options.score_smoothing * (b.quality[r] - state.smoothed_b)
+          : b.quality[r];
+      state.has_b = true;
+    } else {
+      state.has_b = false;
+    }
 
     int best = -1;
-    if (valid_a && valid_b) best = a.quality[r] >= b.quality[r] ? 0 : 1;
+    if (valid_a && valid_b) best = state.smoothed_a >= state.smoothed_b ? 0 : 1;
     else if (valid_a) best = 0;
     else if (valid_b) best = 1;
 
@@ -79,21 +99,27 @@ bool RegionSelector::fuse(const SourceLine &a, const SourceLine &b, std::span<ui
       state = RegionState{};
     } else if (state.selected < 0 || (state.selected == 0 && !valid_a) ||
                (state.selected == 1 && !valid_b)) {
-      state = RegionState{best, -1, 0};
+      // Initial selection and hard source loss bypass score smoothing and dwell.
+      state.selected = best;
+      state.challenger = -1;
+      state.challenger_lines = 0;
     } else if (best == state.selected) {
       state.challenger = -1;
       state.challenger_lines = 0;
     } else {
-      const float incumbent = state.selected == 0 ? a.quality[r] : b.quality[r];
-      const float candidate = best == 0 ? a.quality[r] : b.quality[r];
+      const float incumbent = state.selected == 0 ? state.smoothed_a : state.smoothed_b;
+      const float candidate = best == 0 ? state.smoothed_a : state.smoothed_b;
       if (candidate > incumbent + _options.switch_margin) {
         if (state.challenger == best) ++state.challenger_lines;
         else {
           state.challenger = best;
           state.challenger_lines = 1;
         }
-        if (state.challenger_lines >= _options.switch_dwell_lines)
-          state = RegionState{best, -1, 0};
+        if (state.challenger_lines >= _options.switch_dwell_lines) {
+          state.selected = best;
+          state.challenger = -1;
+          state.challenger_lines = 0;
+        }
       } else {
         state.challenger = -1;
         state.challenger_lines = 0;
