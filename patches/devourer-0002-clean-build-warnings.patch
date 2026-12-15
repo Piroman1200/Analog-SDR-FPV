@@ -1,59 +1,39 @@
 diff --git a/src/Radiotap.c b/src/Radiotap.c
-index 9909709..0000000 100644
 --- a/src/Radiotap.c
 +++ b/src/Radiotap.c
-@@ -225,7 +225,8 @@ int ieee80211_radiotap_iterator_init(
-   iterator->_arg = (uint8_t *)radiotap_header + sizeof(*radiotap_header);
-   iterator->_reset_on_ext = 0;
+@@ -225,1 +225,3 @@
 -  iterator->_next_bitmap = &radiotap_header->it_present; // NOLINT(clang-diagnostic-address-of-packed-member)
 +  /* The packed header may be unaligned; iterator reads this through get_unaligned_le32(). */
 +  iterator->_next_bitmap = (uint32_t *)((uint8_t *)radiotap_header +
 +                                        offsetof(struct ieee80211_radiotap_header, it_present));
-   iterator->_next_bitmap++;
-   iterator->_vns = vns;
 diff --git a/hal/basic_types.h b/hal/basic_types.h
-index 514b8dc..0000000 100644
 --- a/hal/basic_types.h
 +++ b/hal/basic_types.h
-@@ -18,10 +18,18 @@
- #define _FALSE FALSE
- #endif
- 
+@@ -21,4 +21,12 @@
+-#define cpu_to_le32(x) ((__u32)(x))
+-#define le32_to_cpu(x) ((__u32)(x))
+-#define cpu_to_le16(x) ((__u16)(x))
+-#define le16_to_cpu(x) ((__u16)(x))
 +#ifndef cpu_to_le32
- #define cpu_to_le32(x) ((__u32)(x))
++#define cpu_to_le32(x) ((__u32)(x))
 +#endif
 +#ifndef le32_to_cpu
- #define le32_to_cpu(x) ((__u32)(x))
++#define le32_to_cpu(x) ((__u32)(x))
 +#endif
 +#ifndef cpu_to_le16
- #define cpu_to_le16(x) ((__u16)(x))
++#define cpu_to_le16(x) ((__u16)(x))
 +#endif
 +#ifndef le16_to_cpu
- #define le16_to_cpu(x) ((__u16)(x))
++#define le16_to_cpu(x) ((__u16)(x))
 +#endif
- 
- 
- #define LE_BITS_TO_4BYTE(__pStart, __BitOffset, __BitLen)                      \
 diff --git a/hal/drv_types.h b/hal/drv_types.h
-index 8bae4dc..0000000 100644
 --- a/hal/drv_types.h
 +++ b/hal/drv_types.h
-@@ -48,7 +48,7 @@ typedef void *PADAPTER;
- typedef bool BOOLEAN;
- typedef void VOID;
- #endif
- 
- 
+@@ -56,1 +56,1 @@
 -static uint32_t PHY_CalculateBitShift(uint32_t BitMask) {
 +static inline uint32_t PHY_CalculateBitShift(uint32_t BitMask) {
-   int i;
- 
-   for (i = 0; i <= 31; i++)
 diff --git a/src/stream88xx.cpp b/src/stream88xx.cpp
-index 0000000..0000000 100644
 --- a/src/stream88xx.cpp
 +++ b/src/stream88xx.cpp
-@@ -24,7 +24,6 @@ constexpr uint32_t kStateOff = 0x1000;  // DMEM offset of the program's state block
- constexpr uint32_t kRecOff = 0x1100;    // bank records (0x40 apart)
+@@ -27,1 +27,0 @@
 -constexpr uint32_t kMagic = 0x57535431u;
- constexpr uint32_t kTrailerOcp = 0x18701000u; // RX SRAM; C2H address 0x1000
