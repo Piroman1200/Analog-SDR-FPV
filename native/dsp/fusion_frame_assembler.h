@@ -24,6 +24,7 @@ struct FusionAssemblerDiagnostics {
   uint64_t completed_fields = 0;
   uint64_t aborted_fields = 0;
   int active_rows = 0;
+  bool waiting_for_row_zero = false;
   int last_reject = 0;  // 0 none, 1 invalid input, 2 field did not start at row zero, 3 row discontinuity
 };
 
@@ -75,6 +76,7 @@ class FusionFieldAssembler {
       // A clean row-zero boundary can arrive before the previous field completed. Count that
       // partial field as aborted rather than silently losing it during the identity transition.
       if (_active && _next_row > 0) ++_diagnostics.aborted_fields;
+      _diagnostics.waiting_for_row_zero = false;
       _width = result.width;
       _height = height;
       _pal = result.pal;
@@ -164,6 +166,7 @@ class FusionFieldAssembler {
     if (reason == 1) ++_diagnostics.invalid_rows;
     else if (reason == 2) ++_diagnostics.field_start_rejections;
     else if (reason == 3) ++_diagnostics.row_order_rejections;
+    _diagnostics.waiting_for_row_zero = true;
     _diagnostics.last_reject = reason;
     _diagnostics.active_rows = _next_row;
   }
