@@ -34,7 +34,7 @@ class KeepingUp(private val log: (String) -> Unit) {
             triggerReason = "application queues dropped $newlyDropped new block(s)"
         } else if (watching && st.load > FULL_LOAD) {
             heldUntil = now + HOLD_MS
-            triggerReason = "processing thread load %.0f%% exceeds %.0f%%".format(st.load * 100, FULL_LOAD * 100)
+            triggerReason = "processing thread load %.0f%% exceeds %.0f%%".format(java.util.Locale.US, st.load * 100, FULL_LOAD * 100)
         }
         if (watching && st.lateBusy >= LATE_BLOCKS) {
             triggerReason = "adapter lost ${st.lateBusy} blocks while processing was busy"
