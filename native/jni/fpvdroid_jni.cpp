@@ -62,7 +62,7 @@ bool g_optical_measurement_active = false;
 // Serializes JNI-side queue consumers and clear operations; decoder push remains the sole producer.
 std::mutex g_optical_line_poll_mutex;
 struct OpticalFrameCommit {
-  int64_t commit_time_ns = 0;  // sampled from native steady_clock in the Android frame-commit callback
+  int64_t presentation_time_ns = 0;  // sampled from native steady_clock in the Android frame-commit callback
   int64_t frame_time_ns = 0;   // Choreographer's vsync/frame timeline timestamp
   bool white = false;
   bool present_fence = false;
@@ -450,7 +450,7 @@ JNIEXPORT jstring JNICALL Java_com_fpvdroid_app_Native_opticalLines(JNIEnv *env,
   samples.reserve(limit);
   // Serialize queue draining with start/finish/abort so a batch cannot be assigned to
   // the next run after a user stops the current one.
-  std::lock_guard<std::mutex> measurement_lock(g_optical_measurement_mutex);
+  std::unique_lock<std::mutex> measurement_lock(g_optical_measurement_mutex);
   {
     std::lock_guard<std::mutex> poll_lock(g_optical_line_poll_mutex);
     OpticalLineSample sample;
@@ -460,6 +460,9 @@ JNIEXPORT jstring JNICALL Java_com_fpvdroid_app_Native_opticalLines(JNIEnv *env,
       samples.push_back(sample);
     }
   }
+  // JSON formatting is outside the measurement lock so UI-thread presentation callbacks
+  // never wait for a large telemetry batch to be serialized.
+  measurement_lock.unlock();
 
   std::string out = "{\"dropped\":" + std::to_string(g_optical_lines.dropped()) + ",\"rows\":[";
   for (size_t index = 0; index < samples.size(); ++index) {
@@ -500,7 +503,9 @@ JNIEXPORT jstring JNICALL Java_com_fpvdroid_app_Native_opticalLines(JNIEnv *env,
     out += "{\"white\":";
     out += event.white ? "true" : "false";
     out += ",\"frameTimeNs\":" + std::to_string(event.frame_time_ns) +
-           ",\"presentationTimeNs\":" + std::to_string(event.commit_time_ns) + "}";
+           ",\"presentationTimeNs\":" + std::to_string(event.presentation_time_ns) +
+           ",\"presentFence\":";
+    out += event.present_fence ? "true}" : "false}";
   }
   out += "],\"presentationDrops\":" + std::to_string(presentation_drops) + "}";
   return env->NewStringUTF(out.c_str());
