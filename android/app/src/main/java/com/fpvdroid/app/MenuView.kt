@@ -12,6 +12,7 @@ import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
+import android.view.ViewTreeObserver
 import android.view.animation.DecelerateInterpolator
 import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
@@ -131,6 +132,7 @@ class MenuView(ctx: Context, private val s: Settings, private val on: Listener) 
     private val group = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }   // status line, rail + card
     internal val body = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL }   // the rail and the card
     private lateinit var rail: View
+    private lateinit var railPanel: RailPanelDrawable
     private lateinit var railContent: LinearLayout   // the rail above the preview: the tabs
     private lateinit var preview: PreviewTile
     private lateinit var previewBox: FrameLayout     // the preview and the status badge over it
@@ -207,7 +209,8 @@ class MenuView(ctx: Context, private val s: Settings, private val on: Listener) 
         // no background: behind the menu the screen is black but for the picture in the preview
         isClickable = true   // touches stop here: nothing behind the menu reacts
         rail = buildRail()
-        rail.background = rounded(Skin.PANEL, dp(22f), Skin.STROKE, dpi(1f))   // the preview clears its own hole in it
+        railPanel = RailPanelDrawable(Skin.PANEL, Skin.STROKE, dp(22f), dpi(1f).toFloat())
+        rail.background = railPanel
         rail.setPadding(dpi(8f), dpi(8f), dpi(8f), dpi(8f))
         card = FrameLayout(ctx).apply {
             background = rounded(Skin.PANEL, dp(22f), Skin.STROKE, dpi(1f))
@@ -244,6 +247,14 @@ class MenuView(ctx: Context, private val s: Settings, private val on: Listener) 
         showTab(Tab.CHANNEL, animate = false)
         syncChannel()
         render(state)
+        // ViewPropertyAnimator callbacks can run before the transformed child location is committed by
+        // the traversal. Sample after layout/transforms on every draw; the cached Rect suppresses duplicates.
+        viewTreeObserver.addOnPreDrawListener(object : ViewTreeObserver.OnPreDrawListener {
+            override fun onPreDraw(): Boolean {
+                updatePreviewPosition()
+                return true
+            }
+        })
     }
 
     override fun dispatchTouchEvent(e: MotionEvent): Boolean {
@@ -261,7 +272,10 @@ class MenuView(ctx: Context, private val s: Settings, private val on: Listener) 
     override fun onMeasure(w: Int, h: Int) {
         val lp = group.layoutParams
         lp.width = min(MeasureSpec.getSize(w), dpi(1010f))
-        lp.height = min(MeasureSpec.getSize(h), dpi(470f))
+        // Use the tablet viewport instead of forcing the page into a phone-sized 470 dp card. Keep an 80 dp
+        // margin on large screens, retain the old minimum on medium screens, and never exceed 720 dp.
+        val availableHeight = MeasureSpec.getSize(h)
+        lp.height = min(availableHeight, min(dpi(720f), max(dpi(470f), availableHeight - dpi(80f))))
         // the margin round the menu (the status's line inside it at the top): less of it on a short screen, where
         // every line counts, and above and below a third less again than at the sides
         val base = dpi(if (lp.height < dpi(SHORT_DP)) 12f else 18f)
@@ -293,7 +307,7 @@ class MenuView(ctx: Context, private val s: Settings, private val on: Listener) 
      * getLocationInWindow includes the rail's animated translation and any scroll offset. The native renderer
      * uses this rectangle to clip the live picture, so leaving out a translation creates a visible displaced strip.
      */
-    private fun updatePreviewPosition() {
+    private fun updatePreviewPosition(force: Boolean = false) {
         if (!::preview.isInitialized || preview.width <= 0 || preview.height <= 0) return
         val menuLocation = IntArray(2)
         val previewLocation = IntArray(2)
@@ -302,7 +316,13 @@ class MenuView(ctx: Context, private val s: Settings, private val on: Listener) 
         val left = previewLocation[0] - menuLocation[0]
         val top = previewLocation[1] - menuLocation[1]
         val at = Rect(left, top, left + preview.width, top + preview.height)
-        if (at != previewAt) {
+        val railLocation = IntArray(2)
+        rail.getLocationInWindow(railLocation)
+        val railLeft = previewLocation[0] - railLocation[0]
+        val railTop = previewLocation[1] - railLocation[1]
+        railPanel.setHole(railLeft.toFloat(), railTop.toFloat(),
+            (railLeft + preview.width).toFloat(), (railTop + preview.height).toFloat(), preview.radius.toFloat())
+        if (force || at != previewAt) {
             previewAt.set(at)
             on.onPreview(at.left, at.top, at.right, at.bottom, preview.radius)
         }
@@ -321,8 +341,8 @@ class MenuView(ctx: Context, private val s: Settings, private val on: Listener) 
         body.translationY = dp(10f)
         updatePreviewPosition()
         body.animate().alpha(1f).translationY(0f).setDuration(OPEN_MS).setInterpolator(DecelerateInterpolator(1.5f))
-            .setUpdateListener { updatePreviewPosition() }
-            .withEndAction { updatePreviewPosition() }.start()
+            .setUpdateListener { updatePreviewPosition(force = true) }
+            .withEndAction { updatePreviewPosition(force = true) }.start()
     }
 
     /** The rail and the card go; the status line stays in its place while it has something to say. */
@@ -335,7 +355,7 @@ class MenuView(ctx: Context, private val s: Settings, private val on: Listener) 
         body.animate().cancel()
         body.animate().alpha(0f).translationY(dp(10f)).setDuration(CLOSE_MS).setInterpolator(DecelerateInterpolator(1.5f))
             .setUpdateListener { updatePreviewPosition() }
-            .withEndAction { body.visibility = View.INVISIBLE }.start()   // not GONE: the preview keeps its place
+            .withEndAction { body.visibility = View.INVISIBLE; updatePreviewPosition(force = true) }.start()   // not GONE: the preview keeps its place
     }
 
     // ------------------------------------------------------------------------------------------ rail
