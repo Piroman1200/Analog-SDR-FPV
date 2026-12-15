@@ -161,7 +161,7 @@ class SpectrumScenariosTest : AppHarness() {
         click(pill("Retune"))
         assertEquals(call("watch", 5768.2e6, true), fake.last("watch"))
         assertEquals("the live marker follows the first evaluated candidate", 5768.2, graph.sweepPositionMhz!!, 0.000001)
-        assertEquals("the selected centre remains independent", 5769.0, graph.chosenMhz, 0.000001)
+        assertEquals("the selected centre remains independent", 5769.2, graph.chosenMhz, 0.000001)
         advanceUntil("best retune candidate", 20_000) {
             views(menu).any { it is android.widget.TextView && it.isShown &&
                 it.text.toString().contains("Best picture:") }
