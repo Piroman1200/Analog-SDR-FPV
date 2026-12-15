@@ -62,6 +62,7 @@ bool g_optical_measurement_active = false;
 std::atomic<bool> g_optical_new_session{false};
 int g_optical_roi_row_begin = -1, g_optical_roi_row_end = -1;
 int g_optical_roi_bin_begin = -1, g_optical_roi_bin_end = -1;
+uint64_t g_optical_measurement_drop_baseline = 0;
 // Serializes JNI-side queue consumers and clear operations; decoder push remains the sole producer.
 std::mutex g_optical_line_poll_mutex;
 struct OpticalFrameCommit {
@@ -555,6 +556,7 @@ JNIEXPORT jboolean JNICALL Java_com_fpvdroid_app_Native_startOpticalMeasurement(
     g_optical_roi_row_end = row_end;
     g_optical_roi_bin_begin = bin_begin;
     g_optical_roi_bin_end = bin_end;
+    g_optical_measurement_drop_baseline = g_optical_lines.dropped();
   }
   // finish_run()/abort_run() already reset the per-run correlators while retaining
   // accepted medians. Reuse that session for subsequent samples in this same ROI.
@@ -605,7 +607,8 @@ JNIEXPORT jstring JNICALL Java_com_fpvdroid_app_Native_finishOpticalMeasurement(
   out += ",\"fullFrame\":" + metric_json(summary.full_frame);
   const auto &stats = g_optical_measurement->stats();
   out += ",\"stats\":{\"linesIn\":" + std::to_string(stats.lines_in);
-  out += ",\"lineQueueDrops\":" + std::to_string(g_optical_lines.dropped());
+  out += ",\"lineQueueDrops\":" +
+      std::to_string(g_optical_lines.dropped() - g_optical_measurement_drop_baseline);
   out += ",\"firstObservations\":" + std::to_string(stats.first_observations);
   out += ",\"fullObservations\":" + std::to_string(stats.full_observations);
   out += ",\"rejectedObservations\":" + std::to_string(stats.rejected_observations);
