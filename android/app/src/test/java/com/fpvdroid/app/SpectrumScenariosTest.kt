@@ -139,6 +139,27 @@ class SpectrumScenariosTest : AppHarness() {
 
     // ------------------------------------------------------------------------------------------ what it shows
     @Test
+    fun liveRetuneMarkerMovesInEitherDirectionWithoutChangingTheSelectedCentre() {
+        running()
+        showTab("Spectrum")
+        val g = graph
+        g.chosenMhz = 5769.2
+        g.sweepPositionMhz = 5768.2
+        assertEquals(5768.2, g.sweepPositionMhz!!, 0.000001)
+        assertEquals(5769.2, g.chosenMhz, 0.000001)
+
+        // The live marker is a presentation of the current candidate, not a monotonic counter:
+        // bounded plans or future scan strategies may visit candidates in either direction.
+        g.sweepPositionMhz = 5770.2
+        assertEquals(5770.2, g.sweepPositionMhz!!, 0.000001)
+        g.sweepPositionMhz = 5767.2
+        assertEquals(5767.2, g.sweepPositionMhz!!, 0.000001)
+        assertEquals(5769.2, g.chosenMhz, 0.000001)
+        g.sweepPositionMhz = null
+        assertNull(g.sweepPositionMhz)
+    }
+
+    @Test
     fun selectingFoundAnalogFrequencyDoesNotTuneUntilRetuneIsPressed() {
         running()
         fake.carriers += Carrier(5769.2, 12.0, 31f)   // R4
@@ -248,6 +269,7 @@ class SpectrumScenariosTest : AppHarness() {
         showTab("Channel")
         assertEquals(call("watch", 5769.2e6, true), fake.last("watch"))
         assertEquals("watch", fake.mode)
+        assertNull("interruption clears the transient marker", graph.sweepPositionMhz)
     }
 
     @Test
