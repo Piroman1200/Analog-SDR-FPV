@@ -77,7 +77,7 @@ bool test_hysteresis_and_reset() {
   a.fill(1u); b.fill(2u);
   std::array<float, 2> qa{0.9f, 0.9f}, qb{0.6f, 0.6f};
   std::array<uint8_t, 2> eligible{1, 1};
-  RegionSelector selector({4, 0.05f, 2});
+  RegionSelector selector({4, 0.05f, 2, 1.0f});
   SourceLine sa{a, qa, eligible}, sb{b, qb, eligible};
   if (!check(selector.fuse(sa, sb, output), "initial hysteresis line rejected")) return false;
   for (uint32_t p : output) if (!check(p == 1u, "initial best source A not selected")) return false;
@@ -164,7 +164,7 @@ bool test_bad_input_does_not_write_output() {
 
 int main() {
   if (!test_region_widths() || !test_eligibility_and_invalid_quality() ||
-      !test_hysteresis_and_reset() || !test_aliased_source_and_output() ||
+      !test_hysteresis_and_reset() || !test_temporal_smoothing_and_immediate_failover() ||\n      !test_aliased_source_and_output() ||
       !test_bad_input_does_not_write_output()) return 1;
   std::cout << "Fusion region selector tests passed\n";
   return 0;
