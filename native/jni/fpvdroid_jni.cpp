@@ -589,6 +589,7 @@ JNIEXPORT jstring JNICALL Java_com_fpvdroid_app_Native_finishOpticalMeasurement(
   out += ",\"fullFrame\":" + metric_json(summary.full_frame);
   const auto &stats = g_optical_measurement->stats();
   out += ",\"stats\":{\"linesIn\":" + std::to_string(stats.lines_in);
+  out += ",\"lineQueueDrops\":" + std::to_string(g_optical_lines.dropped());
   out += ",\"firstObservations\":" + std::to_string(stats.first_observations);
   out += ",\"fullObservations\":" + std::to_string(stats.full_observations);
   out += ",\"rejectedObservations\":" + std::to_string(stats.rejected_observations);
