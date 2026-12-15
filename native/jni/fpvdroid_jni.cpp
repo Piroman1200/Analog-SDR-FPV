@@ -553,6 +553,14 @@ JNIEXPORT jstring JNICALL Java_com_fpvdroid_app_Native_finishOpticalMeasurement(
   if (!g_optical_measurement || !g_optical_measurement_active)
     return env->NewStringUTF("{\\"accepted\\":false,\\"reason\\":\\"measurement not active\\"}");
 
+  // The final decoder rows may still be in the SPSC queue when Stop/completion arrives.
+  // Drain them under the same lock before flushing the last field, or the final optical
+  // evidence would be silently omitted depending on the 33 ms poll phase.
+  {
+    std::lock_guard<std::mutex> poll_lock(g_optical_line_poll_mutex);
+    OpticalLineSample sample;
+    while (g_optical_lines.pop(sample)) g_optical_measurement->push_line(sample);
+  }
   const bool accepted = g_optical_measurement->finish_run();
   const OpticalSessionSummary summary = g_optical_measurement->summary();
   g_optical_measurement_active = false;
