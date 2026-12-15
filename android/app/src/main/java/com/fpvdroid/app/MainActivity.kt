@@ -1006,12 +1006,16 @@ class MainActivity : Activity(), MenuView.Listener, UsbLink.Events {
                     append("\nFusion output contribution (last ${f.contributionWindowMs} ms): A ${"%.1f".format(f.contributionAPercent)}% / B ${"%.1f".format(f.contributionBPercent)}%")
                 } else append("\nFusion output contribution: N/A (no output pixels yet)")
                 append(" · ${f.clockState} · queues ${f.queueA}/${f.queueB}")
+                append(" · queue high-water ${f.queueHighWaterA}/${f.queueHighWaterB}")
+                if (f.lastOverflowTimeANs > 0L || f.lastOverflowTimeBNs > 0L) {
+                    append(" · last overflow A ${if (f.lastOverflowTimeANs > 0L) "%.3f".format(f.lastOverflowTimeANs / 1e9) else "N/A"} s / B ${if (f.lastOverflowTimeBNs > 0L) "%.3f".format(f.lastOverflowTimeBNs / 1e9) else "N/A"} s (steady-clock epoch)")
+                }
                 append(" · skew ${"%.1f".format(f.pairSkewUs)} µs")
                 if (f.clockUncertaintyValid) {
                     append(" · clock ±${"%.1f".format(f.clockUncertaintyUs)} µs")
                     append(" · ${"%.0f".format(f.clockDriftPpm)} ppm")
                 } else append(" · clock acquiring")
-                if (f.registrationValid) append(" · registration ${"%.0f".format(f.registrationConfidence * 100)}%")
+                if (f.registrationValid) append(" · registration ${"%.0f".format(f.registrationConfidence * 100)}% (last estimate)")
                 if (f.overflowA + f.overflowB > 0) append(" · queue overflows ${f.overflowA + f.overflowB}")
                 if (f.pairRejections + f.registrationRejections + f.staleRejections + f.skewRejections + f.mismatchRejections + f.invalidClockRejections + f.holdoverRejections > 0) {
                     append("\nFusion rejects: ${f.pairRejections} pair · ${f.registrationRejections} registration · ${f.staleRejections} stale")
