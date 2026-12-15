@@ -67,6 +67,15 @@ class KeepingUpTest {
     }
 
     @Test
+    fun reopeningTheRadioClearsThePreviousWarningHold() {
+        assertTrue(k.update(status(queued = 1), true, 1000))
+        assertEquals("application queues dropped 1 new block(s)", k.triggerReason)
+        k.radioUp()
+        assertFalse(k.update(status(), true, 1100))
+        assertEquals(null, k.triggerReason)
+    }
+
+    @Test
     fun eachChangeGoesToTheLogOnce() {
         k.update(status(), true, 0)
         k.update(status(lateBusy = 3), true, 250)
