@@ -69,9 +69,6 @@ class FusionFieldAssembler {
       // A new field may begin only at row zero. This also prevents a source switch or
       // generation change halfway through a field from mixing old and new rows.
       if (result.picture_row != 0) {
-        _active = false;
-        _next_row = 0;
-        _part_y = 0;
         reject(2);
         return false;
       }
@@ -92,9 +89,6 @@ class FusionFieldAssembler {
     if (result.picture_row != _next_row) {
       // A missing or duplicate row invalidates this field. Do not patch over it with a
       // later row; wait for a clean row-zero boundary.
-      _active = false;
-      _next_row = 0;
-      _part_y = 0;
       reject(3);
       return false;
     }
