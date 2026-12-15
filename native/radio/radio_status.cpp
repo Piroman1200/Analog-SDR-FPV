@@ -114,7 +114,7 @@ std::string Radio::status_json() {
     << ",\"last_overflow_time_a_ns\":" << _fusion_status.last_overflow_time_a_ns
     << ",\"last_overflow_time_b_ns\":" << _fusion_status.last_overflow_time_b_ns
     << ",\"counter_scope\":\"since_fusion_runtime_start\""
-    << ",\"fused_rows\": << fd.fused_rows << ",\"fallback_a_rows\":" << fd.fallback_a_rows
+    << ",\"fused_rows\":" << fd.fused_rows << ",\"fallback_a_rows\":" << fd.fallback_a_rows
     << ",\"fallback_b_rows\":" << fd.fallback_b_rows
     << ",\"fused_a_pixels\":" << fd.fused_a_pixels << ",\"fused_b_pixels\":" << fd.fused_b_pixels
     << ",\"fallback_a_pixels\":" << fd.fallback_a_pixels << ",\"fallback_b_pixels\":" << fd.fallback_b_pixels
