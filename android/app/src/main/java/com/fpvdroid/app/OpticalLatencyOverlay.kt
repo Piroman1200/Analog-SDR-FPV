@@ -208,21 +208,39 @@ internal class OpticalLatencyOverlay(
         val result = try { JSONObject(onFinishMeasurement()) } catch (_: Exception) { JSONObject() }
         val first = result.optJSONObject("firstChangedRow")
         val full = result.optJSONObject("fullFrame")
-        fun metric(label: String, value: JSONObject?): String {
-            if (value == null || !value.optBoolean("valid")) return "$label: cannot measure (insufficient valid observations or ambiguous correlation)"
-            val quality = if (value.optBoolean("latestValid"))
-                "agreement %.1f%%, peak margin %.3f".format(value.optDouble("agreement") * 100.0, value.optDouble("peakMargin"))
-            else "quality unavailable"
-            return "$label: %.1f ms median, MAD %.1f ms, 95%% robust spread %.1f ms, n=%d; %s".format(
+        val stats = result.optJSONObject("stats")
+        val firstObserved = stats?.optInt("firstObservations") ?: 0
+        val fullObserved = stats?.optInt("fullObservations") ?: 0
+        fun metric(label: String, value: JSONObject?, observations: Int): String {
+            if (value == null || !value.optBoolean("valid")) {
+                val reason = when {
+                    value?.optBoolean("ambiguous") == true -> "ambiguous sequence correlation"
+                    observations < 32 -> "only $observations valid observations; at least 32 are required"
+                    else -> "correlation agreement or peak separation below threshold"
+                }
+                return "$label: unavailable — $reason"
+            }
+            val quality = "agreement %.1f%%, peak margin %.3f".format(
+                value.optDouble("agreement") * 100.0, value.optDouble("peakMargin"))
+            return "$label: %.1f ms median, MAD %.1f ms, 95%% robust spread %.1f ms, n=%d accepted runs; %s".format(
                 value.optDouble("medianMs"), value.optDouble("madMs"), value.optDouble("spread95Ms"),
                 value.optInt("samples"), quality)
         }
         val accepted = result.optBoolean("accepted")
         val completed = result.optInt("completedRuns")
+        val failureReasons = buildList {
+            if ((stats?.optInt("linesIn") ?: 0) == 0) add("no decoded video rows reached the measurement")
+            if ((stats?.optInt("transitionsRecorded") ?: 0) < 2) add("fewer than two valid display presentation timestamps were recorded")
+            if ((stats?.optInt("transitionsRejected") ?: 0) > 0) add("one or more presentation timestamps were rejected (ordering or timestamp-source mismatch)")
+            if ((stats?.optInt("invalidatedRuns") ?: 0) > 0) add("the video source or decoder restarted during the run")
+            if (!first?.optBoolean("valid", false)!! && firstObserved < 32) add("first-change path collected $firstObserved/32 valid observations")
+            if (!full?.optBoolean("valid", false)!! && fullObserved < 32) add("full-frame path collected $fullObserved/32 valid observations")
+            if (isEmpty()) add("the optical sequence did not produce a unique correlation peak")
+        }
         captureSummary = buildString {
-            append(if (accepted) "Run accepted ($completed completed).\n" else "Run rejected: insufficient or ambiguous optical evidence.\n")
-            append(metric("First changed row (line-quantized)", first)).append('\n')
-            append(metric("Full frame (two opposite-parity fields)", full)).append('\n')
+            append(if (accepted) "Run accepted ($completed completed).\n" else "Run rejected. " + failureReasons.joinToString("; ") + ".\n")
+            append(metric("First changed row (line-quantized)", first, firstObserved)).append('\n')
+            append(metric("Full frame (two opposite-parity fields)", full, fullObserved)).append('\n')
             val timestampSource = if (lastResultUsedPresentFence == true)
                 "SurfaceFlinger present-fence timestamp (compositor presentation proxy)"
             else "HWUI frame-commit proxy"
