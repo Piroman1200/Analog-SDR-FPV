@@ -44,8 +44,8 @@ class RetuneSweepMarkerIntegrationTest : AppHarness() {
     fun markerTracksEachRealCandidateAndReturnsToBestCandidate() {
         startRetuneScenario()
         val visited = mutableListOf<Double>()
-        repeat(80) {
-            if (bestPictureShown()) return@repeat
+        var attempts = 0
+        while (!bestPictureShown() && attempts++ < 80) {
             advance(250)
             val marker = graph.sweepPositionMhz
             if (marker != null) {
@@ -56,7 +56,9 @@ class RetuneSweepMarkerIntegrationTest : AppHarness() {
         }
 
         assertTrue("the real sweep must expose multiple candidate transitions: $visited", visited.size >= 4)
-        val sweepCandidates = visited.takeWhile { it != visited.lastOrNull() || visited.size <= 1 }
+        val finalBestIndex = visited.indexOfLast { it == visited.first() }
+        assertTrue("the best candidate is reacquired after the upward sweep: $visited", finalBestIndex > 0)
+        val sweepCandidates = visited.take(finalBestIndex)
         assertTrue("candidate scan progresses upward: $visited",
             sweepCandidates.zipWithNext().all { (a, b) -> b > a })
         assertTrue("final best-candidate reacquisition moves back down the sweep: $visited",
