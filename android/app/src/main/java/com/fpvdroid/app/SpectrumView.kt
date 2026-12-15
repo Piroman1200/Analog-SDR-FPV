@@ -86,6 +86,10 @@ class SpectrumView(ctx: Context) : View(ctx) {
      * what the radio recognised it to be.
      */
     private fun place() {
+        // Hit testing uses the same dB-to-y transform as drawing. Keep its scale current when the spectrum changes;
+        // relying on onDraw() leaves taps with the previous/default scale before the next frame is rendered.
+        val peak = spectrum?.carriers?.maxOfOrNull { it.snrDb } ?: 0f
+        topDb = (ceil((peak + 4f) / 10f) * 10f).coerceIn(30f, 60f)
         onAir = spectrum?.carriers.orEmpty().sortedBy { it.mhz }.map { OnAir(it, plan.spot(it.mhz, it.widthMhz, band).copy(kind = it.kind)) }
         wifi = spectrum?.signals.orEmpty().filter { it.kind == SignalKind.WIFI && it.hiMhz > span.first && it.loMhz < span.second }
             .sortedBy { it.loMhz }
@@ -161,10 +165,6 @@ class SpectrumView(ctx: Context) : View(ctx) {
         val bottom = plotBottom
         val r = dp(14f)
         val sp = spectrum
-        // the scale: at least 30 dB, else the strongest carrier and a little room, in steps of 10
-        val peak = sp?.carriers?.maxOfOrNull { it.snrDb } ?: 0f
-        topDb = (ceil((peak + 4f) / 10f) * 10f).coerceIn(30f, 60f)
-
         box.set(dp(0.75f), plotTop, w - dp(0.75f), bottom)
         paint.style = Paint.Style.FILL
         paint.color = Skin.FILL
