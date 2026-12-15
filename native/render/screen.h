@@ -149,12 +149,12 @@ public:
 
   // End-to-end delivery counters for diagnosing whether decoded frames reach an Android window.
   std::string render_json() const {
-    return "{\\\"frames_posted\\\":" + std::to_string(_frames_posted.load(std::memory_order_relaxed)) +
-        ",\\\"render_submissions\\\":" + std::to_string(_render_submissions.load(std::memory_order_relaxed)) +
-        ",\\\"swap_successes\\\":" + std::to_string(_swap_successes.load(std::memory_order_relaxed)) +
-        ",\\\"swap_failures\\\":" + std::to_string(_swap_failures.load(std::memory_order_relaxed)) +
-        ",\\\"surface_ready\\\":" + std::string(_surface_ready.load(std::memory_order_relaxed) ? "true" : "false") +
-        ",\\\"last_swap_error\\\":" + std::to_string(_last_swap_error.load(std::memory_order_relaxed)) + "}";
+    return "{\"frames_posted\":" + std::to_string(_frames_posted.load(std::memory_order_relaxed)) +
+        ",\"render_submissions\":" + std::to_string(_render_submissions.load(std::memory_order_relaxed)) +
+        ",\"swap_successes\":" + std::to_string(_swap_successes.load(std::memory_order_relaxed)) +
+        ",\"swap_failures\":" + std::to_string(_swap_failures.load(std::memory_order_relaxed)) +
+        ",\"surface_ready\":" + std::string(_surface_ready.load(std::memory_order_relaxed) ? "true" : "false") +
+        ",\"last_swap_error\":" + std::to_string(_last_swap_error.load(std::memory_order_relaxed)) + "}";
   }
 
   // The picture's delay over the last second or so (latency.h), as JSON for the app.
