@@ -75,7 +75,7 @@ class MenuRailScrollRelayoutTest {
         val scroller = tabScroller(menu)
 
         settings.wide = false
-        layout(menu, 1600, 720)
+        layout(menu, 1600, 640)
         val shortChild = scroller.getChildAt(0)
         assertTrue("short-screen tab content exceeds its viewport", shortChild.height > scroller.height)
         assertTrue("the tab viewport exposes additional tabs by scrolling", scroller.canScrollVertically(1))
@@ -100,7 +100,7 @@ class MenuRailScrollRelayoutTest {
         scroller.scrollTo(0, 0)
         scroller.requestLayout()
         menu.requestLayout()
-        layout(menu, 1600, 720)
+        layout(menu, 1600, 640)
         assertTrue("short viewport content exceeds viewport after relayout (content=${scroller.getChildAt(0).height}, viewport=${scroller.height})",
             scroller.getChildAt(0).height > scroller.height)
         assertPreviewAspect(menu, settings.aspect)
