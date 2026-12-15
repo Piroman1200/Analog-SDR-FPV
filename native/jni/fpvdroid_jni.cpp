@@ -551,7 +551,7 @@ JNIEXPORT jboolean JNICALL Java_com_fpvdroid_app_Native_startOpticalMeasurement(
 JNIEXPORT jstring JNICALL Java_com_fpvdroid_app_Native_finishOpticalMeasurement(JNIEnv *env, jclass) {
   std::lock_guard<std::mutex> measurement_lock(g_optical_measurement_mutex);
   if (!g_optical_measurement || !g_optical_measurement_active)
-    return env->NewStringUTF("{\\"accepted\\":false,\\"reason\\":\\"measurement not active\\"}");
+    return env->NewStringUTF("{\"accepted\":false,\"reason\":\"measurement not active\"}");
 
   // The final decoder rows may still be in the SPSC queue when Stop/completion arrives.
   // Drain them under the same lock before flushing the last field, or the final optical
@@ -567,34 +567,34 @@ JNIEXPORT jstring JNICALL Java_com_fpvdroid_app_Native_finishOpticalMeasurement(
   auto metric_json = [](const OpticalMetricSummary &metric) {
     const auto &latest = metric.latest;
     const auto &samples = metric.samples;
-    std::string value = "{\\"valid\\":";
+    std::string value = "{\"valid\":";
     value += (latest.valid && samples.valid) ? "true" : "false";
-    value += ",\\"latestValid\\":";
+    value += ",\"latestValid\":";
     value += latest.valid ? "true" : "false";
-    value += ",\\"medianMs\\":" + std::to_string(samples.median_ms);
-    value += ",\\"madMs\\":" + std::to_string(samples.mad_ms);
-    value += ",\\"spread95Ms\\":" + std::to_string(samples.spread95_ms);
-    value += ",\\"samples\\":" + std::to_string(samples.count);
-    value += ",\\"observations\\":" + std::to_string(latest.samples);
-    value += ",\\"agreement\\":" + std::to_string(latest.agreement);
-    value += ",\\"peakMargin\\":" + std::to_string(latest.peak_margin);
-    value += ",\\"ambiguous\\":";
+    value += ",\"medianMs\":" + std::to_string(samples.median_ms);
+    value += ",\"madMs\":" + std::to_string(samples.mad_ms);
+    value += ",\"spread95Ms\":" + std::to_string(samples.spread95_ms);
+    value += ",\"samples\":" + std::to_string(samples.count);
+    value += ",\"observations\":" + std::to_string(latest.samples);
+    value += ",\"agreement\":" + std::to_string(latest.agreement);
+    value += ",\"peakMargin\":" + std::to_string(latest.peak_margin);
+    value += ",\"ambiguous\":";
     value += latest.ambiguous ? "true}" : "false}";
     return value;
   };
-  std::string out = "{\\"accepted\\":";
+  std::string out = "{\"accepted\":";
   out += accepted ? "true" : "false";
-  out += ",\\"completedRuns\\":" + std::to_string(summary.completed_runs);
-  out += ",\\"firstChangedRow\\":" + metric_json(summary.first_pixel);
-  out += ",\\"fullFrame\\":" + metric_json(summary.full_frame);
+  out += ",\"completedRuns\":" + std::to_string(summary.completed_runs);
+  out += ",\"firstChangedRow\":" + metric_json(summary.first_pixel);
+  out += ",\"fullFrame\":" + metric_json(summary.full_frame);
   const auto &stats = g_optical_measurement->stats();
-  out += ",\\"stats\\":{\\"linesIn\\":" + std::to_string(stats.lines_in);
-  out += ",\\"firstObservations\\":" + std::to_string(stats.first_observations);
-  out += ",\\"fullObservations\\":" + std::to_string(stats.full_observations);
-  out += ",\\"rejectedObservations\\":" + std::to_string(stats.rejected_observations);
-  out += ",\\"transitionsRecorded\\":" + std::to_string(stats.transitions_recorded);
-  out += ",\\"transitionsRejected\\":" + std::to_string(stats.transitions_rejected);
-  out += ",\\"invalidatedRuns\\":" + std::to_string(stats.invalidated_runs) + "}}";
+  out += ",\"stats\":{\"linesIn\":" + std::to_string(stats.lines_in);
+  out += ",\"firstObservations\":" + std::to_string(stats.first_observations);
+  out += ",\"fullObservations\":" + std::to_string(stats.full_observations);
+  out += ",\"rejectedObservations\":" + std::to_string(stats.rejected_observations);
+  out += ",\"transitionsRecorded\":" + std::to_string(stats.transitions_recorded);
+  out += ",\"transitionsRejected\":" + std::to_string(stats.transitions_rejected);
+  out += ",\"invalidatedRuns\":" + std::to_string(stats.invalidated_runs) + "}}";
   KP_LOGI("optical: finished accepted=%d firstObs=%zu fullObs=%zu lines=%llu",
           accepted ? 1 : 0, summary.first_pixel.latest.samples, summary.full_frame.latest.samples,
           static_cast<unsigned long long>(stats.lines_in));
