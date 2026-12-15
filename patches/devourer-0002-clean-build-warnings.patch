@@ -36,7 +36,7 @@ diff --git a/hal/basic_types.h b/hal/basic_types.h
 diff --git a/hal/drv_types.h b/hal/drv_types.h
 --- a/hal/drv_types.h
 +++ b/hal/drv_types.h
-@@ -53,10 +53,10 @@
+@@ -50,10 +50,10 @@
  #ifndef WIN32
  typedef bool BOOLEAN;
  typedef void VOID;
