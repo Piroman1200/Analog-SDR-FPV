@@ -14,6 +14,7 @@ import android.os.Debug
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.Looper
+import android.os.SystemClock
 import android.view.Display
 import android.view.Gravity
 import android.view.MotionEvent
@@ -25,6 +26,7 @@ import android.view.WindowInsets
 import android.view.WindowInsetsController
 import android.view.WindowManager
 import android.widget.FrameLayout
+import android.widget.Toast
 import com.fpvdroid.app.RadioStatus.Mode
 import java.io.File
 import kotlin.math.abs
@@ -54,6 +56,7 @@ private const val RETUNE_CANDIDATE_WINDOW_MS = 1_300L
 private const val RETUNE_MIN_LOCK_FRACTION = 0.50f
 private const val RETUNE_MIN_FPS = 20.0
 private const val RETUNE_MIN_STATIC_LINES = 20L
+private const val REQUEST_SAVE_DIAGNOSTICS = 1480
 
 class MainActivity : Activity(), MenuView.Listener, UsbLink.Events {
     private val ui = Handler(Looper.getMainLooper())
@@ -84,6 +87,8 @@ class MainActivity : Activity(), MenuView.Listener, UsbLink.Events {
         }
     }
     private lateinit var appOverlay: AppInfoOverlay
+    // Status polling already runs at 4 Hz. Keep only a bounded ten-second history; export I/O is user-triggered.
+    private val diagnosticsCapture = DiagnosticsCapture()
     private var lastCpuSampleMs = 0L
     private var lastCpuWallMs = 0L
     private var lastMemorySampleMs = 0L
@@ -465,6 +470,37 @@ class MainActivity : Activity(), MenuView.Listener, UsbLink.Events {
 
     // ---------------------------------------------------------------------------------------- MenuView.Listener
     override fun onOpticalLatencyTest() = startOpticalLatencyPreview()
+
+    override fun onDiagnosticsExport() {
+        val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "application/json"
+            putExtra(Intent.EXTRA_TITLE, "fpvdroid-telemetry-10s.json")
+        }
+        try {
+            startActivityForResult(intent, REQUEST_SAVE_DIAGNOSTICS)
+        } catch (e: Exception) {
+            engine.log("diagnostics: cannot open document picker ($e)")
+            Toast.makeText(this, "Cannot open document picker", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != REQUEST_SAVE_DIAGNOSTICS || resultCode != RESULT_OK) return
+        val uri = data?.data ?: return
+        try {
+            val json = diagnosticsCapture.exportJson(SystemClock.elapsedRealtimeNanos())
+            contentResolver.openOutputStream(uri)?.bufferedWriter(Charsets.UTF_8)?.use { it.write(json) }
+                ?: throw java.io.IOException("Document provider returned no output stream")
+            engine.log("diagnostics: exported ${diagnosticsCapture.sampleCount()} status samples")
+            Toast.makeText(this, "Telemetry capture saved", Toast.LENGTH_SHORT).show()
+        } catch (e: Exception) {
+            engine.log("diagnostics: export failed ($e)")
+            Toast.makeText(this, "Telemetry export failed", Toast.LENGTH_LONG).show()
+        }
+    }
     override fun onTune() {
         // A manual channel choice takes precedence over an in-progress local retune.
         menu.clearRetuneSelection()
@@ -886,8 +922,10 @@ class MainActivity : Activity(), MenuView.Listener, UsbLink.Events {
 
     private fun radioState(): MenuState {
         // a status that is not JSON at all (cut short, or something else) must not take the app down with it
+        val statusJson = engine.status()
+        diagnosticsCapture.record(SystemClock.elapsedRealtimeNanos(), statusJson, engine.latency())
         val st = try {
-            RadioStatus.parse(engine.status())
+            RadioStatus.parse(statusJson)
         } catch (e: org.json.JSONException) {
             if (!statusBroken) engine.log("status: unreadable ($e)")
             statusBroken = true
