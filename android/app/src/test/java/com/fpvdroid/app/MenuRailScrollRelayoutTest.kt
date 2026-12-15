@@ -89,7 +89,7 @@ class MenuRailScrollRelayoutTest {
         // Simulate a taller orientation/window after the first layout: all five tabs should fit again.
         layout(menu, 1600, 1400)
         assertTrue("taller layout measures the tab content", scroller.getChildAt(0).height > 0)
-        assertTrue("taller viewport no longer needs to scroll",
+        assertTrue("taller viewport no longer needs to scroll (content=${scroller.getChildAt(0).height}, viewport=${scroller.height}, menu=${menu.height})",
             scroller.getChildAt(0).height <= scroller.height + 1)
         assertPreviewAspect(menu, settings.aspect)
 
