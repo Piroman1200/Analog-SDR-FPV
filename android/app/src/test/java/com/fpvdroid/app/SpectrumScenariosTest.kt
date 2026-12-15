@@ -287,11 +287,12 @@ class SpectrumScenariosTest : AppHarness() {
         assertTrue("the graph is laid out", g.width > 0)
         // Use the graph's own transforms so the tap stays aligned with the plotted peak if the band span or layout changes.
         val x = g.xOf(5807.5) // slightly closer to the lower peak
-        tap(g, x, g.yOf(31f)) // visually on the taller peak, not the closer lower one
-        assertEquals(5809.0, savedSettings().exactFrequencyMhz, 0.000001)
+        g.pick(x, g.yOf(31f)) // visually on the taller peak, not the closer lower one
+        assertEquals("tall carrier selected; onAir=${g.onAir.map { it.carrier.mhz to it.carrier.snrDb }}",
+            5809.0, savedSettings().exactFrequencyMhz ?: -1.0, 0.000001)
 
-        tap(g, x, g.yOf(18f)) // the lower peak remains independently selectable
-        assertEquals(5806.4, savedSettings().exactFrequencyMhz, 0.000001)
+        g.pick(x, g.yOf(18f)) // the lower peak remains independently selectable
+        assertEquals("lower carrier selected", 5806.4, savedSettings().exactFrequencyMhz ?: -1.0, 0.000001)
     }
 
     @Test
