@@ -18,7 +18,7 @@ import org.robolectric.annotation.Config
 
 /** Exercises the rail's real tab viewport as the available screen height changes. */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], qualifiers = "w800dp-h360dp-land-xhdpi")
+@Config(sdk = [35], qualifiers = "sw600dp-w800dp-h360dp-land-xhdpi")
 class MenuRailScrollRelayoutTest {
     private class Quiet : MenuView.Listener {
         override fun onTune() {}
