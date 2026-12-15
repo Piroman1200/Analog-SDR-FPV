@@ -467,7 +467,9 @@ internal class OpticalLatencyOverlay(
                                     }
                                 }
                                 if (!callbackGeneration.isCurrent(callbackRunGeneration) || !running || !isAttachedToWindow) return@addTransactionCompletedListener
-                                if (presentNs > 0L) {
+                                // Fence APIs use Long.MAX_VALUE for a still-pending signal time.
+                                // Treat that sentinel as unavailable rather than a real monotonic timestamp.
+                                if (presentNs > 0L && presentNs < Long.MAX_VALUE) {
                                     accepted(presentNs, true)
                                 } else {
                                     // A transaction-completion callback timestamp is not an HWUI
