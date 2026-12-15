@@ -411,7 +411,15 @@ class MenuView(ctx: Context, private val s: Settings, private val on: Listener) 
                 Tab.entries.size).coerceIn(48f, 72f)
         } else if (height < dpi(SHORT_DP - 40f)) 36f else 42f
         val tab = dpi(tabDp)
-        for (t in tabViews) if (t.layoutParams.height != tab) t.layoutParams.height = tab
+        for (t in tabViews) {
+            val params = t.layoutParams as LinearLayout.LayoutParams
+            if (params.height != tab) {
+                // Mutating LayoutParams in place does not notify the parent. Reassign them so a
+                // height/aspect relayout remeasures the ScrollView's content and restores scrolling.
+                params.height = tab
+                t.layoutParams = params
+            }
+        }
     }
 
     /**
