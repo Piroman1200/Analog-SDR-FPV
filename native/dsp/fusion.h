@@ -22,6 +22,9 @@ struct SelectorOptions {
   int region_pixels = 4;
   float switch_margin = 0.05f;
   unsigned switch_dwell_lines = 2;
+  // EMA coefficient for quality scores. Lower values suppress row-to-row score noise.
+  // Hard eligibility loss still causes immediate failover and is never smoothed.
+  float score_smoothing = 0.5f;
 };
 
 class RegionSelector {
@@ -43,6 +46,10 @@ private:
     int selected = -1;
     int challenger = -1;
     unsigned challenger_lines = 0;
+    float smoothed_a = 0.0f;
+    float smoothed_b = 0.0f;
+    bool has_a = false;
+    bool has_b = false;
   };
 
   SelectorOptions _options;
