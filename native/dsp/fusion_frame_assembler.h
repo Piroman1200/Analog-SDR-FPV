@@ -72,6 +72,9 @@ class FusionFieldAssembler {
         reject(2);
         return false;
       }
+      // A clean row-zero boundary can arrive before the previous field completed. Count that
+      // partial field as aborted rather than silently losing it during the identity transition.
+      if (_active && _next_row > 0) ++_diagnostics.aborted_fields;
       _width = result.width;
       _height = height;
       _pal = result.pal;
