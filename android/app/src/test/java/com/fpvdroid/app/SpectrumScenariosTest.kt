@@ -160,12 +160,16 @@ class SpectrumScenariosTest : AppHarness() {
         fake.staticNoise = 0.12
         click(pill("Retune"))
         assertEquals(call("watch", 5768.2e6, true), fake.last("watch"))
+        assertEquals("the live marker follows the first evaluated candidate", 5768.2, graph.sweepPositionMhz!!, 0.000001)
+        assertEquals("the selected centre remains independent", 5769.0, graph.chosenMhz, 0.000001)
         advanceUntil("best retune candidate", 20_000) {
             views(menu).any { it is android.widget.TextView && it.isShown &&
                 it.text.toString().contains("Best picture:") }
         }
         assertEquals("watch", fake.mode)
         assertEquals(5768.2, savedSettings().exactFrequencyMhz, 0.000001)
+        assertNull("transient sweep marker is cleared after completion", graph.sweepPositionMhz)
+        assertEquals(5768.2, graph.chosenMhz, 0.000001)
         assertTrue(views(menu).any { it is android.widget.TextView && it.isShown &&
             it.text.toString().contains("Best picture: 5768.20 MHz") })
         assertEquals(listOf("5712", "R4"), used())   // the last spectrum sweep remains visible
