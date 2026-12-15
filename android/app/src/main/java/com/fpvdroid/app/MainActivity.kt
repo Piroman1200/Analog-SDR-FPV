@@ -492,8 +492,15 @@ class MainActivity : Activity(), MenuView.Listener, UsbLink.Events {
     @Deprecated("Deprecated in Java")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
-        if (requestCode != REQUEST_SAVE_DIAGNOSTICS || resultCode != RESULT_OK) return
-        val uri = data?.data ?: return
+        if (requestCode != REQUEST_SAVE_DIAGNOSTICS) return
+        if (resultCode != RESULT_OK) {
+            pendingDiagnosticsExport = null
+            return
+        }
+        val uri = data?.data ?: run {
+            pendingDiagnosticsExport = null
+            return
+        }
         try {
             val json = pendingDiagnosticsExport ?: diagnosticsCapture.exportJson(SystemClock.elapsedRealtimeNanos())
             pendingDiagnosticsExport = null
