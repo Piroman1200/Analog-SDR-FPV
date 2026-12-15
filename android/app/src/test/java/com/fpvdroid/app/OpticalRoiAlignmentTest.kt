@@ -69,6 +69,17 @@ class OpticalRoiAlignmentTest {
         assertNull(small.detect())
     }
 
+    @Test fun rejectsCellsThatOnlyContainAnExtremeOutlier() {
+        val alignment = OpticalRoiAlignment()
+        repeat(8) { sample ->
+            for (row in 0 until 40) {
+                val bins = IntArray(32) { if (sample == 0) 230 else 120 }
+                alignment.add(row, bins)
+            }
+        }
+        assertNull("one bright outlier must not qualify as a black/white target response", alignment.detect())
+    }
+
     @Test fun ignoresMalformedRowsAndBins() {
         val alignment = OpticalRoiAlignment()
         alignment.add(-1, IntArray(32) { 0 })
