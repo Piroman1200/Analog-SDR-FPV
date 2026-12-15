@@ -147,7 +147,7 @@ bool early_clean_boundary_counts_the_previous_partial_field_as_aborted() {
   next.field_parity = 1;
   if (!check(assembler.push(next, pixels.data(), sink), "accept next field at clean row-zero boundary")) return false;
   if (!check(assembler.diagnostics().aborted_fields == 1 &&
-             assembler.diagnostics().active_rows == 1,
+             assembler.diagnostics().active_rows == 1 && !assembler.diagnostics().waiting_for_row_zero,
              "count the incomplete prior field as aborted while starting the new field")) return false;
   next.picture_row = 1;
   return check(assembler.push(next, pixels.data(), sink) &&
@@ -166,6 +166,7 @@ bool malformed_row_aborts_partial_field_and_requires_clean_restart() {
   malformed.source_time_seconds = std::numeric_limits<double>::quiet_NaN();
   if (!check(!assembler.push(malformed, pixels.data(), sink), "reject malformed row timestamp")) return false;
   if (!check(assembler.diagnostics().active_rows == 0 &&
+             assembler.diagnostics().waiting_for_row_zero &&
              assembler.diagnostics().aborted_fields == 1,
              "malformed row aborts the partial field and clears active-row state")) return false;
   if (!check(!assembler.push(row(1), pixels.data(), sink),
@@ -174,7 +175,7 @@ bool malformed_row_aborts_partial_field_and_requires_clean_restart() {
              "resume only from the next clean row-zero boundary")) return false;
   const auto &diag = assembler.diagnostics();
   return check(diag.invalid_rows == 1 && diag.rejected_rows == 2 &&
-               diag.aborted_fields == 1 && diag.active_rows == 1,
+               diag.aborted_fields == 1 && diag.active_rows == 1 && !diag.waiting_for_row_zero,
                "malformed-row diagnostics preserve rejection and restart accounting");
 }
 
