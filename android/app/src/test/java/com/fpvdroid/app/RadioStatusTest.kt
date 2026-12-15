@@ -74,7 +74,7 @@ class RadioStatusTest {
             "assembler_accepted_rows":242,"assembler_rejected_rows":5,"assembler_invalid_rows":1,
             "assembler_field_start_rejections":3,"assembler_row_order_rejections":1,
             "assembler_published_batches":8,"assembler_completed_fields":1,"assembler_aborted_fields":2,
-            "assembler_active_rows":17,"assembler_last_reject":3,
+            "assembler_active_rows":17,"assembler_waiting_for_row_zero":true,"assembler_last_reject":3,
             "frame_gate_forwarded":12,"frame_gate_hidden":2
         }}""").fusion!!
         assertEquals(242L, fusion.assemblerAcceptedRows)
@@ -86,6 +86,7 @@ class RadioStatusTest {
         assertEquals(1L, fusion.assemblerCompletedFields)
         assertEquals(2L, fusion.assemblerAbortedFields)
         assertEquals(17, fusion.assemblerActiveRows)
+        assertEquals(true, fusion.assemblerWaitingForRowZero)
         assertEquals(3, fusion.assemblerLastReject)
         assertEquals(12L, fusion.frameGateForwarded)
         assertEquals(2L, fusion.frameGateHidden)
