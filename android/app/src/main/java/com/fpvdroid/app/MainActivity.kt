@@ -954,6 +954,7 @@ class MainActivity : Activity(), MenuView.Listener, UsbLink.Events {
             if (st.watchMsps > 0 && st.gainAuto) append(" · gain %.0f dB".format(st.gainDb))
             append(" · processing %.0f%%".format(st.load * 100))
             append(" · $dropped dropped · ${st.restarts} restarts")
+            if (overloaded) keepingUp.triggerReason?.let { append("\\nKeep-up trigger: $it") }
             if (mode == Mode.WATCH && locked) pictureDelay()?.let {
                 append("\n").append(it)
             }
