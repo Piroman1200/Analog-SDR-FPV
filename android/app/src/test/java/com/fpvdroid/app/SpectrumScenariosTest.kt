@@ -279,7 +279,7 @@ class SpectrumScenariosTest : AppHarness() {
         pick(segmented("Tune"), 1, 2)
         fake.clearCalls()
 
-        // The graph retains the measured carrier as the retune centre, not the nearby nominal channel.
+        // The graph marker snaps to R5, while the pending retune target remains the measured carrier.
         val g = graph
         assertTrue("the graph is laid out", g.width > 0)
         val x = ((5807.4 - 5635) / (5955 - 5635) * g.width).toFloat()
@@ -288,7 +288,9 @@ class SpectrumScenariosTest : AppHarness() {
         assertEquals(5760, savedSettings().channelMhz)
         assertEquals(0.0, savedSettings().exactFrequencyMhz, 0.000001)
         assertTrue(savedSettings().exactFrequencyMode)
-        assertEquals(5807.4, g.chosenMhz, 0.000001)
+        assertEquals(5806.0, g.chosenMhz, 0.000001)
+        assertTrue(views(menu).any { it is android.widget.TextView && it.isShown &&
+            it.text.toString().contains("Selected 5807.40 MHz") })
         assertTrue("Retune is enabled in exact-frequency mode too", pill("Retune").isEnabled)
     }
 
