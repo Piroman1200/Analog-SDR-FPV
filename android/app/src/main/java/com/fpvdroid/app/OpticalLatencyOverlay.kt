@@ -233,6 +233,7 @@ internal class OpticalLatencyOverlay(
             if ((stats?.optInt("transitionsRecorded") ?: 0) < 2) add("fewer than two valid display presentation timestamps were recorded")
             if ((stats?.optInt("transitionsRejected") ?: 0) > 0) add("one or more presentation timestamps were rejected (ordering or timestamp-source mismatch)")
             if ((stats?.optInt("invalidatedRuns") ?: 0) > 0) add("the video source or decoder restarted during the run")
+            if ((stats?.optLong("lineQueueDrops") ?: 0L) > 0L) add("decoder telemetry dropped ${stats?.optLong("lineQueueDrops")} rows; repeat the test with lower device load")
             if (first?.optBoolean("valid") != true && firstObserved < 32) add("first-change path collected $firstObserved/32 valid observations")
             if (full?.optBoolean("valid") != true && fullObserved < 32) add("full-frame path collected $fullObserved/32 valid observations")
             if (isEmpty()) add("the optical sequence did not produce a unique correlation peak")
