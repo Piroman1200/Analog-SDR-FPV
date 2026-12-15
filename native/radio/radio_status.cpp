@@ -147,6 +147,7 @@ std::string Radio::status_json() {
     << ",\"assembler_completed_fields\":" << _fusion_status.assembler.completed_fields
     << ",\"assembler_aborted_fields\":" << _fusion_status.assembler.aborted_fields
     << ",\"assembler_active_rows\":" << _fusion_status.assembler.active_rows
+    << ",\"assembler_waiting_for_row_zero\":" << (_fusion_status.assembler.waiting_for_row_zero ? "true" : "false")
     << ",\"assembler_last_reject\":" << _fusion_status.assembler.last_reject
     << ",\"frame_gate_forwarded\":" << _fusion_status.frame_gate_forwarded
     << ",\"frame_gate_hidden\":" << _fusion_status.frame_gate_hidden << "}";
