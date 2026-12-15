@@ -979,6 +979,14 @@ class MainActivity : Activity(), MenuView.Listener, UsbLink.Events {
                     append("\nFallback: ${f.fallbackWaitExpiries} wait expiries · ${f.registrationFallbacks} registration · ${f.fallbackWithoutSource} no eligible source")
                 }
                 append("\nAssembly: ${f.assemblerCompletedFields} fields · ${f.assemblerPublishedBatches} batches · ${f.assemblerAcceptedRows} rows · ${f.assemblerRejectedRows} rejected")
+                val assemblyState = when {
+                    f.assemblerActiveRows > 0 -> "assembling field at row ${f.assemblerActiveRows}"
+                    f.assemblerCompletedFields > 0 -> "complete fields published"
+                    f.assemblerRejectedRows > 0 -> "waiting for clean row-zero restart"
+                    f.fusedRows + f.fallbackARows + f.fallbackBRows > 0 -> "runtime rows emitted; awaiting row zero"
+                    else -> "no runtime output rows"
+                }
+                append("\nAssembly state: $assemblyState · ${f.assemblerAbortedFields} aborted fields")
                 if (f.assemblerRejectedRows > 0) {
                     append(" (start ${f.assemblerFieldStartRejects}, order ${f.assemblerRowOrderRejects}, invalid ${f.assemblerInvalidRows}; last reason ${when (f.assemblerLastReject) { 1 -> "invalid input"; 2 -> "field did not start at row 0"; 3 -> "row discontinuity"; else -> "none" }})")
                 }
