@@ -72,7 +72,6 @@ class MenuRailScrollRelayoutTest {
         val activity = Robolectric.buildActivity(Activity::class.java).setup().get()
         val settings = Settings(activity.getSharedPreferences("rail-scroll-relayout", Context.MODE_PRIVATE))
         val menu = MenuView(activity, settings, Quiet())
-        activity.setContentView(menu)
         val scroller = tabScroller(menu)
 
         settings.wide = false
@@ -89,7 +88,7 @@ class MenuRailScrollRelayoutTest {
         // Simulate a taller orientation/window after the first layout: all five tabs should fit again.
         layout(menu, 1600, 1400)
         assertTrue("taller layout measures the tab content", scroller.getChildAt(0).height > 0)
-        assertTrue("taller viewport no longer needs to scroll (content=${scroller.getChildAt(0).height}, viewport=${scroller.height}, menu=${menu.height})",
+        assertTrue("taller viewport no longer needs to scroll",
             scroller.getChildAt(0).height <= scroller.height + 1)
         assertPreviewAspect(menu, settings.aspect)
 
