@@ -159,6 +159,10 @@ class FusionFieldAssembler {
 
  private:
   void reject(int reason) noexcept {
+    if (_active && _next_row > 0) ++_diagnostics.aborted_fields;
+    _active = false;
+    _next_row = 0;
+    _part_y = 0;
     ++_diagnostics.rejected_rows;
     if (reason == 1) ++_diagnostics.invalid_rows;
     else if (reason == 2) ++_diagnostics.field_start_rejections;
