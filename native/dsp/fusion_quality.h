@@ -35,9 +35,12 @@ struct RegionQuality {
 struct QualityOptions {
   int region_pixels = 4;
   bool require_colour = true;
-  double now_seconds = 0.0;              // same monotonic clock domain as source_line_time_seconds
-  double max_line_age_seconds = 0.050;   // initial freshness bound; tune from replay
+  double now_seconds = 0.0;               // same monotonic clock domain as source_line_time_seconds
+  double max_line_age_seconds = 0.050;    // initial freshness bound; tune from replay
   double max_holdover_age_seconds = 0.050; // initial holdover bound; tune from replay
+  // Small positive timestamp skew can arise from independent line-time estimates.
+  // This is a validity tolerance only; it does not extend stale-line lifetime.
+  double max_future_skew_seconds = 0.0001;
 };
 
 // Score one decoded RGBX row. Pixel memory order is R,G,B,X (the decoder's Frame contract).
@@ -53,7 +56,7 @@ bool score_line_regions(std::span<const uint32_t> pixels,
 // Score two already-registered candidate rows. Standard, field parity and picture-row correspondence
 // are checked as a pair; local field sequence/line counters are intentionally not compared.
 // A metadata mismatch is a successful evaluation with both outputs ineligible. False means malformed
-// spans/options and leaves both outputs unchanged.
+// spans/options and leaves both outputs unchanged. The two output spans must not overlap.
 bool score_line_pair_regions(std::span<const uint32_t> pixels_a,
                              const LineQualityMetadata &metadata_a,
                              std::span<const uint32_t> pixels_b,
