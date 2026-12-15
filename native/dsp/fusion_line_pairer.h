@@ -91,7 +91,9 @@ class FusionLineQueue {
       _overflow.fetch_add(1, std::memory_order_relaxed);
       if (std::isfinite(arrival_time_s) && arrival_time_s >= 0.0 &&
           arrival_time_s <= static_cast<double>(std::numeric_limits<int64_t>::max()) * 1e-9) {
-        _last_overflow_time_ns.store(static_cast<int64_t>(arrival_time_s * 1e9),
+        // Convert to the nearest nanosecond; truncation can lose 1 ns when a decimal
+        // timestamp is represented just below its exact binary value.
+        _last_overflow_time_ns.store(static_cast<int64_t>(std::llround(arrival_time_s * 1e9)),
                                      std::memory_order_release);
       }
       return false;
