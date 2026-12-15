@@ -83,3 +83,6 @@ kp_apply_patch(${FPVDROID_ROOT}/third_party/wifi-sdr ${FPVDROID_ROOT}/patches/wi
 kp_apply_patch(${FPVDROID_ROOT}/third_party/wifi-sdr/external/devourer
                ${FPVDROID_ROOT}/patches/devourer-0001-playrx-usb.patch
                src/UsbTransport.h "kCtrlDeadAfter")
+kp_apply_patch(${FPVDROID_ROOT}/third_party/wifi-sdr/external/devourer
+               ${FPVDROID_ROOT}/patches/devourer-0002-clean-build-warnings.patch
+               hal/drv_types.h "static inline uint32_t PHY_CalculateBitShift")
