@@ -502,7 +502,13 @@ class MainActivity : Activity(), MenuView.Listener, UsbLink.Events {
             return
         }
         try {
-            val json = pendingDiagnosticsExport ?: diagnosticsCapture.exportJson(SystemClock.elapsedRealtimeNanos())
+            // Never rebuild the capture here: the document picker may have backgrounded or
+            // recreated the activity. Export only the exact snapshot frozen before launch.
+            val json = pendingDiagnosticsExport ?: run {
+                engine.log("diagnostics: frozen capture unavailable; refusing to export a different interval")
+                Toast.makeText(this, "Telemetry capture expired; please try again", Toast.LENGTH_LONG).show()
+                return
+            }
             pendingDiagnosticsExport = null
             contentResolver.openOutputStream(uri)?.bufferedWriter(Charsets.UTF_8)?.use { it.write(json) }
                 ?: throw java.io.IOException("Document provider returned no output stream")
