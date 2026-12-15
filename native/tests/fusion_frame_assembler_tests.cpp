@@ -68,8 +68,12 @@ bool field_strips_match_decoder_batching_and_timestamps() {
   if (!check(std::abs(times.back().t_first - (1.0 + 224 * 0.000064)) < 1e-9 &&
              std::abs(times.back().t_last - (1.0 + 241 * 0.000064)) < 1e-9,
              "final partial strip has correct first/last row timestamps")) return false;
-  return check(y0.size() == 8 && assembler.next_row() == 242,
-               "NTSC field emits eight strips rather than one callback per row");
+  const auto &diag = assembler.diagnostics();
+  if (!check(y0.size() == 8 && assembler.next_row() == 242,
+             "NTSC field emits eight strips rather than one callback per row")) return false;
+  return check(diag.accepted_rows == 242 && diag.published_batches == 8 &&
+               diag.completed_fields == 1 && diag.rejected_rows == 0,
+               "assembly diagnostics count accepted rows, published strips and completed fields");
 }
 
 bool source_switches_keep_one_logical_field_contiguous() {
@@ -122,8 +126,13 @@ bool reject_gaps_duplicates_and_mid_field_stream_generation_changes() {
   changed.input_generation++;
   if (!check(!assembler.push(changed, pixels.data(), sink),
              "reject input stream generation change mid-field")) return false;
-  return check(!assembler.push(row(1, false, 8), pixels.data(), sink),
-               "do not resume the old field after a mid-field generation change");
+  if (!check(!assembler.push(row(1, false, 8), pixels.data(), sink),
+             "do not resume the old field after a mid-field generation change")) return false;
+  const auto &diag = assembler.diagnostics();
+  return check(diag.accepted_rows == 2 && diag.rejected_rows == 4 &&
+               diag.field_start_rejections == 2 && diag.row_order_rejections == 2 &&
+               diag.invalid_rows == 0 && diag.last_reject == 3,
+               "assembly diagnostics classify field-start and row-order rejection causes");
 }
 
 bool pal_uses_full_height_and_nine_batched_strips() {
