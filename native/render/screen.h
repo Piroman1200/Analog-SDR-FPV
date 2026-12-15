@@ -84,7 +84,6 @@ public:
     {
       std::lock_guard<std::mutex> l(_m);
       if (Clock::now() < _quiet_until) return;
-      _frames_posted.fetch_add(1, std::memory_order_relaxed);
       if (f.times.t_last > 0 && _ages.size() < 4096) _ages.push_back(static_cast<float>((now - f.times.t_last) * 1e3));
       _pending_strips = strip && (!_have || _pending_strips);  // a whole picture among them goes up at once
       if (!_have || _posted_t <= 0) _posted_t = now;
@@ -108,6 +107,7 @@ public:
       if (f.y0 == 0 && f.times.t_first > 0) _top_t = f.times.t_first;
       if (f.finished() && f.times.t_last > 0) _bottom_t = f.times.t_last;
       _have = true;
+      _frames_posted.fetch_add(1, std::memory_order_relaxed);
     }
     _cv.notify_one();
   }
