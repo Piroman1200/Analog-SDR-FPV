@@ -145,7 +145,10 @@ class FusionFieldAssembler {
   }
 
   void reset() noexcept {
-    if (_active && _next_row > 0) ++_diagnostics.aborted_fields;
+    if (_active && _next_row > 0) {
+      ++_diagnostics.aborted_fields;
+      _diagnostics.waiting_for_row_zero = true;
+    }
     _active = false;
     _next_row = 0;
     _diagnostics.active_rows = 0;
