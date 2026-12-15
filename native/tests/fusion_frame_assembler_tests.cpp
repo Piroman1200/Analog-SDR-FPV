@@ -132,7 +132,7 @@ bool reject_gaps_duplicates_and_mid_field_stream_generation_changes() {
   const auto &diag = assembler.diagnostics();
   return check(diag.accepted_rows == 2 && diag.rejected_rows == 4 &&
                diag.field_start_rejections == 3 && diag.row_order_rejections == 1 &&
-               diag.invalid_rows == 0 && diag.last_reject == 2,
+               diag.invalid_rows == 0 && diag.aborted_fields == 2 && diag.last_reject == 2,
                "assembly diagnostics classify field-start and row-order rejection causes");
 }
 
