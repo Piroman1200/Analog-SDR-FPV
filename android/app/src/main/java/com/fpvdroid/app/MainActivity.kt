@@ -969,7 +969,7 @@ class MainActivity : Activity(), MenuView.Listener, UsbLink.Events {
                     append(" · clock ±${"%.1f".format(f.clockUncertaintyUs)} µs")
                     append(" · ${"%.0f".format(f.clockDriftPpm)} ppm")
                 } else append(" · clock acquiring")
-                if (f.registrationValid) append(" · registration confidence ${"%.0f".format(f.registrationConfidence * 100)}% (last pair)")
+                if (f.registrationValid) append(" · registration margin ${"%.0f".format(f.registrationConfidence * 100)}% (best-vs-runner-up)")
                 if (f.overflowA + f.overflowB > 0) append(" · queue overflows ${f.overflowA + f.overflowB}")
                 if (f.pairRejections + f.registrationRejections + f.staleRejections + f.skewRejections + f.mismatchRejections + f.invalidClockRejections + f.holdoverRejections > 0) {
                     append("\nFusion rejects: ${f.pairRejections} pair · ${f.registrationRejections} registration · ${f.staleRejections} stale")
