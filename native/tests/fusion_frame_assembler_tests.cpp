@@ -174,9 +174,14 @@ bool malformed_row_aborts_partial_field_and_requires_clean_restart() {
   if (!check(assembler.push(row(0), pixels.data(), sink),
              "resume only from the next clean row-zero boundary")) return false;
   const auto &diag = assembler.diagnostics();
-  return check(diag.invalid_rows == 1 && diag.rejected_rows == 2 &&
-               diag.aborted_fields == 1 && diag.active_rows == 1 && !diag.waiting_for_row_zero,
-               "malformed-row diagnostics preserve rejection and restart accounting");
+  if (!check(diag.invalid_rows == 1 && diag.rejected_rows == 2 &&
+             diag.aborted_fields == 1 && diag.active_rows == 1 && !diag.waiting_for_row_zero,
+             "malformed-row diagnostics preserve rejection and restart accounting")) return false;
+  assembler.reset();
+  return check(assembler.diagnostics().aborted_fields == 2 &&
+               assembler.diagnostics().active_rows == 0 &&
+               assembler.diagnostics().waiting_for_row_zero,
+               "reset aborts an active partial field and requires a clean row-zero restart");
 }
 
 bool pal_uses_full_height_and_nine_batched_strips() {
