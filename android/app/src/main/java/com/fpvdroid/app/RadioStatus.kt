@@ -117,6 +117,7 @@ class RadioStatus private constructor(s: JSONObject) {
         val assemblerCompletedFields = o.optLong("assembler_completed_fields").coerceAtLeast(0L)
         val assemblerAbortedFields = o.optLong("assembler_aborted_fields").coerceAtLeast(0L)
         val assemblerActiveRows = o.optInt("assembler_active_rows").coerceAtLeast(0)
+        val assemblerWaitingForRowZero = o.optBoolean("assembler_waiting_for_row_zero")
         val assemblerLastReject = o.optInt("assembler_last_reject").coerceIn(0, 3)
         val frameGateForwarded = o.optLong("frame_gate_forwarded").coerceAtLeast(0L)
         val frameGateHidden = o.optLong("frame_gate_hidden").coerceAtLeast(0L)
