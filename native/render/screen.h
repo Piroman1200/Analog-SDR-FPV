@@ -107,7 +107,8 @@ public:
       if (f.y0 == 0 && f.times.t_first > 0) _top_t = f.times.t_first;
       if (f.finished() && f.times.t_last > 0) _bottom_t = f.times.t_last;
       _have = true;
-      _frames_posted.fetch_add(1, std::memory_order_relaxed);
+      // A low-latency picture can arrive as several strips; count it once on its final strip.
+      if (f.finished()) _frames_posted.fetch_add(1, std::memory_order_relaxed);
     }
     _cv.notify_one();
   }
