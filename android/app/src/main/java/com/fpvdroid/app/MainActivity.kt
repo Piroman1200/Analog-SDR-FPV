@@ -89,6 +89,7 @@ class MainActivity : Activity(), MenuView.Listener, UsbLink.Events {
     private lateinit var appOverlay: AppInfoOverlay
     // Status polling already runs at 4 Hz. Keep only a bounded ten-second history; export I/O is user-triggered.
     private val diagnosticsCapture = DiagnosticsCapture()
+    private var pendingDiagnosticsExport: String? = null
     private var lastCpuSampleMs = 0L
     private var lastCpuWallMs = 0L
     private var lastMemorySampleMs = 0L
@@ -472,6 +473,8 @@ class MainActivity : Activity(), MenuView.Listener, UsbLink.Events {
     override fun onOpticalLatencyTest() = startOpticalLatencyPreview()
 
     override fun onDiagnosticsExport() {
+        // Freeze the requested interval before the document picker backgrounds this activity.
+        pendingDiagnosticsExport = diagnosticsCapture.exportJson(SystemClock.elapsedRealtimeNanos())
         val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
             addCategory(Intent.CATEGORY_OPENABLE)
             type = "application/json"
@@ -480,6 +483,7 @@ class MainActivity : Activity(), MenuView.Listener, UsbLink.Events {
         try {
             startActivityForResult(intent, REQUEST_SAVE_DIAGNOSTICS)
         } catch (e: Exception) {
+            pendingDiagnosticsExport = null
             engine.log("diagnostics: cannot open document picker ($e)")
             Toast.makeText(this, "Cannot open document picker", Toast.LENGTH_SHORT).show()
         }
@@ -491,7 +495,8 @@ class MainActivity : Activity(), MenuView.Listener, UsbLink.Events {
         if (requestCode != REQUEST_SAVE_DIAGNOSTICS || resultCode != RESULT_OK) return
         val uri = data?.data ?: return
         try {
-            val json = diagnosticsCapture.exportJson(SystemClock.elapsedRealtimeNanos())
+            val json = pendingDiagnosticsExport ?: diagnosticsCapture.exportJson(SystemClock.elapsedRealtimeNanos())
+            pendingDiagnosticsExport = null
             contentResolver.openOutputStream(uri)?.bufferedWriter(Charsets.UTF_8)?.use { it.write(json) }
                 ?: throw java.io.IOException("Document provider returned no output stream")
             engine.log("diagnostics: exported ${diagnosticsCapture.sampleCount()} status samples")
