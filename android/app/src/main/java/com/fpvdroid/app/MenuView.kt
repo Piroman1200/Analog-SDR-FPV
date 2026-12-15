@@ -415,16 +415,29 @@ class MenuView(ctx: Context, private val s: Settings, private val on: Listener) 
     }
 
     /**
-     * The preview takes whatever height of the rail ([height] px inside its padding) the tabs leave, up to the
-     * picture's own shape at the rail's width, and no less than [PREVIEW_MIN_DP].
+     * Keep the preview at the picture's aspect ratio and inside the rail. On short screens the tab list scrolls;
+     * it must not force the preview below the rail or distort its frame just to preserve a minimum tile height.
      */
     private fun fitPreview(height: Int) {
         val width = dpi(RAIL_DP) - rail.paddingLeft - rail.paddingRight
         railContent.measure(MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED))
-        val least = dpi(PREVIEW_MIN_DP)
-        val most = max(least, (width / s.aspect).roundToInt())
-        val tile = (height - railContent.measuredHeight - dpi(PREVIEW_GAP_DP)).coerceIn(least, most)
-        if (previewBox.layoutParams.height != tile) previewBox.layoutParams.height = tile
+
+        // Leave enough room to see the first three tabs. The remaining height belongs to the preview; the
+        // ScrollView above it handles the rest of the tabs when the screen is short.
+        val tabs = tabViews.take(3).sumOf { tab ->
+            val lp = tab.layoutParams as LinearLayout.LayoutParams
+            lp.height + lp.topMargin
+        }
+        val availableHeight = (height - dpi(PREVIEW_GAP_DP) - tabs).coerceAtLeast(1)
+        val tileHeight = min((width / s.aspect).roundToInt(), availableHeight)
+        val tileWidth = min(width, (tileHeight * s.aspect).roundToInt())
+        val tile = previewBox.layoutParams as LinearLayout.LayoutParams
+        if (tile.width != tileWidth || tile.height != tileHeight || tile.gravity != Gravity.CENTER_HORIZONTAL) {
+            tile.width = tileWidth
+            tile.height = tileHeight
+            tile.gravity = Gravity.CENTER_HORIZONTAL
+            previewBox.layoutParams = tile
+        }
     }
 
     fun showTab(to: Tab, animate: Boolean = true) {
