@@ -77,7 +77,7 @@ internal class OpticalRoiAlignment {
         const val MAX_ROWS = 1024
         const val BINS = 32
         const val MIN_CONTRAST = 48
-        const val MIN_SAMPLES = 2
+        const val MIN_SAMPLES = 8
         const val MIN_ROWS = 12
         const val MIN_BINS = 4
     }
