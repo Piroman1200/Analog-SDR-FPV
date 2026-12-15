@@ -108,7 +108,12 @@ std::string Radio::status_json() {
   o << ",\"fusion\":{\"active\":" << (_fusion_status.active ? "true" : "false")
     << ",\"clock_state\":" << jstr(fusion_clock_state)
     << ",\"queue_a\":" << _fusion_status.queue_depth_a << ",\"queue_b\":" << _fusion_status.queue_depth_b
+    << ",\"queue_high_water_a\":" << _fusion_status.queue_high_water_a
+    << ",\"queue_high_water_b\":" << _fusion_status.queue_high_water_b
     << ",\"overflow_a\":" << _fusion_status.overflow_a << ",\"overflow_b\":" << _fusion_status.overflow_b
+    << ",\"last_overflow_time_a_ns\":" << _fusion_status.last_overflow_time_a_ns
+    << ",\"last_overflow_time_b_ns\":" << _fusion_status.last_overflow_time_b_ns
+    << ",\"counter_scope\":\"since_fusion_runtime_start\"
     << ",\"fused_rows\":" << fd.fused_rows << ",\"fallback_a_rows\":" << fd.fallback_a_rows
     << ",\"fallback_b_rows\":" << fd.fallback_b_rows
     << ",\"fused_a_pixels\":" << fd.fused_a_pixels << ",\"fused_b_pixels\":" << fd.fused_b_pixels
@@ -137,6 +142,7 @@ std::string Radio::status_json() {
     << ",\"clock_rejections\":" << fd.clock_rejections
     << ",\"registration_valid\":" << (fd.last_registration_valid ? "true" : "false")
     << ",\"registration_confidence\":" << num(fd.last_registration_confidence)
+    << ",\"registration_confidence_scope\":\"last_registration_observation\""
     << ",\"registration_error\":" << num(fd.last_registration_error) << "}";
   o << ",\"test\":" << (_test_result.empty() ? "null" : _test_result);
   o << ",\"pilots\":[";
