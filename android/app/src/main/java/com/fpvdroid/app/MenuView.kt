@@ -133,6 +133,7 @@ class MenuView(ctx: Context, private val s: Settings, private val on: Listener) 
     private lateinit var rail: View
     private lateinit var railPanel: RailPanelDrawable
     private lateinit var railContent: LinearLayout   // the rail above the preview: the tabs
+    private lateinit var railScroller: ScrollView    // viewport whose child height changes with the available rail height
     private lateinit var preview: PreviewTile
     private lateinit var previewBox: FrameLayout     // the preview and the status badge over it
     private val previewAt = Rect()                   // where the listener was last told the preview is
@@ -381,6 +382,7 @@ class MenuView(ctx: Context, private val s: Settings, private val on: Listener) 
             overScrollMode = View.OVER_SCROLL_NEVER
             addView(rail, ViewGroup.LayoutParams(-1, -2))
         }
+        railScroller = above
         whole.addView(above, LinearLayout.LayoutParams(-1, 0, 1f))
 
         // the preview, with the status dot and headline over its top left (a finger there still closes the menu)
@@ -420,6 +422,11 @@ class MenuView(ctx: Context, private val s: Settings, private val on: Listener) 
                 t.layoutParams = params
             }
         }
+        // A ScrollView can retain its previous child measurement when the viewport changes but
+        // the tab dimensions happen to compare equal (for example after an aspect-only relayout).
+        // Invalidate both sides of the viewport every time the parent recomputes the rail.
+        railContent.requestLayout()
+        railScroller.requestLayout()
     }
 
     /**
