@@ -977,6 +977,15 @@ class MainActivity : Activity(), MenuView.Listener, UsbLink.Events {
                 if (f.fallbackWaitExpiries + f.fallbackWithoutSource + f.registrationFallbacks > 0) {
                     append("\nFallback: ${f.fallbackWaitExpiries} wait expiries · ${f.registrationFallbacks} registration · ${f.fallbackWithoutSource} no eligible source")
                 }
+                append("\nAssembly: ${f.assemblerCompletedFields} fields · ${f.assemblerPublishedBatches} batches · ${f.assemblerAcceptedRows} rows · ${f.assemblerRejectedRows} rejected")
+                if (f.assemblerRejectedRows > 0) {
+                    append(" (start ${f.assemblerFieldStartRejects}, order ${f.assemblerRowOrderRejects}, invalid ${f.assemblerInvalidRows}; last reason ${when (f.assemblerLastReject) { 1 -> "invalid input"; 2 -> "field did not start at row 0"; 3 -> "row discontinuity"; else -> "none" }})")
+                }
+                append("\nFrame gate: ${f.frameGateForwarded} forwarded · ${f.frameGateHidden} hidden")
+                st.render?.let { r ->
+                    append("\nAndroid output: ${r.framesPosted} posted · ${r.renderSubmissions} renders · ${r.swapSuccesses} swaps ok · ${r.swapFailures} failed · surface ${if (r.surfaceReady) "ready" else "missing"}")
+                    if (r.swapFailures > 0) append(" · EGL error 0x${r.lastSwapError.toString(16)}")
+                }
             }
             st.antennas?.let { a ->
                 val each = "\nAntenna A %s · B %s".format(
