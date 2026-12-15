@@ -1008,11 +1008,7 @@ class MainActivity : Activity(), MenuView.Listener, UsbLink.Events {
                 append(" · ${f.clockState} · queues ${f.queueA}/${f.queueB}")
                 append(" · queue high-water ${f.queueHighWaterA}/${f.queueHighWaterB}")
                 if (f.lastOverflowTimeANs > 0L || f.lastOverflowTimeBNs > 0L) {
-                    val nowNs = SystemClock.elapsedRealtimeNanos()
-                    val ageMs = { timestamp: Long ->
-                        if (timestamp in 1L..nowNs) "%.0f ms".format((nowNs - timestamp) / 1e6) else "N/A"
-                    }
-                    append(" · last overflow age A ${ageMs(f.lastOverflowTimeANs)} / B ${ageMs(f.lastOverflowTimeBNs)}")
+                    append(" · last overflow A ${if (f.lastOverflowTimeANs > 0L) f.lastOverflowTimeANs.toString() else "N/A"} ns / B ${if (f.lastOverflowTimeBNs > 0L) f.lastOverflowTimeBNs.toString() else "N/A"} ns (native steady clock)")
                 }
                 append(" · skew ${"%.1f".format(f.pairSkewUs)} µs")
                 if (f.clockUncertaintyValid) {
