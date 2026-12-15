@@ -36,12 +36,12 @@ class KeepingUpScenariosTest : MenuScenarioSteps() {
     fun thePicturesDelayIsOnTheSignalTab() {
         running()
         advance(500)
-        assertTrue("nothing measured, nothing said: ${statsText()}", !statsText().contains("Decoder callback→display pipeline"))
+        assertTrue("nothing measured, nothing said: ${statsText()}", !statsText().contains("Adapter line capture→display pipeline"))
 
         fun measured(json: String): String {
             fake.latencyJson = json
             advance(500)
-            return statsText().lines().firstOrNull { it.startsWith("Decoder callback→display pipeline") } ?: ""
+            return statsText().lines().firstOrNull { it.startsWith("Adapter line capture→display pipeline") } ?: ""
         }
         fake.locked = true
         // the display says when it showed each frame
@@ -49,15 +49,15 @@ class KeepingUpScenariosTest : MenuScenarioSteps() {
             """{"queued_top_ms":24.0,"queued_bottom_ms":9.0,"shown_top_ms":46.2,"shown_bottom_ms":31.0,""" +
                 """"expected_top_ms":45.0,"expected_bottom_ms":30.0,"refresh_hz":120.0,"front":false}"""))
         // it does not: as the compositor expected to
-        assertEquals("Decoder callback→display pipeline: 37 ms top, 33 ms bottom, compositor estimate · 60 Hz display (not end-to-end)", measured(
+        assertEquals("Adapter line capture→display pipeline (steady clock; median, ~1 s): 37 ms top, 33 ms bottom, compositor estimate · 60 Hz display (not end-to-end)", measured(
             """{"queued_top_ms":4.0,"queued_bottom_ms":2.5,"shown_top_ms":0.0,"shown_bottom_ms":0.0,""" +
                 """"expected_top_ms":37.0,"expected_bottom_ms":33.0,"refresh_hz":60.0,"front":false}"""))
         // front-buffer drawing
-        assertEquals("Decoder callback→display pipeline: 9 ms top, 7 ms bottom, front-buffer draw + half-refresh estimate · 120 Hz display (not end-to-end)", measured(
+        assertEquals("Adapter line capture→display pipeline (steady clock; median, ~1 s): 9 ms top, 7 ms bottom, front-buffer draw + half-refresh estimate · 120 Hz display (not end-to-end)", measured(
             """{"queued_top_ms":4.7,"queued_bottom_ms":2.8,"expected_top_ms":8.9,"expected_bottom_ms":7.0,""" +
                 """"refresh_hz":120.0,"front":true}"""))
         // only up to the hand-over, and the display's rate not known
-        assertEquals("Decoder callback→display pipeline: 24 ms top, 9 ms bottom, timestamp ends at display queue handoff (not end-to-end)",
+        assertEquals("Adapter line capture→display pipeline (steady clock; median, ~1 s): 24 ms top, 9 ms bottom, timestamp ends at display queue handoff (not end-to-end)",
             measured("""{"queued_top_ms":24.0,"queued_bottom_ms":9.0,"refresh_hz":0.0}"""))
         assertEquals("not JSON: nothing said", "", measured("{"))
         fake.locked = false
