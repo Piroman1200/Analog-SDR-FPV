@@ -130,10 +130,30 @@ bool reject_gaps_duplicates_and_mid_field_stream_generation_changes() {
   if (!check(!assembler.push(row(1, false, 8), pixels.data(), sink),
              "do not resume the old field after a mid-field generation change")) return false;
   const auto &diag = assembler.diagnostics();
-  return check(diag.accepted_rows == 2 && diag.rejected_rows == 4 &&
-               diag.field_start_rejections == 3 && diag.row_order_rejections == 1 &&
+  return check(diag.accepted_rows == 2 && diag.rejected_rows == 5 &&
+               diag.field_start_rejections == 4 && diag.row_order_rejections == 1 &&
                diag.invalid_rows == 0 && diag.aborted_fields == 2 && diag.last_reject == 2,
                "assembly diagnostics classify field-start and row-order rejection causes");
+}
+
+bool early_clean_boundary_counts_the_previous_partial_field_as_aborted() {
+  kp::fusion::FusionFieldAssembler assembler;
+  assembler.prepare(4);
+  std::array<uint32_t, 4> pixels{};
+  kp::FrameSink sink = [](const kp::Frame &) {};
+  auto first = row(0);
+  if (!check(assembler.push(first, pixels.data(), sink), "start first field")) return false;
+  auto next = row(0);
+  next.field_parity = 1;
+  if (!check(assembler.push(next, pixels.data(), sink), "accept next field at clean row-zero boundary")) return false;
+  if (!check(assembler.diagnostics().aborted_fields == 1 &&
+             assembler.diagnostics().active_rows == 1,
+             "count the incomplete prior field as aborted while starting the new field")) return false;
+  next.picture_row = 1;
+  return check(assembler.push(next, pixels.data(), sink) &&
+               assembler.diagnostics().accepted_rows == 3 &&
+               assembler.diagnostics().completed_fields == 0,
+               "continue assembling the new field after the boundary");
 }
 
 bool malformed_row_aborts_partial_field_and_requires_clean_restart() {
@@ -281,6 +301,7 @@ int main() {
   if (!field_strips_match_decoder_batching_and_timestamps() ||
       !source_switches_keep_one_logical_field_contiguous() ||
       !reject_gaps_duplicates_and_mid_field_stream_generation_changes() ||
+      !early_clean_boundary_counts_the_previous_partial_field_as_aborted() ||
       !pal_uses_full_height_and_nine_batched_strips() ||
       !smooth_lines_match_upper_and_lower_field_semantics() ||
       !backwards_source_timestamps_keep_video_but_invalidate_timing() ||
