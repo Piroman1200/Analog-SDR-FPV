@@ -222,9 +222,13 @@ internal class OpticalLatencyOverlay(
             }
             val quality = "agreement %.1f%%, peak margin %.3f".format(
                 value.optDouble("agreement") * 100.0, value.optDouble("peakMargin"))
-            return "$label: %.1f ms median, MAD %.1f ms, 95%% robust spread %.1f ms, n=%d accepted runs; %s".format(
-                value.optDouble("medianMs"), value.optDouble("madMs"), value.optDouble("spread95Ms"),
-                value.optInt("samples"), quality)
+            val acceptedRuns = value.optInt("samples")
+            val dispersion = if (acceptedRuns >= 2)
+                "MAD %.1f ms, 95%% robust spread %.1f ms".format(
+                    value.optDouble("madMs"), value.optDouble("spread95Ms"))
+            else "MAD / spread unavailable (one accepted run)"
+            return "$label: %.1f ms median, $dispersion, n=$acceptedRuns accepted runs; $quality"
+                .format(value.optDouble("medianMs"))
         }
         val accepted = result.optBoolean("accepted")
         val completed = result.optInt("completedRuns")
