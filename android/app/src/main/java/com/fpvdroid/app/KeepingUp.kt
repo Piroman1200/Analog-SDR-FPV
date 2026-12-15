@@ -23,6 +23,8 @@ class KeepingUp(private val log: (String) -> Unit) {
     /** The radio was opened anew: its queues count from 0 again. */
     fun radioUp() {
         queuedSeen = 0
+        heldUntil = 0
+        triggerReason = null
     }
 
     /** Whether the phone is falling behind, after the radio said [st]. [now]: ms of the uptime clock. */
