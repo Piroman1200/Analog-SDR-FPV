@@ -144,13 +144,13 @@ FusionRuntimeResult FusionLineRuntime::fallback(double now, std::span<uint32_t> 
   result.source_age_seconds = now - chosen.common_completion_time;
   if (choose_a) {
     ++_diagnostics.fallback_a_rows;
-    _diagnostics.fallback_a_pixels += static_cast<uint64_t>(chosen.row->width);
+    _diagnostics.fallback_a_pixels += static_cast<uint64_t>(result.width);
   } else {
     ++_diagnostics.fallback_b_rows;
-    _diagnostics.fallback_b_pixels += static_cast<uint64_t>(chosen.row->width);
+    _diagnostics.fallback_b_pixels += static_cast<uint64_t>(result.width);
   }
-  record_contribution(now, choose_a ? static_cast<uint64_t>(chosen.row->width) : 0,
-                      choose_a ? 0 : static_cast<uint64_t>(chosen.row->width));
+  record_contribution(now, choose_a ? static_cast<uint64_t>(result.width) : 0,
+                      choose_a ? 0 : static_cast<uint64_t>(result.width));
   return result;
 }
 
@@ -230,13 +230,13 @@ FusionRuntimeResult FusionLineRuntime::process(double now, std::span<uint32_t> o
           result.source_age_seconds = now - chosen.common_completion_time;
           if (choose_a) {
             ++_diagnostics.fallback_a_rows;
-            _diagnostics.fallback_a_pixels += static_cast<uint64_t>(chosen.row->width);
+            _diagnostics.fallback_a_pixels += static_cast<uint64_t>(result.width);
           } else {
             ++_diagnostics.fallback_b_rows;
-            _diagnostics.fallback_b_pixels += static_cast<uint64_t>(chosen.row->width);
+            _diagnostics.fallback_b_pixels += static_cast<uint64_t>(result.width);
           }
-          record_contribution(now, choose_a ? static_cast<uint64_t>(chosen.row->width) : 0,
-                              choose_a ? 0 : static_cast<uint64_t>(chosen.row->width));
+          record_contribution(now, choose_a ? static_cast<uint64_t>(result.width) : 0,
+                              choose_a ? 0 : static_cast<uint64_t>(result.width));
           return result;
         }
       } else {
