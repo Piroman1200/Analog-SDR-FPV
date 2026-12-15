@@ -19,8 +19,8 @@ class DiagnosticsCaptureTest {
         assertEquals(10_000L, export.getLong("capture_window_ms"))
         assertEquals(export.getInt("sample_count"), export.getJSONArray("samples").length())
         val rows = export.getJSONArray("samples")
-        assertEquals(9, rows.length())
-        assertEquals(10_000_000_000L, rows.getJSONObject(0).getLong("elapsed_realtime_ns"))
+        assertEquals(41, rows.length())
+        assertEquals(2_000_000_000L, rows.getJSONObject(0).getLong("elapsed_realtime_ns"))
         assertEquals(48L, rows.getJSONObject(rows.length() - 1).getJSONObject("status")
             .getJSONObject("fusion").getLong("pair_rejections"))
     }
