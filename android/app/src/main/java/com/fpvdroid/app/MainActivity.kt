@@ -981,8 +981,8 @@ class MainActivity : Activity(), MenuView.Listener, UsbLink.Events {
                 append("\nAssembly: ${f.assemblerCompletedFields} fields · ${f.assemblerPublishedBatches} batches · ${f.assemblerAcceptedRows} rows · ${f.assemblerRejectedRows} rejected")
                 val assemblyState = when {
                     f.assemblerActiveRows > 0 -> "assembling field at row ${f.assemblerActiveRows}"
+                    f.assemblerWaitingForRowZero -> "waiting for clean row-zero restart"
                     f.assemblerCompletedFields > 0 -> "complete fields published"
-                    f.assemblerRejectedRows > 0 -> "waiting for clean row-zero restart"
                     f.fusedRows + f.fallbackARows + f.fallbackBRows > 0 -> "runtime rows emitted; awaiting row zero"
                     else -> "no runtime output rows"
                 }
