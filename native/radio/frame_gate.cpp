@@ -10,6 +10,7 @@ void FrameGate::frame(const Frame &f) {
     }
     return;
   }
+  _forwarded.fetch_add(1, std::memory_order_relaxed);
   _out(f);
 }
 
@@ -22,6 +23,7 @@ void FrameGate::gap(int64_t now_ms) {
 void FrameGate::reset() {
   _left = 0;
   _hidden = 0;
+  _forwarded = 0;
 }
 
 }  // namespace kp
