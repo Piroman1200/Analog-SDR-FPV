@@ -63,6 +63,7 @@ std::atomic<bool> g_optical_new_session{false};
 int g_optical_roi_row_begin = -1, g_optical_roi_row_end = -1;
 int g_optical_roi_bin_begin = -1, g_optical_roi_bin_end = -1;
 uint64_t g_optical_measurement_drop_baseline = 0;
+OpticalMeasurementStats g_optical_stats_baseline{};
 // Serializes JNI-side queue consumers and clear operations; decoder push remains the sole producer.
 std::mutex g_optical_line_poll_mutex;
 struct OpticalFrameCommit {
@@ -556,11 +557,12 @@ JNIEXPORT jboolean JNICALL Java_com_fpvdroid_app_Native_startOpticalMeasurement(
     g_optical_roi_row_end = row_end;
     g_optical_roi_bin_begin = bin_begin;
     g_optical_roi_bin_end = bin_end;
-    g_optical_measurement_drop_baseline = g_optical_lines.dropped();
   }
   // finish_run()/abort_run() already reset the per-run correlators while retaining
   // accepted medians. Reuse that session for subsequent samples in this same ROI.
   g_optical_measurement_active = true;
+  g_optical_stats_baseline = g_optical_measurement->stats();
+  g_optical_measurement_drop_baseline = g_optical_lines.dropped();
   KP_LOGI("optical: native measurement started; ROI rows %d-%d bins %d-%d",
           row_begin, row_end, bin_begin, bin_end);
   return JNI_TRUE;
@@ -605,7 +607,15 @@ JNIEXPORT jstring JNICALL Java_com_fpvdroid_app_Native_finishOpticalMeasurement(
   out += ",\"completedRuns\":" + std::to_string(summary.completed_runs);
   out += ",\"firstChangedRow\":" + metric_json(summary.first_pixel);
   out += ",\"fullFrame\":" + metric_json(summary.full_frame);
-  const auto &stats = g_optical_measurement->stats();
+  const auto &total_stats = g_optical_measurement->stats();
+  OpticalMeasurementStats stats;
+  stats.lines_in = total_stats.lines_in - g_optical_stats_baseline.lines_in;
+  stats.first_observations = total_stats.first_observations - g_optical_stats_baseline.first_observations;
+  stats.full_observations = total_stats.full_observations - g_optical_stats_baseline.full_observations;
+  stats.rejected_observations = total_stats.rejected_observations - g_optical_stats_baseline.rejected_observations;
+  stats.transitions_recorded = total_stats.transitions_recorded - g_optical_stats_baseline.transitions_recorded;
+  stats.transitions_rejected = total_stats.transitions_rejected - g_optical_stats_baseline.transitions_rejected;
+  stats.invalidated_runs = total_stats.invalidated_runs - g_optical_stats_baseline.invalidated_runs;
   out += ",\"stats\":{\"linesIn\":" + std::to_string(stats.lines_in);
   out += ",\"lineQueueDrops\":" +
       std::to_string(g_optical_lines.dropped() - g_optical_measurement_drop_baseline);
