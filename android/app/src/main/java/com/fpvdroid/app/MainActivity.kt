@@ -57,6 +57,7 @@ private const val RETUNE_MIN_LOCK_FRACTION = 0.50f
 private const val RETUNE_MIN_FPS = 20.0
 private const val RETUNE_MIN_STATIC_LINES = 20L
 private const val REQUEST_SAVE_DIAGNOSTICS = 1480
+private const val STATE_PENDING_DIAGNOSTICS_EXPORT = "pending_diagnostics_export"
 
 class MainActivity : Activity(), MenuView.Listener, UsbLink.Events {
     private val ui = Handler(Looper.getMainLooper())
@@ -163,6 +164,7 @@ class MainActivity : Activity(), MenuView.Listener, UsbLink.Events {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        pendingDiagnosticsExport = savedInstanceState?.getString(STATE_PENDING_DIAGNOSTICS_EXPORT)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         settings = Settings(this)
         engine.init(dataDir().absolutePath + "/fpvdroid.log")
@@ -180,6 +182,11 @@ class MainActivity : Activity(), MenuView.Listener, UsbLink.Events {
         link = UsbLink(this, engine, this)
         handleIntent(intent)
         link.start()
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        pendingDiagnosticsExport?.let { outState.putString(STATE_PENDING_DIAGNOSTICS_EXPORT, it) }
+        super.onSaveInstanceState(outState)
     }
 
     override fun onNewIntent(intent: Intent) {
