@@ -341,11 +341,21 @@ class SpectrumView(ctx: Context) : View(ctx) {
         return true
     }
 
-    /** What a tap at ([x], [y]) means: on the names, the channel under the finger; on the plot, the nearest carrier first. */
+    /**
+     * What a tap at ([x], [y]) means: on the names, the channel under the finger; on the plot, the nearest carrier
+     * in both frequency and signal height, else the nearest channel. Frequency alone is ambiguous when two nearby
+     * carriers occupy the same channel: the taller peak must not steal a tap on the adjacent, lower peak (or vice versa).
+     */
     internal fun pick(x: Float, y: Float) {
         val mhz = mhzAt(x)
-        val carrier = if (y >= plotBottom) null
-        else onAir.filter { abs(it.carrier.mhz - mhz) <= PICK_CARRIER_MHZ }.minByOrNull { abs(it.carrier.mhz - mhz) }
+        val carrier = if (y >= plotBottom) null else onAir
+            .asSequence()
+            .filter { abs(it.carrier.mhz - mhz) <= PICK_CARRIER_MHZ }
+            .minByOrNull {
+                val frequencyDistance = abs(it.carrier.mhz - mhz) / PICK_CARRIER_MHZ
+                val heightDistance = (yOf(it.carrier.snrDb) - y) / dp(PICK_CARRIER_HEIGHT_DP)
+                frequencyDistance * frequencyDistance + heightDistance * heightDistance
+            }
         val to = carrier?.spot ?: names().minByOrNull { abs(it.first.mhz - mhz) }?.let { plan.spot(it.first) } ?: return
         onPick?.invoke(to)
     }
@@ -383,7 +393,9 @@ class SpectrumView(ctx: Context) : View(ctx) {
         }
 
         const val BOTTOM_DB = -5f
-        /** A tap this close to a carrier picks it. */
+        /** A tap this close in frequency to a carrier can pick it. */
         const val PICK_CARRIER_MHZ = 10.0
+        /** Vertical hit-test scale: one unit of peak-height error per this many dp. */
+        const val PICK_CARRIER_HEIGHT_DP = 24f
     }
 }
