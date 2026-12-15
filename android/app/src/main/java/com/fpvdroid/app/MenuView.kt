@@ -12,7 +12,6 @@ import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
-import android.view.ViewTreeObserver
 import android.view.animation.DecelerateInterpolator
 import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
@@ -247,14 +246,6 @@ class MenuView(ctx: Context, private val s: Settings, private val on: Listener) 
         showTab(Tab.CHANNEL, animate = false)
         syncChannel()
         render(state)
-        // ViewPropertyAnimator callbacks can run before the transformed child location is committed by
-        // the traversal. Sample after layout/transforms on every draw; the cached Rect suppresses duplicates.
-        viewTreeObserver.addOnPreDrawListener(object : ViewTreeObserver.OnPreDrawListener {
-            override fun onPreDraw(): Boolean {
-                updatePreviewPosition()
-                return true
-            }
-        })
     }
 
     override fun dispatchTouchEvent(e: MotionEvent): Boolean {
