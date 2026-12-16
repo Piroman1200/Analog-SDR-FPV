@@ -179,6 +179,7 @@ public:
   bool diagnostic_start();
   std::vector<uint8_t> diagnostic_finish();
   uint64_t diagnostic_dropped() const { return _diagnostic_dropped.load(std::memory_order_relaxed); }
+  uint64_t diagnostic_dropped_bytes() const { return _diagnostic_dropped_bytes.load(std::memory_order_relaxed); }
   uint64_t diagnostic_sequence_gaps() const { return _diagnostic_sequence_gaps.load(std::memory_order_relaxed); }
 
   // For the UI (polled); its "pilots" are the scan under way's, or the last one's, each with its "kind" ("analog",
@@ -317,6 +318,7 @@ private:
   std::atomic<int64_t> _diagnostic_start_ns{0};
   std::atomic<int64_t> _diagnostic_end_ns{0};
   std::atomic<uint64_t> _diagnostic_dropped{0};
+  std::atomic<uint64_t> _diagnostic_dropped_bytes{0};
   std::atomic<uint64_t> _diagnostic_sequence_gaps{0};
   uint64_t _diagnostic_last_saved_seq = 0;
   uint32_t _diagnostic_last_saved_gen = 0;
