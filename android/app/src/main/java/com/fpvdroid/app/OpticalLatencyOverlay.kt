@@ -233,7 +233,7 @@ internal class OpticalLatencyOverlay(
         start.text = "Retry measurement"
         start.background = outlinedButton(dp(18f))
         start.setTextColor(Color.WHITE)
-        setShadowLayer(dp(2).toFloat(), 0f, 0f, Color.BLACK)
+        start.setShadowLayer(dp(2).toFloat(), 0f, 0f, Color.BLACK)
         start.isEnabled = true
         start.alpha = 1f
         rate.isEnabled = true
@@ -300,7 +300,7 @@ internal class OpticalLatencyOverlay(
         start.text = "Start"
         start.background = outlinedButton(dp(18f))
         start.setTextColor(Color.WHITE)
-        setShadowLayer(dp(2).toFloat(), 0f, 0f, Color.BLACK)
+        start.setShadowLayer(dp(2).toFloat(), 0f, 0f, Color.BLACK)
         start.isEnabled = true
         start.alpha = 1f
         rate.isEnabled = true
