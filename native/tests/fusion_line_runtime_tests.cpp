@@ -337,7 +337,7 @@ bool test_thirty_minute_mixed_fusion_and_fallback_soak_stays_bounded() {
       ++fused;
     } else {
       if (result.output != kp::fusion::FusionRuntimeOutput::SingleA ||
-          result.picture_row != i || output[0] != pixels[0])
+          result.picture_row != picture_row || output[0] != pixels[0])
         return check(false, "soak emits the expected fresh A fallback row");
       ++fallback;
     }
