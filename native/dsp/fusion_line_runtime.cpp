@@ -332,6 +332,18 @@ FusionRuntimeResult FusionLineRuntime::process(double now, std::span<uint32_t> o
           const bool copied = chosen.valid && copy_candidate(
               chosen, std::span<uint32_t>(_staging), result,
               choose_a ? FusionRuntimeOutput::SingleA : FusionRuntimeOutput::SingleB);
+          const FusionLineRecord *identity = b_head ? b_head : a_head;
+          FusionRuntimeResult next_row{};
+          if (identity) {
+            next_row.width = identity->width;
+            next_row.pal = identity->pal;
+            next_row.field_parity = identity->field_parity;
+            next_row.field_sequence = identity->field_sequence;
+            next_row.picture_row = identity->picture_row;
+            next_row.input_generation = identity->input_generation;
+            next_row.decoder_generation = identity->decoder_generation;
+            next_row.source_time_seconds = identity->arrival_time_s;
+          }
           // Consume corresponding rows even when neither decoder is display-eligible
           // (for example, while horizontal sync is still acquiring). The clock estimator
           // deliberately rejects unlocked rows; retaining them would pin both SPSC queues
@@ -346,21 +358,12 @@ FusionRuntimeResult FusionLineRuntime::process(double now, std::span<uint32_t> o
             return none;
           }
           if (!copied) {
-            const FusionLineRecord *identity = b_head ? b_head : a_head;
-            FusionRuntimeResult next_row{};
-            if (identity) {
-              next_row.width = identity->width;
-              next_row.pal = identity->pal;
-              next_row.field_parity = identity->field_parity;
-              next_row.field_sequence = identity->field_sequence;
-              next_row.picture_row = identity->picture_row;
-              next_row.input_generation = identity->input_generation;
-              next_row.decoder_generation = identity->decoder_generation;
-              next_row.source_time_seconds = identity->arrival_time_s;
-            }
             FusionRuntimeResult held{};
             if (identity && hold_previous_row(next_row, output, held)) return held;
-            ++_diagnostics.ineligible_source_consumes;
+            if (identity && output.size() < static_cast<std::size_t>(identity->width))
+              ++_diagnostics.output_bounds_failures;
+            else
+              ++_diagnostics.ineligible_source_consumes;
             ++_diagnostics.lost_rows;
             ++_diagnostics.no_output_rows;
             return none;
@@ -585,7 +588,7 @@ FusionRuntimeResult FusionLineRuntime::process(double now, std::span<uint32_t> o
     }
     FusionRuntimeResult held{};
     if (!chosen.valid && hold_previous_row(next_row, output, held)) return held;
-    if (chosen.valid) {
+    if (chosen.valid || output.size() < static_cast<std::size_t>(next_row.width)) {
       ++_diagnostics.output_bounds_failures;
     } else {
       ++_diagnostics.ineligible_source_consumes;
