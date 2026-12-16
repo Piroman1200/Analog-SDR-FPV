@@ -54,6 +54,37 @@ bool FusionLineRuntime::copy_candidate(const Candidate &c, std::span<uint32_t> o
   return true;
 }
 
+void FusionLineRuntime::note_output_row(const FusionRuntimeResult &result) noexcept {
+  if (result.output == FusionRuntimeOutput::None || result.picture_row < 0) return;
+  const int field_rows = result.pal ? 288 : 242;
+  const bool same = _output_field_active && result.pal == _output_pal &&
+      result.field_parity == _output_field_parity &&
+      result.input_generation == _output_input_generation;
+  if (result.picture_row == 0) {
+    // Row zero with unchanged field identity is a duplicate, not a new field.
+    if (same) {
+      _output_field_active = false;
+      _fallback_source_locked = false;
+      return;
+    }
+    _output_field_active = true;
+    _output_pal = result.pal;
+    _output_field_parity = result.field_parity;
+    _output_input_generation = result.input_generation;
+    _output_next_row = 1;
+  } else if (same && result.picture_row == _output_next_row) {
+    ++_output_next_row;
+  } else {
+    _output_field_active = false;
+    _fallback_source_locked = false;
+    return;
+  }
+  if (_output_next_row >= field_rows) {
+    _output_field_active = false;
+    _fallback_source_locked = false;
+  }
+}
+
 void FusionLineRuntime::record_contribution(double now_seconds, uint64_t a_pixels,
                                                    uint64_t b_pixels) noexcept {
   if (!std::isfinite(now_seconds) || now_seconds < 0.0) return;
@@ -89,59 +120,116 @@ void FusionLineRuntime::record_contribution(double now_seconds, uint64_t a_pixel
 FusionRuntimeResult FusionLineRuntime::fallback(double now, std::span<uint32_t> output,
                                                 bool force, uint64_t expected_a_epoch,
                                                 uint64_t expected_b_epoch) noexcept {
-  FusionRuntimeResult result{};
-  const auto *ra = _a.front();
-  const auto *rb = _b.front();
-  const auto discard_unusable = [&](const FusionLineRecord *row,
-                                    FusionLineQueue<kQueueCapacity> &queue) {
+  FusionRuntimeResult none{};
+  auto discard_unusable = [&](FusionLineQueue<kQueueCapacity> &queue) {
+    const auto *row = queue.front();
     if (!row) return;
     const bool malformed = !row->valid || row->width <= 0 ||
         row->width > kFusionLineMaxWidth || !row->samples_valid ||
         !row->hsync_locked || row->holdover || !std::isfinite(row->completion_time_s);
-    const double completion = row->arrival_time_s;  // age is measured in the host clock, never a receiver-local clock
-    // Keep future rows until their timestamp enters the current clock domain. Permanently
-    // unusable or expired rows are removed so they cannot pin newer rows behind them.
-    if (malformed || !std::isfinite(completion) || now - completion > _config.max_single_age_seconds) {
+    const double completion = row->arrival_time_s;
+    if (malformed || !std::isfinite(completion) ||
+        (completion <= now && now - completion > _config.max_single_age_seconds)) {
       queue.pop();
       ++_diagnostics.stale_fallback_rejections;
     }
   };
-  discard_unusable(ra, _a);
-  discard_unusable(rb, _b);
-  ra = _a.front();
-  rb = _b.front();
-  const Candidate a = candidate(ra, now);
-  const Candidate b = candidate(rb, now);
+  discard_unusable(_a);
+  discard_unusable(_b);
 
+  auto same_output_field = [&](const FusionLineRecord *row) {
+    return row && _output_field_active && row->pal == _output_pal &&
+        row->field_parity == _output_field_parity &&
+        row->input_generation == _output_input_generation;
+  };
+  auto owned_queue = [&]() -> FusionLineQueue<kQueueCapacity> & {
+    return _fallback_source_a ? _a : _b;
+  };
+  auto other_queue = [&]() -> FusionLineQueue<kQueueCapacity> & {
+    return _fallback_source_a ? _b : _a;
+  };
+
+  if (_fallback_source_locked && _output_field_active) {
+    auto &owned = owned_queue();
+    const auto *row = owned.front();
+    if (row && same_output_field(row) && row->picture_row == _output_next_row) {
+      // Keep the current lane while it can provide the exact next row.
+      auto &other = other_queue();
+      while (const auto *other_row = other.front()) {
+        if (same_output_field(other_row) || other_row->picture_row != 0) {
+          other.pop();
+          continue;
+        }
+        break;
+      }
+    } else {
+      // The current lane stalled or lost this row. Permit the other lane to take over,
+      // but only if it has this exact field/row identity; never jump forward or backward.
+      _fallback_source_locked = false;
+      if (row && same_output_field(row) && row->picture_row < _output_next_row) owned.pop();
+      else if (row && !same_output_field(row) && row->picture_row != 0) owned.pop();
+    }
+  }
+
+  // If the previous field lost rows, recover at the next clean row-zero boundary
+  // instead of waiting forever for an identity that can no longer be completed.
+  if (_output_field_active) {
+    const auto *a_head = _a.front();
+    const auto *b_head = _b.front();
+    const bool next_a = a_head && a_head->picture_row == 0 && !same_output_field(a_head);
+    const bool next_b = b_head && b_head->picture_row == 0 && !same_output_field(b_head);
+    if (next_a || next_b) {
+      _output_field_active = false;
+      _fallback_source_locked = false;
+    }
+  }
+
+  auto matches_expected = [&](const FusionLineRecord *row) {
+    return _output_field_active
+        ? same_output_field(row) && row->picture_row == _output_next_row
+        : row && row->picture_row == 0;
+  };
+  if (_output_field_active) {
+    while (const auto *row = _a.front()) {
+      if (same_output_field(row) && row->picture_row < _output_next_row) { _a.pop(); continue; }
+      break;
+    }
+    while (const auto *row = _b.front()) {
+      if (same_output_field(row) && row->picture_row < _output_next_row) { _b.pop(); continue; }
+      break;
+    }
+  } else {
+    while (const auto *row = _a.front()) { if (row->picture_row == 0) break; _a.pop(); }
+    while (const auto *row = _b.front()) { if (row->picture_row == 0) break; _b.pop(); }
+  }
+
+  const auto *ra = _a.front();
+  const auto *rb = _b.front();
+  const Candidate a = matches_expected(ra) ? candidate(ra, now) : Candidate{};
+  const Candidate b = matches_expected(rb) ? candidate(rb, now) : Candidate{};
   if (!force) {
-    // Give the other independent decoder a short bounded opportunity to complete its row.
-    // The source timestamps are not compared here; only calibrated completion times are.
     double oldest = std::numeric_limits<double>::infinity();
     if (a.valid) oldest = std::min(oldest, a.common_completion_time);
     if (b.valid) oldest = std::min(oldest, b.common_completion_time);
-    if (!std::isfinite(oldest) || now - oldest < _config.max_pair_wait_seconds) return result;
+    if (!std::isfinite(oldest) || now - oldest < _config.max_pair_wait_seconds) return none;
   }
-
-  if (!a.valid && !b.valid) {
-    if (ra || rb) ++_diagnostics.stale_fallback_rejections;
-    return result;
-  }
+  if (!a.valid && !b.valid) return none;
 
   const bool choose_a = a.valid && (!b.valid || a.common_completion_time >= b.common_completion_time);
   const Candidate &chosen = choose_a ? a : b;
-  const auto source = choose_a ? FusionRuntimeOutput::SingleA : FusionRuntimeOutput::SingleB;
-  if (output.size() < static_cast<std::size_t>(chosen.row->width) ||
-      !copy_candidate(chosen, std::span<uint32_t>(_staging), result, source)) return {};
-  // The row pointer is borrowed from an SPSC slot. Stage it first, then consume only
-  // if neither producer crossed a generation boundary during the copy.
-  if (_a.generation_epoch() != expected_a_epoch || _b.generation_epoch() != expected_b_epoch)
-    return {};
+  if (output.size() < static_cast<std::size_t>(chosen.row->width)) return none;
+  FusionRuntimeResult result{};
+  if (!copy_candidate(chosen, std::span<uint32_t>(_staging), result,
+      choose_a ? FusionRuntimeOutput::SingleA : FusionRuntimeOutput::SingleB)) return none;
+  if (_a.generation_epoch() != expected_a_epoch || _b.generation_epoch() != expected_b_epoch) return none;
   auto &queue = choose_a ? _a : _b;
   if (!queue.pop_if_generation_epoch(choose_a ? expected_a_epoch : expected_b_epoch) ||
-      _a.generation_epoch() != expected_a_epoch || _b.generation_epoch() != expected_b_epoch)
-    return {};
+      _a.generation_epoch() != expected_a_epoch || _b.generation_epoch() != expected_b_epoch) return {};
   std::copy_n(_staging.begin(), result.width, output.begin());
   result.source_age_seconds = now - chosen.common_completion_time;
+  _fallback_source_locked = true;
+  _fallback_source_a = choose_a;
+  note_output_row(result);
   if (choose_a) {
     ++_diagnostics.fallback_a_rows;
     _diagnostics.fallback_a_pixels += static_cast<uint64_t>(result.width);
@@ -235,6 +323,7 @@ FusionRuntimeResult FusionLineRuntime::process(double now, std::span<uint32_t> o
             ++_diagnostics.fallback_b_rows;
             _diagnostics.fallback_b_pixels += static_cast<uint64_t>(result.width);
           }
+          note_output_row(result);
           record_contribution(now, choose_a ? static_cast<uint64_t>(result.width) : 0,
                               choose_a ? 0 : static_cast<uint64_t>(result.width));
           return result;
@@ -367,6 +456,8 @@ FusionRuntimeResult FusionLineRuntime::process(double now, std::span<uint32_t> o
         ++_diagnostics.no_output_rows;
         return none;
       }
+      _fallback_source_locked = false;
+      note_output_row(result);
       ++_diagnostics.fused_rows;
       // The unregistered margins are copied from A; the overlap is attributed using
       // the selector's actual region decisions, not a synthetic A/B split.
@@ -410,6 +501,8 @@ FusionRuntimeResult FusionLineRuntime::process(double now, std::span<uint32_t> o
         ++_diagnostics.fallback_b_rows;
         _diagnostics.fallback_b_pixels += static_cast<uint64_t>(chosen.row->width);
       }
+      _fallback_source_locked = false;
+      note_output_row(result);
       record_contribution(now, choose_a ? static_cast<uint64_t>(chosen.row->width) : 0,
                           choose_a ? 0 : static_cast<uint64_t>(chosen.row->width));
       return result;

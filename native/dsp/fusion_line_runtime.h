@@ -128,6 +128,7 @@ class FusionLineRuntime {
   };
 
   Candidate candidate(const FusionLineRecord *row, double now) const noexcept;
+  void note_output_row(const FusionRuntimeResult &result) noexcept;
   void record_contribution(double now_seconds, uint64_t a_pixels, uint64_t b_pixels) noexcept;
   bool copy_candidate(const Candidate &candidate, std::span<uint32_t> output,
                       FusionRuntimeResult &result, FusionRuntimeOutput source) noexcept;
@@ -149,6 +150,13 @@ class FusionLineRuntime {
   static constexpr std::size_t kContributionBuckets = 100;  // 100 x 10 ms = 1 s
   std::array<ContributionBucket, kContributionBuckets> _contribution_buckets{};
   int64_t _next_contribution_slot = -1;
+  bool _output_field_active = false;
+  bool _fallback_source_locked = false;
+  bool _fallback_source_a = false;
+  bool _output_pal = false;
+  int _output_field_parity = -1;
+  int _output_next_row = 0;
+  uint64_t _output_input_generation = 0;
   FusionRuntimeDiagnostics _diagnostics{};
 };
 
