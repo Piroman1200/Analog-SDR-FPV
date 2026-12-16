@@ -111,9 +111,8 @@ internal class OpticalLatencyOverlay(
         setTextColor(Color.WHITE)
         gravity = android.view.Gravity.CENTER
         setPadding(dp(14), dp(10), dp(14), dp(10))
-        // Keep the Exit control visually stable while the full-screen target alternates.
-        // An opaque surface prevents the black/white target from bleeding through the button.
-        background = rounded(0xFF303840.toInt(), dp(16f))
+        // Keep Exit visually unobtrusive; do not draw a grey button box.
+        background = null
         isClickable = true
         isFocusable = true
         setOnClickListener {
@@ -137,7 +136,7 @@ internal class OpticalLatencyOverlay(
         orientation = LinearLayout.HORIZONTAL
         gravity = android.view.Gravity.CENTER_VERTICAL
         setPadding(dp(6), dp(4), dp(6), dp(4))
-        setBackgroundColor(0xAA101418.toInt())
+        setBackgroundColor(Color.TRANSPARENT)
         addView(start, LinearLayout.LayoutParams(-2, -2))
         addView(exit, LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(8) })
     }
