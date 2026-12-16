@@ -86,10 +86,6 @@ class MainActivity : Activity(), MenuView.Listener, UsbLink.Events {
         }
     }
     private lateinit var appOverlay: AppInfoOverlay
-    // Explicit user-triggered capture: bounded telemetry and packed banks for the next ten seconds only.
-    private val diagnosticsCapture = DiagnosticsCapture()
-    private var diagnosticsThread: HandlerThread? = null
-    private var diagnosticsHandler: Handler? = null
     private var lastCpuSampleMs = 0L
     private var lastCpuWallMs = 0L
     private var lastMemorySampleMs = 0L
@@ -163,6 +159,7 @@ class MainActivity : Activity(), MenuView.Listener, UsbLink.Events {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        DiagnosticsSession.attach(this)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         settings = Settings(this)
         engine.init(dataDir().absolutePath + "/fpvdroid.log")
@@ -311,6 +308,7 @@ class MainActivity : Activity(), MenuView.Listener, UsbLink.Events {
         opticalPollThread = null
         opticalPollHandler = null
         ui.removeCallbacksAndMessages(null)
+        DiagnosticsSession.detach(this)
         link.stop()
         super.onDestroy()
     }
@@ -477,85 +475,20 @@ class MainActivity : Activity(), MenuView.Listener, UsbLink.Events {
     override fun onOpticalLatencyTest() = startOpticalLatencyPreview()
 
     override fun onDiagnosticsExport() {
-        if (diagnosticsThread != null) {
-            Toast.makeText(this, "A diagnostic capture is already running", Toast.LENGTH_SHORT).show()
-            return
-        }
-        // Allocate and arm the bounded native recorder off the UI thread. The capture epoch begins
-        // only after this explicit button action, once the native writer is ready.
-        val worker = HandlerThread("diagnostic-capture")
-        worker.start()
-        diagnosticsThread = worker
-        val handler = Handler(worker.looper)
-        diagnosticsHandler = handler
-        handler.post {
-            if (!engine.diagnosticStart()) {
-                ui.post {
-                    diagnosticsHandler = null
-                    diagnosticsThread = null
-                    worker.quitSafely()
-                    Toast.makeText(this, "Connect the receiver before capturing diagnostics", Toast.LENGTH_LONG).show()
-                }
-                return@post
-            }
-            val start = SystemClock.elapsedRealtimeNanos()
-            if (!diagnosticsCapture.begin(start)) {
-                engine.diagnosticFinish()
-                ui.post {
-                    diagnosticsHandler = null
-                    diagnosticsThread = null
-                    worker.quitSafely()
-                    Toast.makeText(this, "A diagnostic capture is already running", Toast.LENGTH_SHORT).show()
-                }
-                return@post
-            }
-            ui.post { Toast.makeText(this, "Capturing diagnostics for 10 seconds…", Toast.LENGTH_SHORT).show() }
-            handler.post(diagnosticPoll)
-        }
+        val started = DiagnosticsSession.start(
+            context = applicationContext,
+            diagnosticStart = engine::diagnosticStart,
+            status = engine::status,
+            latency = engine::latency,
+            diagnosticFinish = engine::diagnosticFinish,
+            droppedBanks = engine::diagnosticDropped,
+            droppedBytes = engine::diagnosticDroppedBytes,
+            sequenceGaps = engine::diagnosticSequenceGaps,
+            log = engine::log,
+        )
+        if (!started) Toast.makeText(this, "A diagnostic capture is already running", Toast.LENGTH_SHORT).show()
     }
 
-    private val diagnosticPoll = object : Runnable {
-        override fun run() {
-            val handler = diagnosticsHandler ?: return
-            val now = SystemClock.elapsedRealtimeNanos()
-            try {
-                diagnosticsCapture.record(now, engine.status(), engine.latency())
-            } catch (e: Exception) {
-                engine.log("diagnostics: telemetry sample failed ($e)")
-            }
-            if (diagnosticsCapture.isActive(now)) {
-                handler.postDelayed(this, 250L)
-                return
-            }
-
-            // Finalize native bytes and telemetry on the worker; ZIP I/O never runs on the UI or USB/DSP thread.
-            handler.removeCallbacks(this)
-            val snapshot = diagnosticsCapture.finish(now)
-            try {
-                val rawBanks = engine.diagnosticFinish()
-                val droppedBanks = try { engine.diagnosticDropped() } catch (_: Exception) { 0L }
-                val droppedBytes = try { engine.diagnosticDroppedBytes() } catch (_: Exception) { 0L }
-                val sequenceGaps = try { engine.diagnosticSequenceGaps() } catch (_: Exception) { 0L }
-                val result = snapshot?.let {
-                    DiagnosticZipExporter.export(this@MainActivity, it, rawBanks, droppedBanks, droppedBytes, sequenceGaps)
-                } ?: throw java.io.IOException("Diagnostic capture state expired")
-                engine.log("diagnostics: verified $result (${rawBanks.size} raw bytes, $droppedBanks dropped banks / $droppedBytes omitted bytes, $sequenceGaps sequence gaps)")
-                ui.post {
-                    Toast.makeText(this@MainActivity, "Saved $result", Toast.LENGTH_LONG).show()
-                }
-            } catch (e: Exception) {
-                engine.log("diagnostics: ZIP export failed ($e)")
-                ui.post {
-                    Toast.makeText(this@MainActivity, "Diagnostic export failed: ${e.message}", Toast.LENGTH_LONG).show()
-                }
-            } finally {
-                diagnosticsHandler = null
-                val finishedThread = diagnosticsThread
-                diagnosticsThread = null
-                finishedThread?.quitSafely()
-            }
-        }
-    }
     override fun onTune() {
         // A manual channel choice takes precedence over an in-progress local retune.
         menu.clearRetuneSelection()
