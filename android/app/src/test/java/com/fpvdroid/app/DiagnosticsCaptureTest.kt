@@ -18,7 +18,6 @@ import java.util.zip.ZipOutputStream
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
-import androidx.test.core.app.ApplicationProvider
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
@@ -179,7 +178,7 @@ class DiagnosticZipArchiveTest {
 class DiagnosticsSessionLifecycleTest {
     @Test
     fun activityRecreationCannotStartOrReplaceAnActiveNativeCapture() {
-        val context = ApplicationProvider.getApplicationContext<Context>()
+        val context: Context = org.robolectric.RuntimeEnvironment.getApplication()
         val firstActivity = org.robolectric.Robolectric.buildActivity(Activity::class.java).setup().get()
         val recreatedActivity = org.robolectric.Robolectric.buildActivity(Activity::class.java).setup().get()
         val starts = AtomicInteger()
