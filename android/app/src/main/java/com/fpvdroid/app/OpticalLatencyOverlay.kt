@@ -158,7 +158,7 @@ internal class OpticalLatencyOverlay(
         addView(controls, LayoutParams(-2, -2, android.view.Gravity.BOTTOM or android.view.Gravity.END)
             .apply { rightMargin = dp(16); bottomMargin = dp(18) })
         addView(telemetryOption, LayoutParams(-2, -2, android.view.Gravity.BOTTOM or android.view.Gravity.END)
-            .apply { rightMargin = dp(16); bottomMargin = dp(controlsMinimumHeight() + 26) })
+            .apply { rightMargin = dp(16); bottomMargin = controlsMinimumHeight() + dp(26) })
         addView(rate, LayoutParams(-2, -2, android.view.Gravity.BOTTOM or android.view.Gravity.CENTER_HORIZONTAL)
             .apply { bottomMargin = dp(18) })
     }
@@ -290,7 +290,7 @@ internal class OpticalLatencyOverlay(
     /** Update bounded decoder telemetry; never infer a result from telemetry counts alone. */
     fun updateCapture(json: String) {
         if (saveTelemetry && target.isRunning) synchronized(latencyTelemetry) {
-            if (latencyTelemetry.size < 512) latencyTelemetry.add(JSONObject(json).toString() + "\\n")
+            if (latencyTelemetry.size < 512) latencyTelemetry.add(JSONObject(json).toString() + "\n")
         }
         val root = JSONObject(json)
         val rows = root.optJSONArray("rows")
