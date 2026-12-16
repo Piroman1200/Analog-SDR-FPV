@@ -96,6 +96,7 @@ interface Engine {
     /** Stop and return framed packed Bank.data records captured since diagnosticStart(). */
     fun diagnosticFinish(): ByteArray = byteArrayOf()
     fun diagnosticDropped(): Long = 0L
+    fun diagnosticDroppedBytes(): Long = 0L
     fun diagnosticSequenceGaps(): Long = 0L
     /** What the radio says of itself, as JSON: [RadioStatus.parse] reads it. */
     fun status(): String
@@ -189,6 +190,7 @@ object Native : Engine {
     external override fun diagnosticStart(): Boolean
     external override fun diagnosticFinish(): ByteArray
     external override fun diagnosticDropped(): Long
+    external override fun diagnosticDroppedBytes(): Long
     external override fun diagnosticSequenceGaps(): Long
     external override fun status(): String
     external override fun setOpticalCapture(enabled: Boolean)
