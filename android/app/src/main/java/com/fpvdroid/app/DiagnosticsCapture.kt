@@ -97,3 +97,111 @@ internal class DiagnosticsCapture(
         const val MAX_SAMPLES = 64
     }
 }
+
+
+// Process-owned worker: Activity recreation only swaps a weak UI target; it never restarts native capture.
+internal object DiagnosticsSession {
+    private val lock = Any()
+    @Volatile private var worker: android.os.HandlerThread? = null
+    private var activity = java.lang.ref.WeakReference<android.app.Activity>(null)
+
+    fun attach(owner: android.app.Activity) {
+        synchronized(lock) { activity = java.lang.ref.WeakReference(owner) }
+    }
+
+    fun detach(owner: android.app.Activity) {
+        synchronized(lock) { if (activity.get() === owner) activity.clear() }
+    }
+
+    fun start(
+        context: android.content.Context,
+        diagnosticStart: () -> Boolean,
+        status: () -> String,
+        latency: () -> String,
+        diagnosticFinish: () -> ByteArray,
+        droppedBanks: () -> Long,
+        droppedBytes: () -> Long,
+        sequenceGaps: () -> Long,
+        log: (String) -> Unit,
+    ): Boolean {
+        val appContext = context.applicationContext
+        val thread: android.os.HandlerThread
+        val workHandler: android.os.Handler
+        synchronized(lock) {
+            if (worker != null) return false
+            thread = android.os.HandlerThread("diagnostic-capture").also { it.start() }
+            workHandler = android.os.Handler(thread.looper)
+            worker = thread
+        }
+        val capture = DiagnosticsCapture()
+        workHandler.post {
+            try {
+                if (!diagnosticStart()) {
+                    notifyUser("Connect the receiver before capturing diagnostics")
+                    finishWorker(thread)
+                    return@post
+                }
+                val startNs = android.os.SystemClock.elapsedRealtimeNanos()
+                if (!capture.begin(startNs)) {
+                    diagnosticFinish()
+                    notifyUser("Could not start diagnostic capture")
+                    finishWorker(thread)
+                    return@post
+                }
+                notifyUser("Capturing diagnostics for 10 seconds…")
+                lateinit var poll: Runnable
+                poll = Runnable {
+                    val now = android.os.SystemClock.elapsedRealtimeNanos()
+                    try {
+                        capture.record(now, status(), latency())
+                    } catch (e: Exception) {
+                        log("diagnostics: telemetry sample failed ($e)")
+                    }
+                    if (capture.isActive(now)) {
+                        workHandler.postDelayed(poll, 250L)
+                        return@Runnable
+                    }
+                    try {
+                        val snapshot = capture.finish(now)
+                            ?: throw java.io.IOException("Diagnostic capture state expired")
+                        val rawBanks = diagnosticFinish()
+                        val bankDrops = runCatching(droppedBanks).getOrDefault(0L)
+                        val byteDrops = runCatching(droppedBytes).getOrDefault(0L)
+                        val gaps = runCatching(sequenceGaps).getOrDefault(0L)
+                        val result = DiagnosticZipExporter.export(
+                            appContext, snapshot, rawBanks, bankDrops, byteDrops, gaps,
+                        )
+                        log("diagnostics: verified $result (${rawBanks.size} raw bytes, $bankDrops dropped banks / $byteDrops omitted bytes, $gaps sequence gaps)")
+                        notifyUser("Saved $result")
+                    } catch (e: Exception) {
+                        log("diagnostics: ZIP export failed ($e)")
+                        notifyUser("Diagnostic export failed: ${e.message}")
+                    } finally {
+                        finishWorker(thread)
+                    }
+                }
+                workHandler.post(poll)
+            } catch (e: Exception) {
+                log("diagnostics: capture start failed ($e)")
+                runCatching(diagnosticFinish)
+                notifyUser("Diagnostic capture failed: ${e.message}")
+                finishWorker(thread)
+            }
+        }
+        return true
+    }
+
+    private fun notifyUser(message: String) {
+        val owner = synchronized(lock) { activity.get() } ?: return
+        owner.runOnUiThread {
+            android.widget.Toast.makeText(owner, message, android.widget.Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private fun finishWorker(finished: android.os.HandlerThread) {
+        synchronized(lock) {
+            if (worker === finished) worker = null
+        }
+        finished.quitSafely()
+    }
+}
