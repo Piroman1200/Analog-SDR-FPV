@@ -18,6 +18,7 @@
 #include <ctime>
 #include <memory>
 #include <mutex>
+#include <limits>
 #include <string>
 #include <thread>
 #include <utility>
@@ -370,6 +371,25 @@ JNIEXPORT void JNICALL Java_com_fpvdroid_app_Native_setPreview(JNIEnv *, jclass,
 JNIEXPORT void JNICALL Java_com_fpvdroid_app_Native_record(JNIEnv *env, jclass, jdouble seconds, jstring prefix) {
   const std::string p = jstring_of(env, prefix);
   if (g_radio) g_radio->record(seconds, p);
+}
+
+
+JNIEXPORT jboolean JNICALL Java_com_fpvdroid_app_Native_diagnosticStart(JNIEnv *, jclass) {
+  return g_radio && g_radio->diagnostic_start();
+}
+
+JNIEXPORT jbyteArray JNICALL Java_com_fpvdroid_app_Native_diagnosticFinish(JNIEnv *env, jclass) {
+  const std::vector<uint8_t> bytes = g_radio ? g_radio->diagnostic_finish() : std::vector<uint8_t>{};
+  if (bytes.size() > static_cast<size_t>(std::numeric_limits<jsize>::max())) return nullptr;
+  jbyteArray out = env->NewByteArray(static_cast<jsize>(bytes.size()));
+  if (out && !bytes.empty())
+    env->SetByteArrayRegion(out, 0, static_cast<jsize>(bytes.size()),
+                            reinterpret_cast<const jbyte *>(bytes.data()));
+  return out;
+}
+
+JNIEXPORT jlong JNICALL Java_com_fpvdroid_app_Native_diagnosticDropped(JNIEnv *, jclass) {
+  return g_radio ? static_cast<jlong>(g_radio->diagnostic_dropped()) : 0;
 }
 
 // HDZero's OSD font (the goggles' BTFL_000.bmp, as Bitmap.getPixels gives it: 0xAARRGGBB, w x h), drawn into its pictures
