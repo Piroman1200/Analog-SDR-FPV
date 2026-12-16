@@ -56,8 +56,6 @@ private const val RETUNE_CANDIDATE_WINDOW_MS = 1_300L
 private const val RETUNE_MIN_LOCK_FRACTION = 0.50f
 private const val RETUNE_MIN_FPS = 20.0
 private const val RETUNE_MIN_STATIC_LINES = 20L
-private const val REQUEST_SAVE_DIAGNOSTICS = 1480
-private const val STATE_PENDING_DIAGNOSTICS_EXPORT = "pending_diagnostics_export"
 
 class MainActivity : Activity(), MenuView.Listener, UsbLink.Events {
     private val ui = Handler(Looper.getMainLooper())
@@ -90,7 +88,8 @@ class MainActivity : Activity(), MenuView.Listener, UsbLink.Events {
     private lateinit var appOverlay: AppInfoOverlay
     // Status polling already runs at 4 Hz. Keep only a bounded ten-second history; export I/O is user-triggered.
     private val diagnosticsCapture = DiagnosticsCapture()
-    private var pendingDiagnosticsExport: String? = null
+    private var diagnosticsThread: HandlerThread? = null
+    private var diagnosticsHandler: Handler? = null
     private var lastCpuSampleMs = 0L
     private var lastCpuWallMs = 0L
     private var lastMemorySampleMs = 0L
@@ -164,7 +163,6 @@ class MainActivity : Activity(), MenuView.Listener, UsbLink.Events {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        pendingDiagnosticsExport = savedInstanceState?.getString(STATE_PENDING_DIAGNOSTICS_EXPORT)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         settings = Settings(this)
         engine.init(dataDir().absolutePath + "/fpvdroid.log")
@@ -185,7 +183,6 @@ class MainActivity : Activity(), MenuView.Listener, UsbLink.Events {
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
-        pendingDiagnosticsExport?.let { outState.putString(STATE_PENDING_DIAGNOSTICS_EXPORT, it) }
         super.onSaveInstanceState(outState)
     }
 
@@ -480,50 +477,73 @@ class MainActivity : Activity(), MenuView.Listener, UsbLink.Events {
     override fun onOpticalLatencyTest() = startOpticalLatencyPreview()
 
     override fun onDiagnosticsExport() {
-        // Freeze the requested interval before the document picker backgrounds this activity.
-        pendingDiagnosticsExport = diagnosticsCapture.exportJson(SystemClock.elapsedRealtimeNanos())
-        val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
-            addCategory(Intent.CATEGORY_OPENABLE)
-            type = "application/json"
-            putExtra(Intent.EXTRA_TITLE, "fpvdroid-telemetry-10s.json")
+        if (diagnosticsThread != null) {
+            Toast.makeText(this, "A diagnostic capture is already running", Toast.LENGTH_SHORT).show()
+            return
         }
-        try {
-            startActivityForResult(intent, REQUEST_SAVE_DIAGNOSTICS)
-        } catch (e: Exception) {
-            pendingDiagnosticsExport = null
-            engine.log("diagnostics: cannot open document picker ($e)")
-            Toast.makeText(this, "Cannot open document picker", Toast.LENGTH_SHORT).show()
+        // The native capture is armed only by this explicit user action; no rolling pre-trigger data exists.
+        if (!engine.diagnosticStart()) {
+            Toast.makeText(this, "Connect the receiver before capturing diagnostics", Toast.LENGTH_LONG).show()
+            return
         }
+        val start = SystemClock.elapsedRealtimeNanos()
+        if (!diagnosticsCapture.begin(start)) {
+            engine.diagnosticFinish()
+            Toast.makeText(this, "A diagnostic capture is already running", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val worker = HandlerThread("diagnostic-capture")
+        worker.start()
+        diagnosticsThread = worker
+        val handler = Handler(worker.looper)
+        diagnosticsHandler = handler
+        handler.post(diagnosticPoll)
+        Toast.makeText(this, "Capturing diagnostics for 10 seconds…", Toast.LENGTH_SHORT).show()
     }
 
-    @Deprecated("Deprecated in Java")
-    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
-        super.onActivityResult(requestCode, resultCode, data)
-        if (requestCode != REQUEST_SAVE_DIAGNOSTICS) return
-        if (resultCode != RESULT_OK) {
-            pendingDiagnosticsExport = null
-            return
-        }
-        val uri = data?.data ?: run {
-            pendingDiagnosticsExport = null
-            return
-        }
-        try {
-            // Never rebuild the capture here: the document picker may have backgrounded or
-            // recreated the activity. Export only the exact snapshot frozen before launch.
-            val json = pendingDiagnosticsExport ?: run {
-                engine.log("diagnostics: frozen capture unavailable; refusing to export a different interval")
-                Toast.makeText(this, "Telemetry capture expired; please try again", Toast.LENGTH_LONG).show()
+    private val diagnosticPoll = object : Runnable {
+        override fun run() {
+            val handler = diagnosticsHandler ?: return
+            val now = SystemClock.elapsedRealtimeNanos()
+            try {
+                diagnosticsCapture.record(now, engine.status(), engine.latency())
+            } catch (e: Exception) {
+                engine.log("diagnostics: telemetry sample failed ($e)")
+            }
+            if (diagnosticsCapture.isActive(now)) {
+                handler.postDelayed(this, 250L)
                 return
             }
-            pendingDiagnosticsExport = null
-            contentResolver.openOutputStream(uri)?.bufferedWriter(Charsets.UTF_8)?.use { it.write(json) }
-                ?: throw java.io.IOException("Document provider returned no output stream")
-            engine.log("diagnostics: exported ${diagnosticsCapture.sampleCount()} status samples")
-            Toast.makeText(this, "Telemetry capture saved", Toast.LENGTH_SHORT).show()
-        } catch (e: Exception) {
-            engine.log("diagnostics: export failed ($e)")
-            Toast.makeText(this, "Telemetry export failed", Toast.LENGTH_LONG).show()
+
+            // Finalize native bytes and telemetry on the worker; ZIP I/O never runs on the UI or USB/DSP thread.
+            handler.removeCallbacks(this)
+            val snapshot = diagnosticsCapture.finish(now)
+            val rawBanks = try { engine.diagnosticFinish() } catch (e: Exception) {
+                engine.log("diagnostics: native snapshot failed ($e)")
+                byteArrayOf()
+            }
+            val droppedBanks = try { engine.diagnosticDropped() } catch (_: Exception) { 0L }
+            try {
+                val result = snapshot?.let {
+                    DiagnosticZipExporter.export(this@MainActivity, it, rawBanks, droppedBanks)
+                } ?: throw java.io.IOException("Diagnostic capture state expired")
+                engine.log("diagnostics: verified $result (${rawBanks.size} raw bytes, $droppedBanks dropped banks)")
+                ui.post {
+                    Toast.makeText(this@MainActivity, "Saved $result", Toast.LENGTH_LONG).show()
+                }
+            } catch (e: Exception) {
+                engine.log("diagnostics: ZIP export failed ($e)")
+                ui.post {
+                    Toast.makeText(this@MainActivity, "Diagnostic export failed: ${e.message}", Toast.LENGTH_LONG).show()
+                }
+            } finally {
+                diagnosticsHandler = null
+                diagnosticsThread = null
+                diagnosticsThread?.quitSafely()
+                handler.looper.thread.let { worker ->
+                    if (worker is HandlerThread) worker.quitSafely()
+                }
+            }
         }
     }
     override fun onTune() {
@@ -952,7 +972,6 @@ class MainActivity : Activity(), MenuView.Listener, UsbLink.Events {
     private fun radioState(): MenuState {
         // a status that is not JSON at all (cut short, or something else) must not take the app down with it
         val statusJson = engine.status()
-        diagnosticsCapture.record(SystemClock.elapsedRealtimeNanos(), statusJson, engine.latency())
         val st = try {
             RadioStatus.parse(statusJson)
         } catch (e: org.json.JSONException) {
