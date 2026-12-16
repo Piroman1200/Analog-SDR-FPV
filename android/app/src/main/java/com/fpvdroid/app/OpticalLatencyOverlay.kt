@@ -193,8 +193,13 @@ internal class OpticalLatencyOverlay(
                 "MAD %.1f ms, 95%% robust spread %.1f ms".format(
                     value.optDouble("madMs"), value.optDouble("spread95Ms"))
             else "MAD / spread unavailable (one accepted run)"
-            return "$label: %.1f ms median, $dispersion, n=$acceptedRuns accepted runs; $quality"
-                .format(value.optDouble("medianMs"))
+            // Keep formatted sub-strings as arguments: interpolating dispersion first would
+            // feed its literal "95%" back into String.format as a conversion token.
+            return String.format(
+                java.util.Locale.US,
+                "$label: %.1f ms median, %s, n=%d accepted runs; %s",
+                value.optDouble("medianMs"), dispersion, acceptedRuns, quality,
+            )
         }
         val accepted = result.optBoolean("accepted")
         val completed = result.optInt("completedRuns")
