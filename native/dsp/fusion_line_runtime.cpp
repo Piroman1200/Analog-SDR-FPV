@@ -146,22 +146,22 @@ FusionRuntimeResult FusionLineRuntime::fallback(double now, std::span<uint32_t> 
   if (_fallback_source_locked && _output_field_active) {
     auto &owned = owned_queue();
     const auto *row = owned.front();
-    if (row && same_output_field(row) && row->picture_row < _output_next_row) {
-      owned.pop();
-      return none;
-    }
-    if (!row || !same_output_field(row) || row->picture_row != _output_next_row) {
-      _fallback_source_locked = false;
-      if (row && row->picture_row != 0 && !same_output_field(row)) owned.pop();
-      return none;
-    }
-    auto &other = other_queue();
-    while (const auto *other_row = other.front()) {
-      if (same_output_field(other_row) || other_row->picture_row != 0) {
-        other.pop();
-        continue;
+    if (row && same_output_field(row) && row->picture_row == _output_next_row) {
+      // Keep the current lane while it can provide the exact next row.
+      auto &other = other_queue();
+      while (const auto *other_row = other.front()) {
+        if (same_output_field(other_row) || other_row->picture_row != 0) {
+          other.pop();
+          continue;
+        }
+        break;
       }
-      break;
+    } else {
+      // The current lane stalled or lost this row. Permit the other lane to take over,
+      // but only if it has this exact field/row identity; never jump forward or backward.
+      _fallback_source_locked = false;
+      if (row && same_output_field(row) && row->picture_row < _output_next_row) owned.pop();
+      else if (row && !same_output_field(row) && row->picture_row != 0) owned.pop();
     }
   }
 
