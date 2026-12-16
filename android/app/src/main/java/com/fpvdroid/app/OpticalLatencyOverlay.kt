@@ -61,7 +61,7 @@ internal class OpticalLatencyOverlay(
     private var lastResultUsedPresentFence: Boolean? = null
     private var runStartedWallClockMs = 0L
     @Volatile private var saveTelemetry = false
-    private val latencyTelemetry = ArrayList<String>(512)
+    private val latencyTelemetry = ArrayList<String>(1024)
     private val status = TextView(context).apply {
         text = "$instructions\n\n$captureSummary"
         setTextColor(Color.WHITE)
@@ -286,7 +286,7 @@ internal class OpticalLatencyOverlay(
     /** Update bounded decoder telemetry; never infer a result from telemetry counts alone. */
     fun updateCapture(json: String) {
         if (saveTelemetry && target.isRunning) synchronized(latencyTelemetry) {
-            if (latencyTelemetry.size < 512) latencyTelemetry.add(JSONObject(json).toString() + "\n")
+            if (latencyTelemetry.size < 1024) latencyTelemetry.add(JSONObject(json).toString() + "\n")
         }
         val root = JSONObject(json)
         val rows = root.optJSONArray("rows")
