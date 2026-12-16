@@ -113,7 +113,7 @@ internal class SpectrumPage(
         graph.plan = plan
         graph.band = s.band
         graph.chosenMhz = if (plan.analog) {
-            if (s.exactFrequencyMode && s.exactFrequencyMhz > 0) s.exactFrequencyMhz else s.channelMhz.toDouble()
+            if (s.exactFrequencyMode && s.exactFrequencyMhz > 0) s.exactFrequencyMhz + s.frequencyCorrectionMhz else s.channelMhz.toDouble()
         } else 0.0
         frequencyMode.select(if (s.exactFrequencyMode) 1 else 0)
         correctionText.text = "Correction %+.1f MHz".format(s.frequencyCorrectionMhz)
@@ -130,7 +130,11 @@ internal class SpectrumPage(
         val high = if (target > 0) minOf(Settings.MAX_FREQUENCY_CORRECTION_MHZ, (Settings.MAX_TUNE_MHZ - target).toFloat()) else Settings.MAX_FREQUENCY_CORRECTION_MHZ
         s.frequencyCorrectionMhz = (s.frequencyCorrectionMhz + delta).coerceIn(low, high)
         correctionText.text = "Correction %+.1f MHz".format(s.frequencyCorrectionMhz)
-        if (s.exactFrequencyMode && s.exactFrequencyMhz > 0) on.onTune()
+        if (s.exactFrequencyMode && s.exactFrequencyMhz > 0) {
+            // Keep the graph's green frequency marker attached to the corrected tune, not the nominal centre.
+            graph.chosenMhz = s.exactFrequencyMhz + s.frequencyCorrectionMhz
+            on.onTune()
+        }
     }
 
     private fun replan(change: () -> Unit) {

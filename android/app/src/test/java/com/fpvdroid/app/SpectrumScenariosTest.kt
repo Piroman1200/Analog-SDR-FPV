@@ -348,6 +348,27 @@ class SpectrumScenariosTest : AppHarness() {
     }
 
     @Test
+    fun exactFrequencyCorrectionMovesTheGreenSpectrumMarkerWithTheTune() {
+        running()
+        val settings = MainActivity::class.java.getDeclaredField("settings").apply {
+            isAccessible = true
+        }.get(activity) as Settings
+        settings.exactFrequencyMode = true
+        settings.chooseExactFrequency(5806.4, null)
+        showTab("Spectrum")
+
+        assertEquals(5806.4, graph.chosenMhz, 0.000001)
+        click(pill("+0.1"))
+
+        assertEquals(5806.5, graph.chosenMhz, 0.000001)
+        assertEquals(0.1f, savedSettings().frequencyCorrectionMhz, 0.0001f)
+        val tuned = fake.last("watch") ?: error("Correction did not issue a watch command")
+        assertEquals("watch", tuned.name)
+        assertEquals(5806.5e6, tuned.args[0] as Double, 0.5)
+        assertEquals(true, tuned.args[1])
+    }
+
+    @Test
     fun exactFrequencyCorrectionIsClampedForEachNewPeakAtBothBandEdges() {
         val settings = savedSettings()
         settings.frequencyCorrectionMhz = 5f
