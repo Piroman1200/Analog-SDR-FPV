@@ -72,7 +72,7 @@ internal object DiagnosticZipExporter {
             - manifest.json: schema, device/build metadata, capture interval and drop counts.
             - telemetry.jsonl: one JSON object per sample, timestamped with Android elapsedRealtimeNanos.
               Each row contains status and latency objects from the same polling instant.
-            - dongle-output.bin: consecutive SDFP v1 records. Each record starts with a 60-byte
+            - dongle-output.bin: consecutive SDFP v1 records. Each record starts with a 64-byte
               little-endian header: magic "SDFP", version, header length, payload length, stream
               generation, bank sequence, sampled monotonic timestamp, sample rate, hardware centre,
               carrier shift, gain and flags (bit 0 marks a generation/sequence discontinuity). The header is followed by the exact packed Bank.data bytes.
