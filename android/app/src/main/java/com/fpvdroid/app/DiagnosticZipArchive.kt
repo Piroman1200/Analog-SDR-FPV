@@ -80,3 +80,27 @@ internal object DiagnosticZipArchive {
         zip.closeEntry()
     }
 }
+
+
+/** Small transaction boundary for pending MediaStore rows; the callbacks are independently testable. */
+internal object DiagnosticArchiveTransaction {
+    fun <T> publish(
+        writeAndVerify: () -> T,
+        publish: () -> Boolean,
+        deletePending: () -> Unit,
+    ): T {
+        try {
+            val result = writeAndVerify()
+            if (!publish()) throw IOException("Downloads provider did not publish the verified archive")
+            return result
+        } catch (failure: Exception) {
+            runCatching(deletePending)
+            throw failure
+        }
+    }
+
+    fun idsToDelete(sortedNewestFirst: List<Long>, keep: Int): List<Long> {
+        require(keep >= 0)
+        return sortedNewestFirst.drop(keep)
+    }
+}
