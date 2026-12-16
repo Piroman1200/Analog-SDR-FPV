@@ -108,7 +108,7 @@ class MenuView(ctx: Context, private val s: Settings, private val on: Listener) 
         /** A finger has come down somewhere on the menu. */
         fun onTouched() {}
         fun onOpticalLatencyTest() {}
-        /** Export the rolling ten-second status and latency history as a JSON document. */
+        /** Start an explicit ten-second diagnostic capture and export its verified ZIP to Downloads. */
         fun onDiagnosticsExport() {}
         fun onStatusAction()
         fun onClose()
@@ -866,10 +866,10 @@ class MenuView(ctx: Context, private val s: Settings, private val on: Listener) 
         }
         p.addView(SettingRow(context, "Optical latency", "Run a bounded optical loopback: the target transition's presentation/commit timestamp to the corresponding decoded camera return. This is separate from the adapter-line-capture→display pipeline estimate above (median over rolling ~1 s windows); timestamps use a frame-commit proxy, not physical panel scanout.", optical))
         p.addView(divider(context))
-        val export = PillButton(context, "Save last 10 s telemetry").sized(dpi(220f)).apply {
+        val export = PillButton(context, "Capture diagnostics (10 s)").sized(dpi(220f)).apply {
             setOnClickListener { on.onDiagnosticsExport() }
         }
-        p.addView(SettingRow(context, "Diagnostic capture", "Save a timestamped JSON history of native radio/fusion counters and adapter-line latency samples from the preceding ten seconds. No IQ or video pixels are included.", export))
+        p.addView(SettingRow(context, "Diagnostic capture", "Starts a new ten-second capture when pressed; no pre-trigger history. Saves one verified ZIP in public Downloads with timestamped radio/fusion/latency telemetry and bounded framed packed dongle Bank.data records (not decoded video or legacy .cs16 IQ).", export))
         return p
     }
 
