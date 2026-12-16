@@ -54,6 +54,37 @@ bool FusionLineRuntime::copy_candidate(const Candidate &c, std::span<uint32_t> o
   return true;
 }
 
+void FusionLineRuntime::remember_output(const FusionRuntimeResult &result,
+                                        std::span<const uint32_t> pixels) noexcept {
+  if (result.output == FusionRuntimeOutput::None || result.width <= 0 ||
+      result.width > kFusionLineMaxWidth || pixels.size() < static_cast<std::size_t>(result.width)) return;
+  std::copy_n(pixels.begin(), result.width, _last_output_pixels.begin());
+  _last_output_result = result;
+  _has_last_output = true;
+}
+
+bool FusionLineRuntime::hold_previous_row(const FusionRuntimeResult &next_row,
+                                          std::span<uint32_t> output,
+                                          FusionRuntimeResult &held) noexcept {
+  if (!_has_last_output || next_row.width <= 0 ||
+      next_row.width != _last_output_result.width ||
+      next_row.pal != _last_output_result.pal ||
+      next_row.field_parity != _last_output_result.field_parity ||
+      next_row.input_generation != _last_output_result.input_generation ||
+      next_row.picture_row != _last_output_result.picture_row + 1 ||
+      !std::isfinite(next_row.source_time_seconds) ||
+      output.size() < static_cast<std::size_t>(next_row.width)) return false;
+  std::copy_n(_last_output_pixels.begin(), next_row.width, output.begin());
+  held = next_row;
+  held.output = FusionRuntimeOutput::Held;
+  held.source_age_seconds = 0;
+  held.fusion = {};
+  note_output_row(held);
+  ++_diagnostics.held_rows;
+  remember_output(held, std::span<const uint32_t>(output.data(), static_cast<std::size_t>(held.width)));
+  return true;
+}
+
 void FusionLineRuntime::note_output_row(const FusionRuntimeResult &result) noexcept {
   if (result.output == FusionRuntimeOutput::None || result.picture_row < 0) return;
   const int field_rows = result.pal ? 288 : 242;
@@ -239,6 +270,7 @@ FusionRuntimeResult FusionLineRuntime::fallback(double now, std::span<uint32_t> 
   }
   record_contribution(now, choose_a ? static_cast<uint64_t>(result.width) : 0,
                       choose_a ? 0 : static_cast<uint64_t>(result.width));
+  remember_output(result, std::span<const uint32_t>(output.data(), static_cast<std::size_t>(result.width)));
   return result;
 }
 
@@ -314,6 +346,20 @@ FusionRuntimeResult FusionLineRuntime::process(double now, std::span<uint32_t> o
             return none;
           }
           if (!copied) {
+            const FusionLineRecord *identity = b_head ? b_head : a_head;
+            FusionRuntimeResult next_row{};
+            if (identity) {
+              next_row.width = identity->width;
+              next_row.pal = identity->pal;
+              next_row.field_parity = identity->field_parity;
+              next_row.field_sequence = identity->field_sequence;
+              next_row.picture_row = identity->picture_row;
+              next_row.input_generation = identity->input_generation;
+              next_row.decoder_generation = identity->decoder_generation;
+              next_row.source_time_seconds = identity->arrival_time_s;
+            }
+            FusionRuntimeResult held{};
+            if (identity && hold_previous_row(next_row, output, held)) return held;
             ++_diagnostics.ineligible_source_consumes;
             ++_diagnostics.lost_rows;
             ++_diagnostics.no_output_rows;
@@ -331,6 +377,7 @@ FusionRuntimeResult FusionLineRuntime::process(double now, std::span<uint32_t> o
           note_output_row(result);
           record_contribution(now, choose_a ? static_cast<uint64_t>(result.width) : 0,
                               choose_a ? 0 : static_cast<uint64_t>(result.width));
+          remember_output(result, std::span<const uint32_t>(output.data(), static_cast<std::size_t>(result.width)));
           return result;
         }
       } else {
@@ -469,6 +516,7 @@ FusionRuntimeResult FusionLineRuntime::process(double now, std::span<uint32_t> o
       }
       _fallback_source_locked = false;
       note_output_row(result);
+      remember_output(result, std::span<const uint32_t>(output.data(), static_cast<std::size_t>(result.width)));
       ++_diagnostics.fused_rows;
       // The unregistered margins are copied from A; the overlap is attributed using
       // the selector's actual region decisions, not a synthetic A/B split.
@@ -514,6 +562,7 @@ FusionRuntimeResult FusionLineRuntime::process(double now, std::span<uint32_t> o
       }
       _fallback_source_locked = false;
       note_output_row(result);
+      remember_output(result, std::span<const uint32_t>(output.data(), static_cast<std::size_t>(result.width)));
       record_contribution(now, choose_a ? static_cast<uint64_t>(chosen.row->width) : 0,
                           choose_a ? 0 : static_cast<uint64_t>(chosen.row->width));
       return result;
