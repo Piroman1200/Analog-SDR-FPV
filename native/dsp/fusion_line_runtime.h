@@ -139,8 +139,8 @@ class FusionLineRuntime {
   Candidate candidate(const FusionLineRecord *row, double now) const noexcept;
   void note_output_row(const FusionRuntimeResult &result) noexcept;
   void remember_output(const FusionRuntimeResult &result, std::span<const uint32_t> pixels) noexcept;
-  bool hold_previous_row(const FusionRuntimeResult &next_row, std::span<uint32_t> output,
-                         FusionRuntimeResult &held) noexcept;
+  bool hold_previous_row(const FusionRuntimeResult &next_row, double now,
+                         std::span<uint32_t> output, FusionRuntimeResult &held) noexcept;
   void record_contribution(double now_seconds, uint64_t a_pixels, uint64_t b_pixels) noexcept;
   bool copy_candidate(const Candidate &candidate, std::span<uint32_t> output,
                       FusionRuntimeResult &result, FusionRuntimeOutput source) noexcept;
