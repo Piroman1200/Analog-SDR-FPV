@@ -44,7 +44,7 @@ class KeepingUpTest {
     fun blocksLostWhileBusySayItWhileTheRadioCountsEnough() {
         assertFalse(k.update(status(lateBusy = KeepingUp.LATE_BLOCKS - 1L), true, 0))
         assertTrue(k.update(status(lateBusy = KeepingUp.LATE_BLOCKS.toLong()), true, 250))
-        assertEquals("adapter lost 3 blocks while processing was busy", k.triggerReason)
+        assertEquals("adapter stream lost 3 blocks in its busy-processing window (not the overlay aggregate CPU percentage)", k.triggerReason)
         // not held: how long they count is the radio's window
         assertFalse(k.update(status(lateBusy = KeepingUp.LATE_BLOCKS - 1L), true, 500))
         assertEquals(null, k.triggerReason)
