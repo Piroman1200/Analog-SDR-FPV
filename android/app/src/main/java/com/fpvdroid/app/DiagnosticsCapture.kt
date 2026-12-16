@@ -175,12 +175,25 @@ internal object DiagnosticsSession {
                         val bankDrops = runCatching(droppedBanks).getOrDefault(0L)
                         val byteDrops = runCatching(droppedBytes).getOrDefault(0L)
                         val gaps = runCatching(sequenceGaps).getOrDefault(0L)
+                        val internalTelemetryPath = try {
+                            DiagnosticTelemetryStore.save(appContext, snapshot).also {
+                                log("diagnostics: verified complete telemetry in internal storage at $it (${snapshot.sampleCount} samples)")
+                            }
+                        } catch (e: Exception) {
+                            log("diagnostics: internal telemetry save failed ($e)")
+                            null
+                        }
                         val result = publishArchive?.invoke(snapshot, rawBanks, bankDrops, byteDrops, gaps)
                             ?: DiagnosticZipExporter.export(
                                 appContext, snapshot, rawBanks, bankDrops, byteDrops, gaps,
+                                internalTelemetryPath = internalTelemetryPath,
                             )
                         log("diagnostics: verified $result (${rawBanks.size} raw bytes, $bankDrops dropped banks / $byteDrops omitted bytes, $gaps sequence gaps)")
-                        notifyUser("Saved $result")
+                        if (internalTelemetryPath == null) {
+                            notifyUser("Saved $result; internal telemetry copy failed")
+                        } else {
+                            notifyUser("Saved $result and internal telemetry copy")
+                        }
                     } catch (e: Exception) {
                         log("diagnostics: ZIP export failed ($e)")
                         notifyUser("Diagnostic export failed: ${e.message}")
