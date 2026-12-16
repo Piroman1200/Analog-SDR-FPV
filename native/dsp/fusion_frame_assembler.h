@@ -119,17 +119,19 @@ class FusionFieldAssembler {
 
       const std::size_t previous = static_cast<std::size_t>(_next_row - 1) *
                                    static_cast<std::size_t>(_width);
+      const double previous_time = _row_times[static_cast<std::size_t>(_next_row - 1)];
       for (int missing = 0; missing < gap; ++missing) {
         const int row_index = _next_row + missing;
         const std::size_t destination = static_cast<std::size_t>(row_index) *
                                         static_cast<std::size_t>(_width);
         std::copy_n(_field_pixels.begin() + previous, _width,
                     _field_pixels.begin() + destination);
-        const double t0 = _row_times[static_cast<std::size_t>(_next_row - 1)];
         const double t1 = result.source_time_seconds;
         _row_times[static_cast<std::size_t>(row_index)] =
-            t1 >= t0 ? t0 + (t1 - t0) * static_cast<double>(missing + 1) /
-                                  static_cast<double>(gap + 1) : t0;
+            t1 >= previous_time
+                ? previous_time + (t1 - previous_time) * static_cast<double>(missing + 1) /
+                                      static_cast<double>(gap + 1)
+                : previous_time;
         ++_next_row;
         ++_diagnostics.accepted_rows;
         ++_diagnostics.filled_rows;
