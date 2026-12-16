@@ -481,24 +481,37 @@ class MainActivity : Activity(), MenuView.Listener, UsbLink.Events {
             Toast.makeText(this, "A diagnostic capture is already running", Toast.LENGTH_SHORT).show()
             return
         }
-        // The native capture is armed only by this explicit user action; no rolling pre-trigger data exists.
-        if (!engine.diagnosticStart()) {
-            Toast.makeText(this, "Connect the receiver before capturing diagnostics", Toast.LENGTH_LONG).show()
-            return
-        }
-        val start = SystemClock.elapsedRealtimeNanos()
-        if (!diagnosticsCapture.begin(start)) {
-            engine.diagnosticFinish()
-            Toast.makeText(this, "A diagnostic capture is already running", Toast.LENGTH_SHORT).show()
-            return
-        }
+        // Allocate and arm the bounded native recorder off the UI thread. The capture epoch begins
+        // only after this explicit button action, once the native writer is ready.
         val worker = HandlerThread("diagnostic-capture")
         worker.start()
         diagnosticsThread = worker
         val handler = Handler(worker.looper)
         diagnosticsHandler = handler
-        handler.post(diagnosticPoll)
-        Toast.makeText(this, "Capturing diagnostics for 10 seconds…", Toast.LENGTH_SHORT).show()
+        handler.post {
+            if (!engine.diagnosticStart()) {
+                ui.post {
+                    diagnosticsHandler = null
+                    diagnosticsThread = null
+                    worker.quitSafely()
+                    Toast.makeText(this, "Connect the receiver before capturing diagnostics", Toast.LENGTH_LONG).show()
+                }
+                return@post
+            }
+            val start = SystemClock.elapsedRealtimeNanos()
+            if (!diagnosticsCapture.begin(start)) {
+                engine.diagnosticFinish()
+                ui.post {
+                    diagnosticsHandler = null
+                    diagnosticsThread = null
+                    worker.quitSafely()
+                    Toast.makeText(this, "A diagnostic capture is already running", Toast.LENGTH_SHORT).show()
+                }
+                return@post
+            }
+            ui.post { Toast.makeText(this, "Capturing diagnostics for 10 seconds…", Toast.LENGTH_SHORT).show() }
+            handler.post(diagnosticPoll)
+        }
     }
 
     private val diagnosticPoll = object : Runnable {
