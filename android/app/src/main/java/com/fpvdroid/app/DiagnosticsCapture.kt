@@ -126,6 +126,7 @@ internal object DiagnosticsSession {
         durationNanos: Long = DiagnosticsCapture.DURATION_NANOS,
         pollIntervalMillis: Long = 250L,
         publishArchive: ((DiagnosticsCapture.Snapshot, ByteArray, Long, Long, Long) -> String)? = null,
+        elapsedRealtimeNanos: () -> Long = { android.os.SystemClock.elapsedRealtimeNanos() },
     ): Boolean {
         val appContext = context.applicationContext
         val thread: android.os.HandlerThread
@@ -144,7 +145,7 @@ internal object DiagnosticsSession {
                     finishWorker(thread)
                     return@post
                 }
-                val startNs = android.os.SystemClock.elapsedRealtimeNanos()
+                val startNs = elapsedRealtimeNanos()
                 if (!capture.begin(startNs)) {
                     diagnosticFinish()
                     notifyUser("Could not start diagnostic capture")
@@ -154,7 +155,7 @@ internal object DiagnosticsSession {
                 notifyUser("Capturing diagnostics for 10 seconds…")
                 lateinit var poll: Runnable
                 poll = Runnable {
-                    val now = android.os.SystemClock.elapsedRealtimeNanos()
+                    val now = elapsedRealtimeNanos()
                     try {
                         capture.record(now, status(), latency())
                     } catch (e: Exception) {
