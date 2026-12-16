@@ -243,8 +243,16 @@ void OpticalMeasurement::analyze(OpticalCorrelationResult &first, OpticalCorrela
         _fields[static_cast<size_t>(f + 1)].parity == _fields[static_cast<size_t>(f)].parity)
       continue;
     double done = 0;
-    for (int r : rows) done = std::max(done, _start[cell(f + 1, r)] > 0 ? _end[cell(f + 1, r)] : 0.0);
-    if (done > T) fulls.push_back((done - T) * 1000);
+    size_t completed_rows = 0;
+    for (int r : rows) {
+      const size_t k = cell(f + 1, r);
+      if (_start[k] <= 0 || !std::isfinite(_end[k]) || _end[k] < _start[k]) continue;
+      done = std::max(done, _end[k]);
+      ++completed_rows;
+    }
+    // Do not call a partial second field a completed frame. The same 90% row coverage
+    // required to establish the transition must also be present in the opposite-parity field.
+    if (completed_rows >= need && done > T) fulls.push_back((done - T) * 1000);
   }
   const auto finish = [](std::vector<double> &v, OpticalCorrelationResult &out) {
     out.samples = v.size();
