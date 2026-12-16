@@ -1,56 +1,309 @@
 package com.fpvdroid.app
 
+import android.app.Activity
+import android.content.Context
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
+import java.io.IOException
+import java.util.zip.CRC32
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
 class DiagnosticsCaptureTest {
     @Test
-    fun exportContainsOnlyTimestampedSamplesFromLastTenSeconds() {
+    fun captureBeginsOnlyAtExplicitTriggerAndContainsNextTenSeconds() {
         val capture = DiagnosticsCapture()
-        for (i in 0..48) {
-            val t = i * 250_000_000L
-            assertTrue(capture.record(t, """{"fusion":{"pair_rejections":$i}}""", """{"refresh_hz":60}"""))
-        }
-        val export = JSONObject(capture.exportJson(12_000_000_000L))
-        assertEquals("fpvdroid.telemetry.v1", export.getString("schema"))
-        assertEquals(10_000L, export.getLong("capture_window_ms"))
-        assertEquals(export.getInt("sample_count"), export.getJSONArray("samples").length())
-        val rows = export.getJSONArray("samples")
-        assertEquals(41, rows.length())
-        assertEquals(2_000_000_000L, rows.getJSONObject(0).getLong("elapsed_realtime_ns"))
-        assertEquals(48L, rows.getJSONObject(rows.length() - 1).getJSONObject("status")
-            .getJSONObject("fusion").getLong("pair_rejections"))
+        assertFalse(capture.record(50, """{"old":true}""", "{}"))
+        assertTrue(capture.begin(100))
+        assertFalse(capture.record(99, """{"before":true}""", "{}"))
+        assertTrue(capture.record(100, """{"n":0}""", """{"refresh_hz":60}"""))
+        assertTrue(capture.record(5_000_000_100L, """{"n":1}""", "{}"))
+        assertTrue(capture.record(10_000_000_100L, """{"n":2}""", "{}"))
+        assertFalse(capture.record(10_000_000_101L, """{"after":true}""", "{}"))
+
+        val snapshot = capture.finish(10_000_000_100L)
+        assertNotNull(snapshot)
+        snapshot!!
+        assertEquals(100L, snapshot.startElapsedRealtimeNs)
+        assertEquals(10_000_000_100L, snapshot.endElapsedRealtimeNs)
+        assertEquals(3, snapshot.sampleCount)
+        val rows = snapshot.telemetryJsonl.trim().lines()
+        assertEquals(3, rows.size)
+        assertEquals(0L, JSONObject(rows.first()).getLong("elapsed_realtime_ns") - 100L)
+        assertFalse(snapshot.telemetryJsonl.contains("old"))
+        assertFalse(snapshot.telemetryJsonl.contains("before"))
+        assertFalse(snapshot.telemetryJsonl.contains("after"))
     }
 
     @Test
-    fun rejectsMalformedJsonWithoutRecordingIt() {
+    fun captureHasNoPreTriggerRollingHistoryAndCannotBeStartedTwice() {
         val capture = DiagnosticsCapture()
-        assertFalse(capture.record(1, "not json", "{}"))
+        assertTrue(capture.record(1, """{"n":1}""", "{}").not())
+        assertTrue(capture.begin(2))
+        assertFalse(capture.begin(3))
         assertEquals(0, capture.sampleCount())
+        assertNull(capture.finish(2)?.takeIf { it.sampleCount > 0 })
     }
 
     @Test
-    fun timestampRegressionStartsANewCaptureEpoch() {
+    fun rejectsMalformedJsonAndOutOfOrderSamples() {
         val capture = DiagnosticsCapture()
-        assertTrue(capture.record(2_000, """{"mode":"watch"}""", "{}"))
-        assertTrue(capture.record(1_000, """{"mode":"idle"}""", "{}"))
-        val rows = JSONObject(capture.exportJson(1_000)).getJSONArray("samples")
-        assertEquals(1, rows.length())
-        assertEquals("idle", rows.getJSONObject(0).getJSONObject("status").getString("mode"))
+        assertTrue(capture.begin(1_000))
+        assertFalse(capture.record(1_100, "not json", "{}"))
+        assertTrue(capture.record(1_200, """{"mode":"watch"}""", "{}"))
+        assertFalse(capture.record(1_150, """{"mode":"idle"}""", "{}"))
+        assertEquals(1, capture.finish(1_300)?.sampleCount)
     }
 
     @Test
-    fun sampleCapacityIsBounded() {
-        val capture = DiagnosticsCapture(windowNanos = 100_000, maxSamples = 3)
-        for (i in 1L..8L) capture.record(i, """{"n":$i}""", "{}")
+    fun sampleCapacityIsBoundedAndDropsAreReported() {
+        val capture = DiagnosticsCapture(durationNanos = 100_000, maxSamples = 3)
+        assertTrue(capture.begin(1))
+        for (i in 1L..4L) capture.record(i + 1, """{"n":$i}""", "{}")
         assertEquals(3, capture.sampleCount())
+        assertEquals(1L, capture.finish(10)?.droppedSamples)
+    }
+}
+
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35])
+class DiagnosticZipArchiveTest {
+    @Test
+    fun writesAllExpectedEntriesAndVerifierReadsThemToCompletion() {
+        val telemetry = """{"elapsed_realtime_ns":123}""".toByteArray()
+        val dongle = byteArrayOf(0, 1, 2, 3, -1)
+        val readme = "diagnostic readme".toByteArray()
+        val manifest = manifestFor(telemetry, dongle, readme)
+        val output = ByteArrayOutputStream()
+
+        DiagnosticZipArchive.write(output, manifest, telemetry, dongle, readme)
+        DiagnosticZipArchive.verify(ByteArrayInputStream(output.toByteArray()))
+
+        val entries = linkedMapOf<String, ByteArray>()
+        java.util.zip.ZipInputStream(ByteArrayInputStream(output.toByteArray())).use { zip ->
+            while (true) {
+                val entry = zip.nextEntry ?: break
+                entries[entry.name] = zip.readBytes()
+            }
+        }
+        assertEquals(setOf("manifest.json", "telemetry.jsonl", "dongle-output.bin", "README.txt"), entries.keys)
+        assertTrue(manifest.contentEquals(entries.getValue("manifest.json")))
+        assertTrue(telemetry.contentEquals(entries.getValue("telemetry.jsonl")))
+        assertTrue(dongle.contentEquals(entries.getValue("dongle-output.bin")))
+        assertTrue(readme.contentEquals(entries.getValue("README.txt")))
+    }
+
+    @Test
+    fun rejectsManifestWithIncorrectEntrySizes() {
+        val telemetry = "telemetry".toByteArray()
+        val dongle = byteArrayOf(1, 2, 3)
+        val readme = "readme".toByteArray()
+        val files = JSONObject()
+            .put("manifest.json", 1)
+            .put("telemetry.jsonl", telemetry.size)
+            .put("dongle-output.bin", dongle.size)
+            .put("README.txt", readme.size)
+        val manifest = JSONObject().put("schema", "fpvdroid.diagnostic.v1").put("files", files)
+        val output = ByteArrayOutputStream()
+        DiagnosticZipArchive.write(
+            output, manifest.toString().toByteArray(), telemetry, dongle, readme,
+        )
+        assertThrows(IOException::class.java) {
+            DiagnosticZipArchive.verify(ByteArrayInputStream(output.toByteArray()))
+        }
+    }
+
+    private fun manifestFor(telemetry: ByteArray, dongle: ByteArray, readme: ByteArray): ByteArray {
+        val files = JSONObject()
+            .put("manifest.json", 0)
+            .put("telemetry.jsonl", telemetry.size)
+            .put("dongle-output.bin", dongle.size)
+            .put("README.txt", readme.size)
+        val manifest = JSONObject().put("schema", "fpvdroid.diagnostic.v1").put("files", files)
+        var bytes = manifest.toString().toByteArray()
+        repeat(8) {
+            files.put("manifest.json", bytes.size)
+            val updated = manifest.toString().toByteArray()
+            bytes = updated
+        }
+        check(files.optInt("manifest.json") == bytes.size) { "manifest size did not stabilize" }
+        return bytes
+    }
+
+    @Test
+    fun rejectsMissingAndUnexpectedEntries() {
+        fun archive(vararg names: String): ByteArray {
+            val output = ByteArrayOutputStream()
+            ZipOutputStream(output).use { zip ->
+                names.forEachIndexed { index, name ->
+                    zip.putNextEntry(ZipEntry(name))
+                    zip.write(index)
+                    zip.closeEntry()
+                }
+            }
+            return output.toByteArray()
+        }
+
+        assertThrows(IOException::class.java) {
+            DiagnosticZipArchive.verify(ByteArrayInputStream(archive("manifest.json")))
+        }
+        assertThrows(IOException::class.java) {
+            DiagnosticZipArchive.verify(ByteArrayInputStream(archive(
+                "manifest.json", "telemetry.jsonl", "dongle-output.bin", "README.txt", "extra.txt",
+            )))
+        }
+    }
+
+    @Test
+    fun rejectsCorruptEntryCrc() {
+        val bytes = "crc-protected-data".toByteArray()
+        val crc = CRC32().apply { update(bytes) }.value
+        val output = ByteArrayOutputStream()
+        ZipOutputStream(output).use { zip ->
+            val entry = ZipEntry("manifest.json").apply {
+                method = ZipEntry.STORED
+                size = bytes.size.toLong()
+                compressedSize = bytes.size.toLong()
+                this.crc = crc
+            }
+            zip.putNextEntry(entry)
+            zip.write(bytes)
+            zip.closeEntry()
+        }
+        val corrupted = output.toByteArray()
+        val index = corrupted.indices.firstOrNull { start ->
+            start + bytes.size <= corrupted.size && bytes.indices.all { offset ->
+                corrupted[start + offset] == bytes[offset]
+            }
+        } ?: -1
+        assertTrue("stored payload must be present in archive", index >= 0)
+        corrupted[index] = (corrupted[index].toInt() xor 0x01).toByte()
+        assertThrows(java.util.zip.ZipException::class.java) {
+            DiagnosticZipArchive.verify(ByteArrayInputStream(corrupted))
+        }
+    }
+
+    @Test
+    fun pendingArchiveIsDeletedWhenWritingOrPublishingFails() {
+        var deletions = 0
+        assertThrows(IOException::class.java) {
+            DiagnosticArchiveTransaction.publish<String>(
+                writeAndVerify = { throw IOException("write failed") },
+                publish = { true },
+                deletePending = { deletions++ },
+            )
+        }
+        assertEquals(1, deletions)
+
+        assertThrows(IOException::class.java) {
+            DiagnosticArchiveTransaction.publish(
+                writeAndVerify = { "archive.zip" },
+                publish = { false },
+                deletePending = { deletions++ },
+            )
+        }
+        assertEquals(2, deletions)
+    }
+
+    @Test
+    fun successfulPublishKeepsArchiveAndPrunesOnlyBeyondRetentionLimit() {
+        var deletions = 0
+        val result = DiagnosticArchiveTransaction.publish(
+            writeAndVerify = { "archive.zip" },
+            publish = { true },
+            deletePending = { deletions++ },
+        )
+        assertEquals("archive.zip", result)
+        assertEquals(0, deletions)
+        assertEquals(listOf(2L, 1L), DiagnosticArchiveTransaction.idsToDelete((12L downTo 1L).toList(), 10))
+        assertEquals(emptyList<Long>(), DiagnosticArchiveTransaction.idsToDelete(listOf(3L, 2L), 10))
+    }
+
+    private fun <T : Throwable> assertThrows(type: Class<T>, block: () -> Unit) {
+        try {
+            block()
+            throw AssertionError("Expected ${type.simpleName}")
+        } catch (failure: Throwable) {
+            if (!type.isInstance(failure)) throw failure
+        }
+    }
+}
+
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35])
+class DiagnosticsSessionLifecycleTest {
+    @Test
+    fun activityRecreationCannotStartOrReplaceAnActiveNativeCapture() {
+        val context: Context = org.robolectric.RuntimeEnvironment.getApplication()
+        val firstActivity = org.robolectric.Robolectric.buildActivity(Activity::class.java).setup().get()
+        val recreatedActivity = org.robolectric.Robolectric.buildActivity(Activity::class.java).setup().get()
+        val starts = AtomicInteger()
+        val finishes = AtomicInteger()
+        val publishes = AtomicInteger()
+        val completed = CountDownLatch(1)
+        // Robolectric keeps Android elapsed realtime fixed on a HandlerThread; advance a
+        // monotonic test clock so the worker can reach the ten-second completion path.
+        val testClock = AtomicLong(1_000_000_000L)
+
+        DiagnosticsSession.attach(firstActivity)
+        assertTrue(DiagnosticsSession.start(
+            context = context,
+            diagnosticStart = { starts.incrementAndGet(); true },
+            status = { "{}" },
+            latency = { "{}" },
+            diagnosticFinish = { finishes.incrementAndGet(); byteArrayOf(1, 2, 3) },
+            droppedBanks = { 0L },
+            droppedBytes = { 0L },
+            sequenceGaps = { 0L },
+            log = {},
+            durationNanos = 1L,
+            pollIntervalMillis = 5L,
+            publishArchive = { _, _, _, _, _ -> publishes.incrementAndGet(); completed.countDown(); "test.zip" },
+            elapsedRealtimeNanos = { testClock.getAndAdd(50_000_000L) },
+        ))
+
+        // Mirrors Activity recreation: the new screen attaches while the process-owned worker keeps running.
+        DiagnosticsSession.detach(firstActivity)
+        DiagnosticsSession.attach(recreatedActivity)
+        assertFalse(DiagnosticsSession.start(
+            context = context,
+            diagnosticStart = { starts.incrementAndGet(); true },
+            status = { "{}" },
+            latency = { "{}" },
+            diagnosticFinish = { finishes.incrementAndGet(); byteArrayOf() },
+            droppedBanks = { 0L },
+            droppedBytes = { 0L },
+            sequenceGaps = { 0L },
+            log = {},
+            durationNanos = 120_000_000L,
+            pollIntervalMillis = 5L,
+            publishArchive = { _, _, _, _, _ -> publishes.incrementAndGet(); "unexpected.zip" },
+        ))
+
+        assertTrue("the original capture should finish", completed.await(5, TimeUnit.SECONDS))
+        assertEquals(1, starts.get())
+        assertEquals(1, finishes.get())
+        assertEquals(1, publishes.get())
+        DiagnosticsSession.detach(recreatedActivity)
+        firstActivity.finish()
+        recreatedActivity.finish()
     }
 }

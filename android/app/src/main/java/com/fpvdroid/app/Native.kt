@@ -91,6 +91,13 @@ interface Engine {
     fun setCardLabel(label: String)
     /** Debug: save the next [seconds] of watched IQ as [prefix].cs16 + .json. */
     fun record(seconds: Double, prefix: String)
+    /** Start a fresh ten-second packed dongle-bank capture; false when the radio is not open. */
+    fun diagnosticStart(): Boolean = false
+    /** Stop and return framed packed Bank.data records captured since diagnosticStart(). */
+    fun diagnosticFinish(): ByteArray = byteArrayOf()
+    fun diagnosticDropped(): Long = 0L
+    fun diagnosticDroppedBytes(): Long = 0L
+    fun diagnosticSequenceGaps(): Long = 0L
     /** What the radio says of itself, as JSON: [RadioStatus.parse] reads it. */
     fun status(): String
     /** Enable bounded decoder-line telemetry only while the optical diagnostic is running. */
@@ -180,6 +187,11 @@ object Native : Engine {
     external override fun setPreview(left: Int, top: Int, right: Int, bottom: Int, radius: Float)
     external override fun setCardLabel(label: String)
     external override fun record(seconds: Double, prefix: String)
+    external override fun diagnosticStart(): Boolean
+    external override fun diagnosticFinish(): ByteArray
+    external override fun diagnosticDropped(): Long
+    external override fun diagnosticDroppedBytes(): Long
+    external override fun diagnosticSequenceGaps(): Long
     external override fun status(): String
     external override fun setOpticalCapture(enabled: Boolean)
     external override fun opticalLines(maxRows: Int): String

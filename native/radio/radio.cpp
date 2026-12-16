@@ -137,7 +137,90 @@ FallbackPolicy::Stopped stopped_of(wsdr::RxGaveUp g) {
 
 Radio::Radio(FrameSink frames, LineSink lines) : _gate(std::move(frames)), _line_sink(std::move(lines)) {}
 
-Radio::~Radio() { close(); }
+Radio::~Radio() {
+  diagnostic_finish();
+  close();
+}
+
+bool Radio::diagnostic_start() {
+  {
+    std::lock_guard<std::mutex> state(_m);
+    if (!_open) return false;
+  }
+  std::lock_guard<std::mutex> lock(_diagnostic_m);
+  _diagnostic_active.store(false, std::memory_order_seq_cst);
+  while (_diagnostic_producers.load(std::memory_order_seq_cst) != 0)
+    std::this_thread::yield();
+  if (_diagnostic_writer.joinable()) _diagnostic_writer.join();
+  try {
+    _diagnostic_bytes.clear();
+    _diagnostic_bytes.reserve(kDiagnosticByteLimit);
+    _diagnostic_slots.resize(kDiagnosticSlots * kDiagnosticSlotBytes);
+  } catch (...) {
+    _diagnostic_bytes.clear();
+    _diagnostic_slots.clear();
+    return false;
+  }
+  _diagnostic_slot_lengths.fill(0);
+  _diagnostic_head.store(0, std::memory_order_relaxed);
+  _diagnostic_tail.store(0, std::memory_order_relaxed);
+  _diagnostic_dropped.store(0, std::memory_order_relaxed);
+  _diagnostic_dropped_bytes.store(0, std::memory_order_relaxed);
+  _diagnostic_sequence_gaps.store(0, std::memory_order_relaxed);
+  _diagnostic_output_full.store(false, std::memory_order_relaxed);
+  _diagnostic_have_saved = false;
+  const auto now = std::chrono::steady_clock::now().time_since_epoch();
+  const int64_t start_ns = std::chrono::duration_cast<std::chrono::nanoseconds>(now).count();
+  _diagnostic_start_ns.store(start_ns, std::memory_order_relaxed);
+  _diagnostic_end_ns.store(start_ns + 10'000'000'000LL, std::memory_order_relaxed);
+  _diagnostic_active.store(true, std::memory_order_seq_cst);
+  try {
+    _diagnostic_writer = std::thread([this] { diagnostic_writer_loop(); });
+  } catch (...) {
+    _diagnostic_active.store(false, std::memory_order_seq_cst);
+    return false;
+  }
+  return true;
+}
+
+std::vector<uint8_t> Radio::diagnostic_finish() {
+  std::lock_guard<std::mutex> lock(_diagnostic_m);
+  _diagnostic_active.store(false, std::memory_order_seq_cst);
+  while (_diagnostic_producers.load(std::memory_order_seq_cst) != 0)
+    std::this_thread::yield();
+  if (_diagnostic_writer.joinable()) _diagnostic_writer.join();
+  std::vector<uint8_t>().swap(_diagnostic_slots);
+  return std::move(_diagnostic_bytes);
+}
+
+void Radio::diagnostic_writer_loop() {
+  for (;;) {
+    const uint64_t tail = _diagnostic_tail.load(std::memory_order_relaxed);
+    const uint64_t head = _diagnostic_head.load(std::memory_order_acquire);
+    if (tail == head) {
+      if (!_diagnostic_active.load(std::memory_order_seq_cst) &&
+          _diagnostic_producers.load(std::memory_order_seq_cst) == 0) break;
+      std::this_thread::sleep_for(std::chrono::milliseconds(1));
+      continue;
+    }
+    const size_t slot = static_cast<size_t>(tail % kDiagnosticSlots);
+    const uint32_t length = _diagnostic_slot_lengths[slot];
+    if (length > 0 && length <= kDiagnosticSlotBytes &&
+        _diagnostic_bytes.size() <= kDiagnosticByteLimit &&
+        length <= kDiagnosticByteLimit - _diagnostic_bytes.size()) {
+      const uint8_t *begin = _diagnostic_slots.data() + slot * kDiagnosticSlotBytes;
+      _diagnostic_bytes.insert(_diagnostic_bytes.end(), begin, begin + length);
+    } else {
+      _diagnostic_dropped.fetch_add(1, std::memory_order_relaxed);
+      _diagnostic_dropped_bytes.fetch_add(length, std::memory_order_relaxed);
+      _diagnostic_output_full.store(true, std::memory_order_release);
+    }
+    _diagnostic_slot_lengths[slot] = 0;
+    _diagnostic_tail.store(tail + 1, std::memory_order_release);
+    if (_diagnostic_bytes.size() >= kDiagnosticByteLimit)
+      _diagnostic_output_full.store(true, std::memory_order_release);
+  }
+}
 
 bool Radio::is_open() const {
   std::lock_guard<std::mutex> l(_m);
@@ -271,6 +354,77 @@ void Radio::on_bank(const uint8_t *b, size_t n, const wsdr::BankMeta &m) {
       _dropped++;
     }
     _q.push_back(Bank{std::move(v), m.seq, m.gen, m.fs, m.centre_hz, m.shift_hz, t_sampled, m.gain_db});
+  }
+
+  // The USB callback only copies into a preallocated SPSC slot. A dedicated writer drains
+  // those slots into the bounded archive buffer; no disk I/O, allocation or mutex wait occurs here.
+  if (_diagnostic_active.load(std::memory_order_seq_cst)) {
+    _diagnostic_producers.fetch_add(1, std::memory_order_seq_cst);
+    if (_diagnostic_active.load(std::memory_order_seq_cst)) {
+      const int64_t now_ns = std::chrono::duration_cast<std::chrono::nanoseconds>(
+          std::chrono::steady_clock::now().time_since_epoch()).count();
+      const int64_t sampled_ns = static_cast<int64_t>(t_sampled * 1e9);
+      if (now_ns >= _diagnostic_end_ns.load(std::memory_order_relaxed)) {
+        _diagnostic_active.store(false, std::memory_order_seq_cst);
+      } else if (sampled_ns < _diagnostic_start_ns.load(std::memory_order_relaxed)) {
+        // A bank callback may have entered just before the button press and resumed afterwards.
+        // Its sample timestamp, not callback scheduling, defines whether it belongs to this session.
+      } else if (_diagnostic_output_full.load(std::memory_order_acquire)) {
+        _diagnostic_dropped.fetch_add(1, std::memory_order_relaxed);
+        _diagnostic_dropped_bytes.fetch_add(static_cast<uint64_t>(n) + 64, std::memory_order_relaxed);
+      } else if (n <= UINT32_MAX && n + 64 <= kDiagnosticSlotBytes) {
+        const uint64_t head = _diagnostic_head.load(std::memory_order_relaxed);
+        const uint64_t tail = _diagnostic_tail.load(std::memory_order_acquire);
+        if (head - tail >= kDiagnosticSlots) {
+          _diagnostic_dropped.fetch_add(1, std::memory_order_relaxed);
+          _diagnostic_dropped_bytes.fetch_add(static_cast<uint64_t>(n) + 64, std::memory_order_relaxed);
+        } else {
+          const size_t slot = static_cast<size_t>(head % kDiagnosticSlots);
+          uint8_t *record = _diagnostic_slots.data() + slot * kDiagnosticSlotBytes;
+          uint8_t header[64]{};
+          size_t at = 0;
+          uint32_t flags = 0;
+          if (_diagnostic_have_saved) {
+            if (m.gen != _diagnostic_last_saved_gen) {
+              flags |= 1u;
+              _diagnostic_sequence_gaps.fetch_add(1, std::memory_order_relaxed);
+            } else if (m.seq != _diagnostic_last_saved_seq + 1) {
+              flags |= 1u;
+              const uint64_t missing = m.seq > _diagnostic_last_saved_seq + 1
+                  ? m.seq - _diagnostic_last_saved_seq - 1 : 1;
+              _diagnostic_sequence_gaps.fetch_add(missing, std::memory_order_relaxed);
+            }
+          }
+          auto put = [&](const auto &value) {
+            std::memcpy(header + at, &value, sizeof(value));
+            at += sizeof(value);
+          };
+          const uint32_t magic = 0x50464453; // bytes "SDFP" on Android's little-endian targets
+          const uint16_t version = 1, header_size = sizeof(header);
+          const uint32_t payload_size = static_cast<uint32_t>(n);
+          const double fs = m.fs, centre_hz = m.centre_hz, shift_hz = m.shift_hz;
+          const float gain_db = static_cast<float>(m.gain_db);
+          put(magic); put(version); put(header_size); put(payload_size); put(m.gen); put(m.seq);
+          put(sampled_ns); put(fs); put(centre_hz); put(shift_hz); put(gain_db); put(flags);
+          if (at == sizeof(header)) {
+            std::memcpy(record, header, sizeof(header));
+            std::memcpy(record + sizeof(header), b, n);
+            _diagnostic_slot_lengths[slot] = static_cast<uint32_t>(sizeof(header) + n);
+            _diagnostic_last_saved_seq = m.seq;
+            _diagnostic_last_saved_gen = m.gen;
+            _diagnostic_have_saved = true;
+            _diagnostic_head.store(head + 1, std::memory_order_release);
+          } else {
+            _diagnostic_dropped.fetch_add(1, std::memory_order_relaxed);
+            _diagnostic_dropped_bytes.fetch_add(static_cast<uint64_t>(n) + 64, std::memory_order_relaxed);
+          }
+        }
+      } else {
+        _diagnostic_dropped.fetch_add(1, std::memory_order_relaxed);
+        _diagnostic_dropped_bytes.fetch_add(static_cast<uint64_t>(n) + 64, std::memory_order_relaxed);
+      }
+    }
+    _diagnostic_producers.fetch_sub(1, std::memory_order_seq_cst);
   }
   _banks++;
   _qcv.notify_one();
