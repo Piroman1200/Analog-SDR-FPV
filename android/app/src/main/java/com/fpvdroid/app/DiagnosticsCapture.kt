@@ -182,15 +182,18 @@ internal object DiagnosticsSession {
                 notifyUser("Capturing diagnostics for 10 seconds…")
                 lateinit var poll: Runnable
                 poll = Runnable {
-                    val now = elapsedRealtimeNanos()
-                    try {
-                        val statusJson = status()
-                        val latencyJson = latency()
-                        capture.record(now, statusJson, latencyJson)
-                    } catch (e: Exception) {
-                        capture.recordFailure(now, e)
-                        log("diagnostics: telemetry sample failed ($e)")
+                    val sampleTimestamp = elapsedRealtimeNanos()
+                    if (capture.isActive(sampleTimestamp)) {
+                        try {
+                            val statusJson = status()
+                            val latencyJson = latency()
+                            capture.record(sampleTimestamp, statusJson, latencyJson)
+                        } catch (e: Exception) {
+                            capture.recordFailure(sampleTimestamp, e)
+                            log("diagnostics: telemetry sample failed ($e)")
+                        }
                     }
+                    val now = elapsedRealtimeNanos()
                     if (capture.isActive(now)) {
                         val remainingNanos = capture.remainingNanos(now)
                         val remainingMillis = ((remainingNanos + 999_999L) / 1_000_000L).coerceAtLeast(1L)
