@@ -539,11 +539,9 @@ class MainActivity : Activity(), MenuView.Listener, UsbLink.Events {
                 }
             } finally {
                 diagnosticsHandler = null
+                val finishedThread = diagnosticsThread
                 diagnosticsThread = null
-                diagnosticsThread?.quitSafely()
-                handler.looper.thread.let { worker ->
-                    if (worker is HandlerThread) worker.quitSafely()
-                }
+                finishedThread?.quitSafely()
             }
         }
     }
