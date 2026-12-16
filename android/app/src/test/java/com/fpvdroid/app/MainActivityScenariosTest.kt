@@ -952,9 +952,7 @@ class MainActivityScenariosTest : AppHarness() {
         assertEquals(State.NO_ADAPTER, link.state)
 
         activity.onDiagnosticsExport()
-        waitUntil("diagnostic start attempt") { fake.count("diagnosticStart") == 1 }
-
-        assertEquals("native capture must be refused without an open receiver", 1, fake.count("diagnosticStart"))
+        assertEquals("native capture must not even be scheduled without an open receiver", 0, fake.count("diagnosticStart"))
         assertEquals("no export may be finalized when capture never started", 0, fake.count("diagnosticFinish"))
     }
 
