@@ -27,7 +27,7 @@ internal class OpticalCallbackGeneration {
 }
 
 /**
- * Opt-in optical target preview. The transparent lower-right aperture reveals the native live-video inset.
+ * Opt-in optical target preview. The transparent lower-left aperture reveals the native live-video inset.
  *
  * Captures a SurfaceFlinger present-fence signal for each target transition on API 35+ when available. If the
  * device cannot provide a valid fence, the same run falls back to the HWUI frame-commit proxy. Native code refuses
@@ -43,7 +43,7 @@ internal class OpticalLatencyOverlay(
     private val onFrameCommit: (white: Boolean, frameTimeNs: Long, presentationTimeNs: Long, presentFence: Boolean) -> Unit,
 ) : FrameLayout(context) {
     private val target = TargetView(context, onFrameCommit, ::completeRun, ::handleRunError)
-    private val instructions = "OPTICAL LOOPBACK TEST\nThe central target alternates between dark and light grey (not black/white); the rest of the screen stays neutral grey. This avoids full-screen flashes and reduces glare from a bright white field or reflections in a black screen. Do not use if photosensitive; stop at any time.\nPoint the camera at the scene containing the display. The surrounding room may remain visible; the target does not need to fill the camera view. Keep the camera still and ensure the target is visible. The lower-right live-video inset is masked from the target.\n\nFirst run automatically locates the changing target region within the decoded camera image. Each phase is bounded to 112 presented transitions. First-change timing is line-quantized; full-frame completion requires two adjacent opposite-parity fields. API 35+ uses a valid SurfaceFlinger present fence when available and falls back to an explicitly labelled HWUI frame-commit proxy if the fence is unavailable."
+    private val instructions = "OPTICAL LOOPBACK TEST\nThe full-screen target alternates black and white at a capped rate of no more than eight state changes per second. Do not use if photosensitive; stop at any time.\nAim the camera at the centre of the screen. Keep the target visible, avoid reflections and hold still. The lower-left live-video inset is masked from the target.\n\nFirst run automatically locates the changing target region within the decoded camera image. Each phase is bounded to 112 presented transitions. First-change timing is line-quantized; full-frame completion requires two adjacent opposite-parity fields. API 35+ uses a valid SurfaceFlinger present fence when available and falls back to an explicitly labelled HWUI frame-commit proxy if the fence is unavailable."
     private var captureSummary = "Decoder telemetry: waiting for decoded raster rows."
     @Volatile private var generation: Pair<Long, Long>? = null
     private var rowsSeen = 0L
@@ -609,17 +609,11 @@ internal class OpticalLatencyOverlay(
             val h = height.toFloat()
             // Isolate CLEAR to this view's layer so the native SurfaceView remains visible through the inset.
             val layer = canvas.saveLayer(0f, 0f, w, h, null)
-            canvas.drawColor(Color.rgb(128, 128, 128))
-            // Only the central target changes state. A neutral-grey surround avoids the
-            // full-screen luminance step that caused a visible flash and reflected ambient objects.
-            targetRect.set(w * 0.12f, h * 0.12f, w * 0.78f, h * 0.78f)
-            paint.style = Paint.Style.FILL
-            paint.color = if (white) Color.rgb(184, 184, 184) else Color.rgb(72, 72, 72)
-            canvas.drawRoundRect(targetRect, dp(12).toFloat(), dp(12).toFloat(), paint)
+            canvas.drawColor(if (white) Color.WHITE else Color.BLACK)
             val iw = min(w * 0.30f, h * 0.46f)
             val ih = iw * 9f / 16f
             val margin = dp(16)
-            inset.set(w - margin - iw, h - margin - ih, w - margin, h - margin)
+            inset.set(margin.toFloat(), h - margin - ih, margin + iw, h - margin)
             canvas.drawRoundRect(inset, dp(8).toFloat(), dp(8).toFloat(), clear)
             canvas.restoreToCount(layer)
 
@@ -628,7 +622,10 @@ internal class OpticalLatencyOverlay(
             paint.color = Color.WHITE
             canvas.drawRoundRect(inset, dp(8).toFloat(), dp(8).toFloat(), paint)
             paint.style = Paint.Style.FILL
-            paint.color = Color.WHITE
+            paint.color = if (white) Color.BLACK else Color.WHITE
+            paint.textSize = dp(16).toFloat()
+            canvas.drawText(if (running) "PRBS target preview" else "Static target", dp(18).toFloat(),
+                h - dp(22).toFloat(), paint)
         }
 
         private fun dp(value: Int) = (value * resources.displayMetrics.density + 0.5f).toInt()
