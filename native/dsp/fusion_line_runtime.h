@@ -51,7 +51,15 @@ struct FusionRuntimeDiagnostics {
   // Rolling one-second output contribution, refreshed on every process() call.
   uint64_t window_a_pixels = 0;
   uint64_t window_b_pixels = 0;
+  // no_output_rows is retained as a compatibility alias for real lost rows (not idle polls).
   uint64_t no_output_rows = 0;
+  uint64_t lost_rows = 0;
+  uint64_t idle_need_more_polls = 0;
+  uint64_t invalid_process_calls = 0;
+  uint64_t epoch_change_drops = 0;
+  uint64_t ineligible_source_consumes = 0;
+  uint64_t consume_pair_failures = 0;
+  uint64_t output_bounds_failures = 0;
   uint64_t registration_rejections = 0;
   uint64_t pair_rejections = 0;
   uint64_t stale_fallback_rejections = 0;
