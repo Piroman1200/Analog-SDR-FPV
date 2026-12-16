@@ -392,6 +392,10 @@ JNIEXPORT jlong JNICALL Java_com_fpvdroid_app_Native_diagnosticDropped(JNIEnv *,
   return g_radio ? static_cast<jlong>(g_radio->diagnostic_dropped()) : 0;
 }
 
+JNIEXPORT jlong JNICALL Java_com_fpvdroid_app_Native_diagnosticDroppedBytes(JNIEnv *, jclass) {
+  return g_radio ? static_cast<jlong>(g_radio->diagnostic_dropped_bytes()) : 0;
+}
+
 JNIEXPORT jlong JNICALL Java_com_fpvdroid_app_Native_diagnosticSequenceGaps(JNIEnv *, jclass) {
   return g_radio ? static_cast<jlong>(g_radio->diagnostic_sequence_gaps()) : 0;
 }
