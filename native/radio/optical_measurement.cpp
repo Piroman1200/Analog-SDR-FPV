@@ -63,8 +63,9 @@ bool OpticalMeasurement::record_presented(double presented_s, bool white, bool p
 void OpticalMeasurement::push_line(const OpticalLineSample &line) {
   ++_stats.lines_in;
   if ((line.flags & kRequired) != kRequired || (line.flags & kHoldover) || line.picture_row < 0 ||
-      line.picture_row >= kRows || !(line.source_line_time_s > 0) ||
-      !(line.row_completion_time_s >= line.source_line_time_s)) {
+      line.picture_row >= kRows || (line.field_parity != 0 && line.field_parity != 1) ||
+      !std::isfinite(line.source_line_time_s) || !std::isfinite(line.row_completion_time_s) ||
+      line.source_line_time_s <= 0 || line.row_completion_time_s < line.source_line_time_s) {
     ++_stats.rejected_observations;
     return;
   }
@@ -77,11 +78,23 @@ void OpticalMeasurement::push_line(const OpticalLineSample &line) {
   _source_set = true;
   _stream = line.input_stream_generation;
   _decoder = line.decoder_instance_generation;
+  if (!_fields.empty()) {
+    const Field &last = _fields.back();
+    if (line.field_sequence < last.sequence ||
+        (line.field_sequence == last.sequence && line.field_parity != last.parity)) {
+      ++_stats.rejected_observations;
+      return;
+    }
+  }
   if (_fields.empty() || _fields.back().sequence != line.field_sequence) {
     if (_fields.size() == kMaxFields) { ++_stats.rejected_observations; return; }
     _fields.push_back({line.field_sequence, line.field_parity});
   }
   const size_t c = cell(static_cast<int>(_fields.size()) - 1, line.picture_row);
+  if (_start[c] > 0) {  // A duplicated raster row must not overwrite an earlier observation.
+    ++_stats.rejected_observations;
+    return;
+  }
   _start[c] = line.source_line_time_s;
   _end[c] = line.row_completion_time_s;
   std::copy(line.luma.begin(), line.luma.end(), _luma.begin() + static_cast<long>(c * kBins));
