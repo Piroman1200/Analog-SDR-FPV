@@ -1,5 +1,7 @@
 package com.fpvdroid.app
 
+import android.app.Activity
+import android.content.Context
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -16,6 +18,10 @@ import java.util.zip.ZipOutputStream
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import androidx.test.core.app.ApplicationProvider
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
@@ -164,5 +170,63 @@ class DiagnosticZipArchiveTest {
         } catch (failure: Throwable) {
             if (!type.isInstance(failure)) throw failure
         }
+    }
+}
+
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35])
+class DiagnosticsSessionLifecycleTest {
+    @Test
+    fun activityRecreationCannotStartOrReplaceAnActiveNativeCapture() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val firstActivity = org.robolectric.Robolectric.buildActivity(Activity::class.java).setup().get()
+        val recreatedActivity = org.robolectric.Robolectric.buildActivity(Activity::class.java).setup().get()
+        val starts = AtomicInteger()
+        val finishes = AtomicInteger()
+        val publishes = AtomicInteger()
+        val completed = CountDownLatch(1)
+
+        DiagnosticsSession.attach(firstActivity)
+        assertTrue(DiagnosticsSession.start(
+            context = context,
+            diagnosticStart = { starts.incrementAndGet(); true },
+            status = { "{}" },
+            latency = { "{}" },
+            diagnosticFinish = { finishes.incrementAndGet(); byteArrayOf(1, 2, 3) },
+            droppedBanks = { 0L },
+            droppedBytes = { 0L },
+            sequenceGaps = { 0L },
+            log = {},
+            durationNanos = 120_000_000L,
+            pollIntervalMillis = 5L,
+            publishArchive = { _, _, _, _, _ -> publishes.incrementAndGet(); completed.countDown(); "test.zip" },
+        ))
+
+        // Mirrors Activity recreation: the new screen attaches while the process-owned worker keeps running.
+        DiagnosticsSession.detach(firstActivity)
+        DiagnosticsSession.attach(recreatedActivity)
+        assertFalse(DiagnosticsSession.start(
+            context = context,
+            diagnosticStart = { starts.incrementAndGet(); true },
+            status = { "{}" },
+            latency = { "{}" },
+            diagnosticFinish = { finishes.incrementAndGet(); byteArrayOf() },
+            droppedBanks = { 0L },
+            droppedBytes = { 0L },
+            sequenceGaps = { 0L },
+            log = {},
+            durationNanos = 120_000_000L,
+            pollIntervalMillis = 5L,
+            publishArchive = { _, _, _, _, _ -> publishes.incrementAndGet(); "unexpected.zip" },
+        ))
+
+        assertTrue("the original capture should finish", completed.await(5, TimeUnit.SECONDS))
+        assertEquals(1, starts.get())
+        assertEquals(1, finishes.get())
+        assertEquals(1, publishes.get())
+        DiagnosticsSession.detach(recreatedActivity)
+        firstActivity.finish()
+        recreatedActivity.finish()
     }
 }
