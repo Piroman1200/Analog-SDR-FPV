@@ -23,6 +23,7 @@ internal object DiagnosticZipExporter {
         snapshot: DiagnosticsCapture.Snapshot,
         dongleOutput: ByteArray,
         droppedBanks: Long,
+        sequenceGaps: Long,
     ): String {
         val stamp = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date())
         val filename = "SDR-FPV-diagnostic-$stamp.zip"
@@ -41,24 +42,29 @@ internal object DiagnosticZipExporter {
             .put("capture_duration_target_ms", 10_000)
             .put("capture_start_elapsed_realtime_ns", snapshot.startElapsedRealtimeNs)
             .put("capture_end_elapsed_realtime_ns", snapshot.endElapsedRealtimeNs)
+            .put("capture_start_wall_clock_ms", snapshot.startWallClockMs)
+            .put("capture_end_wall_clock_ms", snapshot.endWallClockMs)
             .put("clock", "Android SystemClock.elapsedRealtimeNanos; monotonic nanoseconds")
             .put("telemetry_schema", "JSONL: one timestamped status/latency sample per line")
             .put("dongle_output_format", "SDFP v1 framed packed Bank.data records; little-endian 60-byte header followed by payload")
             .put("dongle_output_header", JSONObject()
                 .put("magic_ascii", "SDFP")
                 .put("version", 1)
-                .put("header_bytes", 60)
+                .put("header_bytes", 64)
                 .put("fields", "magic:u32,version:u16,header_bytes:u16,payload_bytes:u32,generation:u32,sequence:u64,sampled_elapsed_ns:i64,sample_rate_hz:f64,hardware_centre_hz:f64,carrier_shift_hz:f64,gain_db:f32"))
             .put("telemetry_sample_count", snapshot.sampleCount)
             .put("telemetry_dropped_samples", snapshot.droppedSamples)
             .put("dongle_bank_drop_count", droppedBanks)
+            .put("dongle_sequence_gap_count", sequenceGaps)
             .put("dongle_output_bytes", dongleOutput.size)
             .put("dongle_output_truncated", droppedBanks > 0)
+            .put("dongle_output_sequence_gaps", sequenceGaps)
             .put("files", JSONObject()
-                .put("telemetry.jsonl", snapshot.telemetryJsonl.toByteArray(Charsets.UTF_8).size)
+                .put("telemetry.jsonl", (snapshot.telemetryJsonl + summaryLine(snapshot, droppedBanks, sequenceGaps, dongleOutput.size)).toByteArray(Charsets.UTF_8).size)
                 .put("dongle-output.bin", dongleOutput.size))
-            .put("limitations", "The binary contains packed Bank.data at the radio stream boundary, not USB transfer framing. USB errors/restarts and DSP/fusion/render counters are represented where exposed by status telemetry. The raw-bank payload is capped at 8 MiB; omitted whole banks are counted.")
+            .put("limitations", "The binary contains packed Bank.data at the radio stream boundary, not USB transfer framing. USB errors/restarts and DSP/fusion/render counters are represented where exposed by status telemetry. The raw-bank payload is capped at 8 MiB; omitted whole banks and sequence gaps are counted.")
             .toString(2)
+        val telemetry = snapshot.telemetryJsonl + summaryLine(snapshot, droppedBanks, sequenceGaps, dongleOutput.size)
         val readme = """
             fpvDROID ten-second diagnostic capture
 
@@ -96,7 +102,7 @@ internal object DiagnosticZipExporter {
             resolver.openOutputStream(uri, "w")?.use { raw ->
                 ZipOutputStream(BufferedOutputStream(raw)).use { zip ->
                     put(zip, "manifest.json", manifest.toByteArray(Charsets.UTF_8))
-                    put(zip, "telemetry.jsonl", snapshot.telemetryJsonl.toByteArray(Charsets.UTF_8))
+                    put(zip, "telemetry.jsonl", telemetry.toByteArray(Charsets.UTF_8))
                     put(zip, "dongle-output.bin", dongleOutput)
                     put(zip, "README.txt", readme.toByteArray(Charsets.UTF_8))
                     zip.finish()
@@ -129,6 +135,23 @@ internal object DiagnosticZipExporter {
             throw e
         }
     }
+
+    private fun summaryLine(
+        snapshot: DiagnosticsCapture.Snapshot,
+        droppedBanks: Long,
+        sequenceGaps: Long,
+        binaryBytes: Int,
+    ): String = JSONObject()
+        .put("event", "diagnostic_capture_summary")
+        .put("elapsed_realtime_start_ns", snapshot.startElapsedRealtimeNs)
+        .put("elapsed_realtime_end_ns", snapshot.endElapsedRealtimeNs)
+        .put("telemetry_sample_count", snapshot.sampleCount)
+        .put("telemetry_dropped_samples", snapshot.droppedSamples)
+        .put("dongle_bank_drop_count", droppedBanks)
+        .put("dongle_sequence_gap_count", sequenceGaps)
+        .put("dongle_output_bytes", binaryBytes)
+        .put("dongle_output_truncated", droppedBanks > 0)
+        .toString() + "\\n"
 
     private fun put(zip: ZipOutputStream, name: String, bytes: ByteArray) {
         zip.putNextEntry(ZipEntry(name))
