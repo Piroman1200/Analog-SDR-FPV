@@ -461,6 +461,10 @@ class MenuView(ctx: Context, private val s: Settings, private val on: Listener) 
         endPeek()
         val was = tab
         tab = to
+        // Settings can be refreshed while another page is active (or while the menu is closed).
+        // Re-read them whenever Spectrum becomes visible so its selected-frequency marker and controls
+        // cannot retain a stale channel-mode snapshot.
+        if (to == Tab.SPECTRUM) spectrumPage.sync()
         if ((was == Tab.SPECTRUM) != (to == Tab.SPECTRUM)) on.onSweep(to == Tab.SPECTRUM)
         val index = to.ordinal
         for ((i, t) in tabViews.withIndex()) {
