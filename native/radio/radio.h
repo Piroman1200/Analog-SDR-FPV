@@ -176,6 +176,9 @@ public:
   // Debug: save the next `seconds` of watched IQ as PREFIX.cs16 + PREFIX.json (kp_replay reads them), and path B
   // as PREFIX_b.cs16 (recording.h).
   void record(double seconds, const std::string &prefix) { _rec.request(seconds, prefix); }
+  bool diagnostic_start();
+  std::vector<uint8_t> diagnostic_finish();
+  uint64_t diagnostic_dropped() const { return _diagnostic_dropped.load(std::memory_order_relaxed); }
 
   // For the UI (polled); its "pilots" are the scan under way's, or the last one's, each with its "kind" ("analog",
   // "hdzero"). A watch has its "kind" too, and says of itself in the same keys whichever it is: "decode_load",
@@ -299,6 +302,11 @@ private:
   bool _dead = false;        // the DSP thread exited because the receiver stopped (cleared by open())
   bool _wedged = false;      // ... because the chip's C2H path wedged: only open() again recovers (RxGaveUp::Wedged)
   Recording _rec;  // record(): the DSP thread writes it, the request is for any thread
+  mutable std::mutex _diagnostic_m;
+  std::vector<uint8_t> _diagnostic_bytes;
+  std::atomic<bool> _diagnostic_active{false};
+  std::atomic<int64_t> _diagnostic_end_ns{0};
+  std::atomic<uint64_t> _diagnostic_dropped{0};
   Pilots _pilots;  // what the scan under way, or the last one, found (begin_scan empties it)
   BandPicture _band;  // what scans and sweeps have seen, and what sweeps have recognised in it (sweep.h)
   Sweep _sweep;       // the span and the passes of the sweep asked for last
