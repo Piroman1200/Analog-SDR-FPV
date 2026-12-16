@@ -164,13 +164,13 @@ bool Radio::diagnostic_start() {
   _diagnostic_slot_lengths.fill(0);
   _diagnostic_head.store(0, std::memory_order_relaxed);
   _diagnostic_tail.store(0, std::memory_order_relaxed);
-  _diagnostic_producers.store(0, std::memory_order_relaxed);
   _diagnostic_dropped.store(0, std::memory_order_relaxed);
   _diagnostic_sequence_gaps.store(0, std::memory_order_relaxed);
   _diagnostic_output_full.store(false, std::memory_order_relaxed);
   _diagnostic_have_saved = false;
   const auto now = std::chrono::steady_clock::now().time_since_epoch();
   const int64_t start_ns = std::chrono::duration_cast<std::chrono::nanoseconds>(now).count();
+  _diagnostic_start_ns.store(start_ns, std::memory_order_relaxed);
   _diagnostic_end_ns.store(start_ns + 10'000'000'000LL, std::memory_order_relaxed);
   _diagnostic_active.store(true, std::memory_order_seq_cst);
   try {
@@ -361,8 +361,12 @@ void Radio::on_bank(const uint8_t *b, size_t n, const wsdr::BankMeta &m) {
     if (_diagnostic_active.load(std::memory_order_seq_cst)) {
       const int64_t now_ns = std::chrono::duration_cast<std::chrono::nanoseconds>(
           std::chrono::steady_clock::now().time_since_epoch()).count();
+      const int64_t sampled_ns = static_cast<int64_t>(t_sampled * 1e9);
       if (now_ns >= _diagnostic_end_ns.load(std::memory_order_relaxed)) {
         _diagnostic_active.store(false, std::memory_order_seq_cst);
+      } else if (sampled_ns < _diagnostic_start_ns.load(std::memory_order_relaxed)) {
+        // A bank callback may have entered just before the button press and resumed afterwards.
+        // Its sample timestamp, not callback scheduling, defines whether it belongs to this session.
       } else if (_diagnostic_output_full.load(std::memory_order_acquire)) {
         _diagnostic_dropped.fetch_add(1, std::memory_order_relaxed);
       } else if (n <= UINT32_MAX && n + 64 <= kDiagnosticSlotBytes) {
@@ -394,7 +398,6 @@ void Radio::on_bank(const uint8_t *b, size_t n, const wsdr::BankMeta &m) {
           const uint32_t magic = 0x50464453; // bytes "SDFP" on Android's little-endian targets
           const uint16_t version = 1, header_size = sizeof(header);
           const uint32_t payload_size = static_cast<uint32_t>(n);
-          const int64_t sampled_ns = static_cast<int64_t>(t_sampled * 1e9);
           const double fs = m.fs, centre_hz = m.centre_hz, shift_hz = m.shift_hz;
           const float gain_db = static_cast<float>(m.gain_db);
           put(magic); put(version); put(header_size); put(payload_size); put(m.gen); put(m.seq);
