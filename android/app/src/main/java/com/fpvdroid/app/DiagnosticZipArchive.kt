@@ -2,12 +2,15 @@ package com.fpvdroid.app
 
 import java.io.BufferedInputStream
 import java.io.BufferedOutputStream
+import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
 import java.util.zip.ZipEntry
 import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
+import org.json.JSONException
+import org.json.JSONObject
 
 /** Pure ZIP codec shared by the MediaStore publisher and deterministic in-memory tests. */
 internal object DiagnosticZipArchive {
@@ -31,17 +34,44 @@ internal object DiagnosticZipArchive {
 
     fun verify(input: InputStream) {
         val found = linkedSetOf<String>()
+        val sizes = linkedMapOf<String, Long>()
+        var manifestBytes: ByteArray? = null
         ZipInputStream(BufferedInputStream(input)).use { zip ->
             val scratch = ByteArray(32 * 1024)
             while (true) {
                 val entry = zip.nextEntry ?: break
                 if (!expectedEntries.contains(entry.name) || !found.add(entry.name))
                     throw IOException("Unexpected or duplicate ZIP entry: ${entry.name}")
-                while (zip.read(scratch) >= 0) { /* consume to validate CRC */ }
-                zip.closeEntry()
+                val manifest = if (entry.name == "manifest.json") ByteArrayOutputStream() else null
+                var length = 0L
+                while (true) {
+                    val count = zip.read(scratch)
+                    if (count < 0) break
+                    if (count == 0) continue
+                    length += count
+                    manifest?.write(scratch, 0, count)
+                }
+                zip.closeEntry() // reaching EOF validates the entry CRC
+                sizes[entry.name] = length
+                if (manifest != null) manifestBytes = manifest.toByteArray()
             }
         }
         if (found != expectedEntries) throw IOException("Diagnostic archive is incomplete: $found")
+        val files = try {
+            JSONObject(String(manifestBytes ?: throw IOException("Archive has no manifest"), Charsets.UTF_8))
+                .getJSONObject("files")
+        } catch (e: JSONException) {
+            throw IOException("Diagnostic manifest has no valid file-size table", e)
+        }
+        val declaredNames = linkedSetOf<String>()
+        val keys = files.keys()
+        while (keys.hasNext()) declaredNames += keys.next()
+        if (declaredNames != expectedEntries)
+            throw IOException("Diagnostic manifest file list does not match archive entries")
+        for (name in expectedEntries) {
+            if (files.optLong(name, Long.MIN_VALUE) != sizes[name])
+                throw IOException("Diagnostic manifest size mismatch for $name")
+        }
     }
 
     private fun put(zip: ZipOutputStream, name: String, bytes: ByteArray) {
