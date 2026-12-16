@@ -57,8 +57,10 @@ bool FusionLineRuntime::copy_candidate(const Candidate &c, std::span<uint32_t> o
 void FusionLineRuntime::remember_output(const FusionRuntimeResult &result,
                                         std::span<const uint32_t> pixels,
                                         bool from_b) noexcept {
+  if (result.output == FusionRuntimeOutput::None || result.width <= 0 ||
       result.width > kFusionLineMaxWidth || pixels.size() < static_cast<std::size_t>(result.width)) return;
   std::copy_n(pixels.begin(), result.width, _last_output_pixels.begin());
+  _last_output_result = result;
   _last_output_from_b = from_b;
   _has_last_output = true;
 }
@@ -73,6 +75,8 @@ bool FusionLineRuntime::hold_previous_row(const FusionRuntimeResult &next_row, d
       next_row.field_sequence != _last_output_result.field_sequence ||
       next_row.input_generation != _last_output_result.input_generation ||
       next_row.decoder_generation != _last_output_result.decoder_generation ||
+      next_row.picture_row != _last_output_result.picture_row + 1 ||
+      !std::isfinite(next_row.source_time_seconds) ||
       !std::isfinite(_last_output_result.source_time_seconds) ||
       !std::isfinite(now) || now < _last_output_result.source_time_seconds ||
       output.size() < static_cast<std::size_t>(next_row.width)) return false;
