@@ -98,26 +98,24 @@ internal object DiagnosticZipExporter {
         val resolver = context.contentResolver
         val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
             ?: throw IOException("Downloads provider refused to create the archive")
-        try {
-            resolver.openOutputStream(uri, "w")?.use { raw ->
-                DiagnosticZipArchive.write(raw, manifestBytes, telemetryBytes, dongleOutput, readmeBytes)
-            } ?: throw IOException("Downloads provider returned no output stream")
+        val published = ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }
+        val result = DiagnosticArchiveTransaction.publish(
+            writeAndVerify = {
+                resolver.openOutputStream(uri, "w")?.use { raw ->
+                    DiagnosticZipArchive.write(raw, manifestBytes, telemetryBytes, dongleOutput, readmeBytes)
+                } ?: throw IOException("Downloads provider returned no output stream")
 
-            resolver.openInputStream(uri)?.use { input ->
-                DiagnosticZipArchive.verify(input)
-            } ?: throw IOException("Cannot verify the completed archive")
-
-            val published = ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }
-            if (resolver.update(uri, published, null, null) != 1)
-                throw IOException("Downloads provider did not publish the verified archive")
-            // Retain the ten newest archives created by this feature; pruning runs only after
-            // the new archive is fully verified and visible in Downloads.
-            runCatching { pruneOldCaptures(context, keep = 10) }
-            return "Downloads/$filename"
-        } catch (e: Exception) {
-            runCatching { resolver.delete(uri, null, null) }
-            throw e
-        }
+                resolver.openInputStream(uri)?.use { input ->
+                    DiagnosticZipArchive.verify(input)
+                } ?: throw IOException("Cannot verify the completed archive")
+                filename
+            },
+            publish = { resolver.update(uri, published, null, null) == 1 },
+            deletePending = { resolver.delete(uri, null, null) },
+        )
+        // Retain the ten newest archives; pruning runs only after the new archive is verified and visible.
+        runCatching { pruneOldCaptures(context, keep = 10) }
+        return "Downloads/$result"
     }
 
     private fun pruneOldCaptures(context: Context, keep: Int) {
@@ -132,7 +130,7 @@ internal object DiagnosticZipExporter {
         )?.use { cursor ->
             while (cursor.moveToNext()) ids += cursor.getLong(0)
         } ?: return
-        ids.drop(keep).forEach { id ->
+        DiagnosticArchiveTransaction.idsToDelete(ids, keep).forEach { id ->
             resolver.delete(ContentUris.withAppendedId(MediaStore.Downloads.EXTERNAL_CONTENT_URI, id), null, null)
         }
     }
