@@ -150,6 +150,15 @@ class RadioStatusTest {
     }
 
     @Test
+    fun cumulativeFusionContributionIsUsedWhenRollingWindowIsEmpty() {
+        val fusion = RadioStatus.parse("""{"fusion":{"active":true,"fused_a_pixels":650,"fused_b_pixels":350,"fallback_a_pixels":100,"fallback_b_pixels":100,"window_a_pixels":0,"window_b_pixels":0}}""").fusion!!
+        assertEquals(null, fusion.contributionAPercent)
+        assertEquals(null, fusion.contributionBPercent)
+        assertEquals(62.5, fusion.totalContributionAPercent!!, 0.001)
+        assertEquals(37.5, fusion.totalContributionBPercent!!, 0.001)
+    }
+
+    @Test
     fun antennaRssiUsesTheNativeUnavailableFloorExactly() {
         val antennas = RadioStatus.parse("""{"antennas":{"snr_a":-90.0,"snr_b":-89.9,"snr_c":-99.0}}""").antennas!!
         assertEquals(null, antennas.snrA)
