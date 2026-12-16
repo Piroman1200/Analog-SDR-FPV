@@ -70,6 +70,10 @@ bool test_wait_then_single_source_fallback() {
   if (!check(early.output == kp::fusion::FusionRuntimeOutput::None,
              "wait briefly for the other channel")) return false;
 
+  if (!check(runtime.diagnostics().idle_need_more_polls == 1 &&
+             runtime.diagnostics().no_output_rows == 0,
+             "idle NeedMore polling is not reported as a lost video row")) return false;
+
   auto late = runtime.process(0.005, output);
   if (!check(late.output == kp::fusion::FusionRuntimeOutput::SingleB,
              "fallback to B after bounded pairing wait")) return false;
@@ -304,8 +308,11 @@ bool test_live_clock_acquisition_drains_not_yet_locked_matching_rows() {
   if (!check(runtime.queue_depth_a() == 0 && runtime.queue_depth_b() == 0,
              "unlocked matching rows are consumed so they cannot pin both queues")) return false;
   return check(runtime.diagnostics().clock_observations == 0 &&
-               runtime.diagnostics().clock_rejections == 1,
-               "unlocked matching rows are drained but rejected as clock observations");
+               runtime.diagnostics().clock_rejections == 1 &&
+               runtime.diagnostics().ineligible_source_consumes == 1 &&
+               runtime.diagnostics().lost_rows == 1 &&
+               runtime.diagnostics().no_output_rows == 1,
+               "unlocked matching rows are diagnosed as real ineligible-source row loss");
 }
 
 bool test_unlocked_live_clock_uses_b_fallback() {
