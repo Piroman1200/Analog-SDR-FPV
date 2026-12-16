@@ -51,8 +51,8 @@ internal class DiagnosticsCapture(
         val end = endNanos ?: return false
         if (elapsedRealtimeNanos < start || elapsedRealtimeNanos > end ||
             elapsedRealtimeNanos < lastTimestampNanos) return false
-        val status = try { JSONObject(statusJson) } catch (_: JSONException) { return false }
-        val latency = try { JSONObject(latencyJson) } catch (_: JSONException) { return false }
+        val status = parseTelemetryObject(statusJson)
+        val latency = parseTelemetryObject(latencyJson)
         lastTimestampNanos = elapsedRealtimeNanos
         telemetry.append(
             JSONObject()
@@ -63,6 +63,30 @@ internal class DiagnosticsCapture(
         ).append('\n')
         sampleCount++
         return true
+    }
+
+    @Synchronized
+    fun recordFailure(elapsedRealtimeNanos: Long, failure: Throwable): Boolean {
+        val start = startNanos ?: return false
+        val end = endNanos ?: return false
+        if (elapsedRealtimeNanos < start || elapsedRealtimeNanos > end ||
+            elapsedRealtimeNanos < lastTimestampNanos) return false
+        lastTimestampNanos = elapsedRealtimeNanos
+        telemetry.append(
+            JSONObject()
+                .put("elapsed_realtime_ns", elapsedRealtimeNanos)
+                .put("event", "telemetry_sample_error")
+                .put("error", failure.toString())
+                .toString()
+        ).append('\n')
+        sampleCount++
+        return true
+    }
+
+    private fun parseTelemetryObject(value: String): JSONObject = try {
+        JSONObject(value)
+    } catch (failure: JSONException) {
+        JSONObject().put("_raw_unparsed_json", value).put("_parse_error", failure.toString())
     }
 
     @Synchronized
@@ -91,8 +115,10 @@ internal class DiagnosticsCapture(
     fun sampleCount(): Int = sampleCount
 
     @Synchronized
-    fun remainingNanos(nowElapsedRealtimeNanos: Long): Long =
-        ((endNanos ?: return 0L) - nowElapsedRealtimeNanos).coerceAtLeast(0L)
+    fun remainingNanos(nowElapsedRealtimeNanos: Long): Long {
+        val end = endNanos ?: return 0L
+        return (end - nowElapsedRealtimeNanos).coerceAtLeast(0L)
+    }
 
     companion object {
         const val DURATION_NANOS = 10_000_000_000L
@@ -158,8 +184,11 @@ internal object DiagnosticsSession {
                 poll = Runnable {
                     val now = elapsedRealtimeNanos()
                     try {
-                        capture.record(now, status(), latency())
+                        val statusJson = status()
+                        val latencyJson = latency()
+                        capture.record(now, statusJson, latencyJson)
                     } catch (e: Exception) {
+                        capture.recordFailure(now, e)
                         log("diagnostics: telemetry sample failed ($e)")
                     }
                     if (capture.isActive(now)) {
