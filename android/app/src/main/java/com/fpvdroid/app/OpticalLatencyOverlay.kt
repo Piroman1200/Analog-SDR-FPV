@@ -98,13 +98,10 @@ internal class OpticalLatencyOverlay(
                 return@setOnClickListener
             }
             setRunUi(active = true)
-            rate.isEnabled = false
-            rate.alpha = 0.65f
             telemetryOption.isEnabled = false
             target.startSequence()
         }
     }
-    private var slowRate = false
     private val exit = TextView(context).apply {
         text = "Exit test"
         textSize = 14f
@@ -141,30 +138,12 @@ internal class OpticalLatencyOverlay(
         addView(start, LinearLayout.LayoutParams(-2, -2))
         addView(exit, LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(8) })
     }
-    private val rate = TextView(context).apply {
-        text = "Rate: Standard (≤8 changes/s)"
-        textSize = 14f
-        setTextColor(Color.WHITE)
-        gravity = android.view.Gravity.CENTER
-        setPadding(dp(14), dp(10), dp(14), dp(10))
-        setBackgroundColor(0xCC303840.toInt())
-        isClickable = true
-        isFocusable = true
-        setOnClickListener {
-            if (!isEnabled) return@setOnClickListener
-            slowRate = !slowRate
-            target.setSlowRate(slowRate)
-            text = if (slowRate) "Rate: Slow (≤4 changes/s)" else "Rate: Standard (≤8 changes/s)"
-        }
-    }
     init {
         isClickable = true
         addView(target, LayoutParams(-1, -1))
         addView(status, LayoutParams(-1, -2, android.view.Gravity.TOP))
         addView(controls, LayoutParams(-2, -2, android.view.Gravity.BOTTOM or android.view.Gravity.END)
             .apply { rightMargin = dp(16); bottomMargin = dp(18) })
-        addView(rate, LayoutParams(-2, -2, android.view.Gravity.BOTTOM or android.view.Gravity.END)
-            .apply { rightMargin = dp(16); bottomMargin = controlsMinimumHeight() + dp(26) })
         addView(telemetryOption, LayoutParams(-2, -2, android.view.Gravity.BOTTOM or android.view.Gravity.END)
             .apply { rightMargin = dp(16); bottomMargin = controlsMinimumHeight() + dp(26) + dp(48) })
     }
@@ -172,7 +151,6 @@ internal class OpticalLatencyOverlay(
     private fun setRunUi(active: Boolean) {
         status.visibility = if (active) GONE else VISIBLE
         start.text = if (active) "Cancel" else "Start"
-        rate.visibility = if (active) GONE else VISIBLE
         telemetryOption.isEnabled = !active
         telemetryOption.visibility = if (active) GONE else VISIBLE
         exit.text = "Exit test"
@@ -189,8 +167,6 @@ internal class OpticalLatencyOverlay(
             latencyTelemetryBytes = 0
         }
         showRunResult("Test cancelled. No latency result was exported.")
-        rate.isEnabled = true
-        rate.alpha = 1f
         telemetryOption.isEnabled = true
     }
 
@@ -216,8 +192,6 @@ internal class OpticalLatencyOverlay(
         start.setTextColor(Skin.ON_LIGHT)
         start.isEnabled = true
         start.alpha = 1f
-        rate.isEnabled = true
-        rate.alpha = 1f
         telemetryOption.isEnabled = true
     }
 
@@ -282,8 +256,6 @@ internal class OpticalLatencyOverlay(
         start.setTextColor(Skin.ON_LIGHT)
         start.isEnabled = true
         start.alpha = 1f
-        rate.isEnabled = true
-        rate.alpha = 1f
         telemetryOption.isEnabled = true
         val telemetry = if (saveTelemetry) synchronized(latencyTelemetry) {
             latencyTelemetry.joinToString(separator = "", postfix = "")
@@ -371,7 +343,6 @@ internal class OpticalLatencyOverlay(
         private var white = false
         private var running = false
         val isRunning: Boolean get() = running
-        private var slowRate = false
         private var rng = 0x6D2B79F5
         private var acceptedTransitions = 0
         private val callbackGeneration = OpticalCallbackGeneration()
@@ -409,7 +380,7 @@ internal class OpticalLatencyOverlay(
                     // semantics identical to the native uint32_t implementation.
                     val holdRandom = nextRandom()
                     val baseHoldMs = 125L + ((holdRandom.toLong() and 0xffffffffL) % 73L)
-                    val holdMs = if (slowRate) baseHoldMs * 2L else baseHoldMs
+                    val holdMs = baseHoldMs
                     val nextWhite = (nextRandom() and 1) != 0
                     if (nextWhite == white) {
                         scheduleNext(holdMs) // same-state dwell: no display transition to timestamp
@@ -516,10 +487,6 @@ internal class OpticalLatencyOverlay(
 
         private fun scheduleNext(holdMs: Long) {
             if (running) handler.postDelayed(transition, holdMs)
-        }
-
-        fun setSlowRate(slow: Boolean) {
-            if (!running) slowRate = slow
         }
 
         fun startSequence() {
