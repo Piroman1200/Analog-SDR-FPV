@@ -93,6 +93,15 @@ class RadioStatus private constructor(s: JSONObject) {
         val contributionTotalPixels: Double = contributionAPixels + contributionBPixels
         val contributionAPercent: Double? = if (contributionTotalPixels > 0.0) contributionAPixels * 100.0 / contributionTotalPixels else null
         val contributionBPercent: Double? = if (contributionTotalPixels > 0.0) contributionBPixels * 100.0 / contributionTotalPixels else null
+        // The rolling window can be empty during startup or after an output pause. Retain the
+        // measured cumulative output attribution as a separately labelled fallback.
+        val totalContributionAPixels = fusedAPixels + fallbackAPixels
+        val totalContributionBPixels = fusedBPixels + fallbackBPixels
+        val totalContributionPixels = totalContributionAPixels + totalContributionBPixels
+        val totalContributionAPercent: Double? = if (totalContributionPixels > 0L)
+            totalContributionAPixels.toDouble() * 100.0 / totalContributionPixels.toDouble() else null
+        val totalContributionBPercent: Double? = if (totalContributionPixels > 0L)
+            totalContributionBPixels.toDouble() * 100.0 / totalContributionPixels.toDouble() else null
         val pairRejections = o.optLong("pair_rejections").coerceAtLeast(0L)
         val skewRejections = o.optLong("skew_rejections").coerceAtLeast(0L)
         val mismatchRejections = o.optLong("mismatch_rejections").coerceAtLeast(0L)
@@ -214,8 +223,11 @@ class RadioStatus private constructor(s: JSONObject) {
      * busy: the radio's measure of the phone not keeping up (0 when not watching).
      */
     val lateBusy = s.optLong("late_busy")
-    /** The busier of the two processing threads, 0..1 of its time. */
-    val load = maxOf(s.num("dsp_load"), s.num("decode_load"))
+    /** Individual native processing-thread loads, each 0..1 of that thread's time. */
+    val dspLoad = s.num("dsp_load")
+    val decodeLoad = s.num("decode_load")
+    /** The busier of the two processing threads; the keep-up threshold applies to this value. */
+    val load = maxOf(dspLoad, decodeLoad)
 
     // the watch
     val watchHz = s.num("watch_hz")

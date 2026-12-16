@@ -1005,7 +1005,7 @@ class MainActivity : Activity(), MenuView.Listener, UsbLink.Events {
             if (st.watchMsps > 0) append(" · %.0f MS/s".format(st.watchMsps))
             if (st.fallback) append(" (40 kept dropping out)")
             if (st.watchMsps > 0 && st.gainAuto) append(" · gain %.0f dB".format(st.gainDb))
-            append(" · processing %.0f%%".format(st.load * 100))
+            append(" · DSP %.0f%% / decode %.0f%%".format(st.dspLoad * 100, st.decodeLoad * 100))
             append(" · $dropped dropped · ${st.restarts} restarts")
             if (overloaded) keepingUp.triggerReason?.let { append("\nKeep-up trigger: $it") }
             if (mode == Mode.WATCH && locked) pictureDelay()?.let {
@@ -1015,7 +1015,9 @@ class MainActivity : Activity(), MenuView.Listener, UsbLink.Events {
                 append("\nFusion: ${f.fusedRows} fused · ${f.fallbackARows + f.fallbackBRows} fallback")
                 if (f.contributionAPercent != null && f.contributionBPercent != null) {
                     append("\nFusion output contribution (last ${f.contributionWindowMs} ms): A ${"%.1f".format(f.contributionAPercent)}% / B ${"%.1f".format(f.contributionBPercent)}%")
-                } else append("\nFusion output contribution: N/A (no output pixels yet)")
+                } else if (f.totalContributionAPercent != null && f.totalContributionBPercent != null) {
+                    append("\nFusion output contribution (since runtime start): A ${"%.1f".format(f.totalContributionAPercent)}% / B ${"%.1f".format(f.totalContributionBPercent)}%")
+                } else append("\nFusion output contribution: awaiting first attributed output row")
                 append(" · ${f.clockState} · queues ${f.queueA}/${f.queueB}")
                 append(" · queue high-water ${f.queueHighWaterA}/${f.queueHighWaterB}")
                 if (f.lastOverflowTimeANs > 0L || f.lastOverflowTimeBNs > 0L) {
@@ -1166,7 +1168,7 @@ class MainActivity : Activity(), MenuView.Listener, UsbLink.Events {
         val videoInfo = listOfNotNull(signal, standard, fps).joinToString("  ·  ")
         if (videoInfo.isNotEmpty()) lines += videoInfo
 
-        val cpu = processCpuPercent()?.let { "CPU %.0f%%".format(java.util.Locale.US, it) } ?: "CPU --"
+        val cpu = processCpuPercent()?.let { "Process CPU %.0f%%".format(java.util.Locale.US, it) } ?: "Process CPU --"
         val memory = processMemoryMb()?.let { "RAM %.0f MB".format(java.util.Locale.US, it) } ?: "RAM --"
         lines += "$cpu  ·  $memory"
 

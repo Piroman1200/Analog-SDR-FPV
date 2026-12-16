@@ -41,6 +41,14 @@ class RadioStatusTest {
     }
 
     @Test
+    fun dspAndDecodeLoadsAreReportedSeparatelyAndKeepUpUsesTheHigherLoad() {
+        val status = RadioStatus.parse("""{"dsp_load":0.25,"decode_load":0.96}""")
+        assertEquals(0.25, status.dspLoad, 0.001)
+        assertEquals(0.96, status.decodeLoad, 0.001)
+        assertEquals(0.96, status.load, 0.001)
+    }
+
+    @Test
     fun fusionDiagnosticsAreParsedAndSanitized() {
         val status = RadioStatus.parse("""{"fusion":{
             "active":true,"clock_state":"locked","queue_a":3,"queue_b":2,"queue_high_water_a":8,"queue_high_water_b":6,"last_overflow_time_a_ns":123456789,"last_overflow_time_b_ns":0,"counter_scope":"since_fusion_runtime_start","registration_confidence_scope":"last_registration_observation","overflow_a":4,"overflow_b":0,
@@ -147,6 +155,15 @@ class RadioStatusTest {
         assertEquals(62.5, fusion.contributionAPercent!!, 0.001)
         assertEquals(1000L, fusion.contributionWindowMs)
         assertEquals(37.5, fusion.contributionBPercent!!, 0.001)
+    }
+
+    @Test
+    fun cumulativeFusionContributionIsUsedWhenRollingWindowIsEmpty() {
+        val fusion = RadioStatus.parse("""{"fusion":{"active":true,"fused_a_pixels":650,"fused_b_pixels":350,"fallback_a_pixels":100,"fallback_b_pixels":100,"window_a_pixels":0,"window_b_pixels":0}}""").fusion!!
+        assertEquals(null, fusion.contributionAPercent)
+        assertEquals(null, fusion.contributionBPercent)
+        assertEquals(62.5, fusion.totalContributionAPercent!!, 0.001)
+        assertEquals(37.5, fusion.totalContributionBPercent!!, 0.001)
     }
 
     @Test

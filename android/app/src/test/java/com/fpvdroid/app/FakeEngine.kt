@@ -103,6 +103,7 @@ class FakeEngine : Engine {
     /** How many of those the radio holds against the watch now running ("late_busy": its last 5 s, lost while busy). */
     var lateBusy = 0L
     var dspLoad = 0.3
+    var decodeLoad = 0.3
     /** The antennas in the status: "diversity" as Radio::status_json names it, and on "best" the one in use (0 A, 1 B). */
     var diversity = "off"
     var activeAntenna = 0
@@ -385,7 +386,7 @@ class FakeEngine : Engine {
         o.put("decode_dropped", decodeDropped)
         o.put("restarts", 0)
         o.put("dsp_load", dspLoad)
-        o.put("decode_load", dspLoad)
+        o.put("decode_load", decodeLoad)
         o.put("watch_msps", if (mode == "watch") 40 else 0)
         o.put("fallback", false)
         o.put("dead", dead || wedged)
