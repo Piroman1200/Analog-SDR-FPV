@@ -62,6 +62,9 @@ internal class OpticalLatencyOverlay(
     private var runStartedWallClockMs = 0L
     @Volatile private var saveTelemetry = false
     private val latencyTelemetry = ArrayList<String>(1024)
+    private var latencyTelemetryBytes = 0
+    private val maxLatencyTelemetryBytes = 2 * 1024 * 1024
+    private val maxLatencyTelemetryRecordBytes = 64 * 1024
     private val status = TextView(context).apply {
         text = "$instructions\n\n$captureSummary"
         setTextColor(Color.WHITE)
@@ -84,7 +87,10 @@ internal class OpticalLatencyOverlay(
                 return@setOnClickListener
             }
             resultDisplayed = false
-            synchronized(latencyTelemetry) { latencyTelemetry.clear() }
+            synchronized(latencyTelemetry) {
+                latencyTelemetry.clear()
+                latencyTelemetryBytes = 0
+            }
             runStartedWallClockMs = System.currentTimeMillis()
             if (!onStartMeasurement()) {
                 captureSummary = "The native measurement could not start."
@@ -178,7 +184,10 @@ internal class OpticalLatencyOverlay(
         target.stopSequence()
         onAbortMeasurement()
         resultDisplayed = true
-        synchronized(latencyTelemetry) { latencyTelemetry.clear() }
+        synchronized(latencyTelemetry) {
+            latencyTelemetry.clear()
+            latencyTelemetryBytes = 0
+        }
         showRunResult("Test cancelled. No latency result was exported.")
         rate.isEnabled = true
         rate.alpha = 1f
@@ -285,8 +294,17 @@ internal class OpticalLatencyOverlay(
 
     /** Update bounded decoder telemetry; never infer a result from telemetry counts alone. */
     fun updateCapture(json: String) {
-        if (saveTelemetry && target.isRunning) synchronized(latencyTelemetry) {
-            if (latencyTelemetry.size < 1024) latencyTelemetry.add(JSONObject(json).toString() + "\n")
+        if (saveTelemetry && target.isRunning) {
+            // Bound both record count and encoded bytes: a count-only cap can still retain
+            // arbitrarily large JSON batches and turn optional diagnostics into memory pressure.
+            val record = JSONObject(json).toString() + "\n"
+            val recordBytes = record.toByteArray(Charsets.UTF_8).size
+            if (recordBytes <= maxLatencyTelemetryRecordBytes) synchronized(latencyTelemetry) {
+                if (latencyTelemetry.size < 1024 && latencyTelemetryBytes + recordBytes <= maxLatencyTelemetryBytes) {
+                    latencyTelemetry.add(record)
+                    latencyTelemetryBytes += recordBytes
+                }
+            }
         }
         val root = JSONObject(json)
         val rows = root.optJSONArray("rows")
