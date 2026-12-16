@@ -590,10 +590,6 @@ internal class OpticalLatencyOverlay(
             paint.color = Color.WHITE
             canvas.drawRoundRect(inset, dp(8).toFloat(), dp(8).toFloat(), paint)
             paint.style = Paint.Style.FILL
-            paint.color = if (white) Color.BLACK else Color.WHITE
-            paint.textSize = dp(16).toFloat()
-            canvas.drawText(if (running) "PRBS target preview" else "Static target", dp(18).toFloat(),
-                h - dp(22).toFloat(), paint)
         }
 
         private fun dp(value: Int) = (value * resources.displayMetrics.density + 0.5f).toInt()
