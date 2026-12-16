@@ -301,6 +301,74 @@ bool full_frame_mode_waits_for_complete_field() {
                std::abs(times.t_last - (1.0 + 241 * 0.000064)) < 1e-9,
                "publish one complete frame with first/last row timestamps");
 }
+
+bool small_gaps_are_filled_and_field_completes() {
+  kp::fusion::FusionFieldAssembler assembler;
+  assembler.prepare(4);
+  std::array<uint32_t, 4> pixels{};
+  int calls = 0;
+  kp::FrameSink sink = [&](const kp::Frame &) { ++calls; };
+  if (!check(assembler.push(row(0), pixels.data(), sink), "start field before one-row gap")) return false;
+  pixels.fill(0xff010101u);
+  if (!check(assembler.push(row(2), pixels.data(), sink), "fill one missing row")) return false;
+  if (!check(assembler.diagnostics().filled_rows == 1 && assembler.next_row() == 3,
+             "single-row gap is repeated and counted")) return false;
+  for (int i = 3; i < 242; ++i) {
+    pixels.fill(0xff000000u | static_cast<uint32_t>(i));
+    if (!check(assembler.push(row(i), pixels.data(), sink), "finish field after filled row")) return false;
+  }
+  return check(calls == 8 && assembler.diagnostics().completed_fields == 1 &&
+               assembler.diagnostics().filled_rows == 1,
+               "field completes normally after a one-row gap");
+}
+
+bool gap_above_threshold_still_aborts() {
+  kp::fusion::FusionFieldAssembler assembler;
+  assembler.prepare(4);
+  std::array<uint32_t, 4> pixels{};
+  kp::FrameSink sink = [](const kp::Frame &) {};
+  if (!check(assembler.push(row(0), pixels.data(), sink), "start field before large gap")) return false;
+  if (!check(!assembler.push(row(5), pixels.data(), sink), "reject four-row missing span")) return false;
+  const auto &d = assembler.diagnostics();
+  return check(d.aborted_fields == 1 && d.row_order_rejections == 1 &&
+               d.gap_3_5 == 1 && d.last_gap_expected == 1 && d.last_gap_received == 5,
+               "large gap abort records expected/received rows and histogram");
+}
+
+bool pal_field_completes_with_nine_percent_missing_rows() {
+  kp::fusion::FusionFieldAssembler assembler;
+  assembler.prepare(4);
+  std::array<uint32_t, 4> pixels{};
+  int calls = 0;
+  kp::FrameSink sink = [&](const kp::Frame &) { ++calls; };
+  for (int i = 0; i < 288; ++i) {
+    if (i > 0 && i % 11 == 0) continue;  // 26/288 rows missing, each gap is one row.
+    pixels.fill(0xff000000u | static_cast<uint32_t>(i + 1));
+    if (!check(assembler.push(row(i, true), pixels.data(), sink),
+               "complete PAL field with deterministic small row losses")) return false;
+  }
+  const auto &d = assembler.diagnostics();
+  return check(d.completed_fields == 1 && d.filled_rows == 26 && calls == 9,
+               "PAL field and strip batching survive approximately nine percent row loss");
+}
+
+
+bool parity_change_mid_field_aborts() {
+  kp::fusion::FusionFieldAssembler assembler;
+  assembler.prepare(4);
+  std::array<uint32_t, 4> pixels{};
+  kp::FrameSink sink = [](const kp::Frame &) {};
+  if (!check(assembler.push(row(0), pixels.data(), sink), "start field before parity change")) return false;
+  auto changed = row(1);
+  changed.field_parity = 1;
+  if (!check(!assembler.push(changed, pixels.data(), sink),
+             "reject parity change away from row-zero boundary")) return false;
+  const auto &d = assembler.diagnostics();
+  return check(d.aborted_fields == 1 && d.field_start_rejections == 1 &&
+               d.waiting_for_row_zero,
+               "parity transition aborts the old field and requires clean restart");
+}
+
 }  // namespace
 
 int main() {
@@ -312,7 +380,11 @@ int main() {
       !pal_uses_full_height_and_nine_batched_strips() ||
       !smooth_lines_match_upper_and_lower_field_semantics() ||
       !backwards_source_timestamps_keep_video_but_invalidate_timing() ||
-      !full_frame_mode_waits_for_complete_field()) return 1;
+      !full_frame_mode_waits_for_complete_field() ||
+      !small_gaps_are_filled_and_field_completes() ||
+      !gap_above_threshold_still_aborts() ||
+      !pal_field_completes_with_nine_percent_missing_rows() ||
+      !parity_change_mid_field_aborts()) return 1;
   std::cout << "Fusion frame assembler tests passed\n";
   return 0;
 }

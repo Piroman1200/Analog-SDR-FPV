@@ -121,6 +121,14 @@ std::string Radio::status_json() {
     << ",\"fallback_a_pixels\":" << fd.fallback_a_pixels << ",\"fallback_b_pixels\":" << fd.fallback_b_pixels
     << ",\"window_a_pixels\":" << fd.window_a_pixels << ",\"window_b_pixels\":" << fd.window_b_pixels
     << ",\"contribution_window_ms\":1000,\"no_output_rows\":" << fd.no_output_rows
+    << ",\"lost_rows\":" << fd.lost_rows
+    << ",\"idle_need_more_polls\":" << fd.idle_need_more_polls
+    << ",\"invalid_process_calls\":" << fd.invalid_process_calls
+    << ",\"epoch_change_drops\":" << fd.epoch_change_drops
+    << ",\"ineligible_source_consumes\":" << fd.ineligible_source_consumes
+    << ",\"consume_pair_failures\":" << fd.consume_pair_failures
+    << ",\"output_bounds_failures\":" << fd.output_bounds_failures
+    << ",\"held_rows\":" << fd.held_rows
     << ",\"fallback_wait_expiries\":" << fd.fallback_wait_expiries
     << ",\"fallback_without_eligible_source\":" << fd.fallback_without_eligible_source
     << ",\"stale_fallback_rejections\":" << fd.stale_fallback_rejections
@@ -153,6 +161,15 @@ std::string Radio::status_json() {
     << ",\"assembler_published_batches\":" << _fusion_status.assembler.published_batches
     << ",\"assembler_completed_fields\":" << _fusion_status.assembler.completed_fields
     << ",\"assembler_aborted_fields\":" << _fusion_status.assembler.aborted_fields
+    << ",\"assembler_filled_rows\":" << _fusion_status.assembler.filled_rows
+    << ",\"assembler_gap_1\":" << _fusion_status.assembler.gap_1
+    << ",\"assembler_gap_2\":" << _fusion_status.assembler.gap_2
+    << ",\"assembler_gap_3_5\":" << _fusion_status.assembler.gap_3_5
+    << ",\"assembler_gap_6_plus\":" << _fusion_status.assembler.gap_6_plus
+    << ",\"assembler_last_gap_expected\":" << _fusion_status.assembler.last_gap_expected
+    << ",\"assembler_last_gap_received\":" << _fusion_status.assembler.last_gap_received
+    << ",\"assembler_last_gap_previous_output\":" << _fusion_status.assembler.last_gap_previous_output
+    << ",\"assembler_last_gap_current_output\":" << _fusion_status.assembler.last_gap_current_output
     << ",\"assembler_active_rows\":" << _fusion_status.assembler.active_rows
     << ",\"assembler_waiting_for_row_zero\":" << (_fusion_status.assembler.waiting_for_row_zero ? "true" : "false")
     << ",\"assembler_last_reject\":" << _fusion_status.assembler.last_reject
