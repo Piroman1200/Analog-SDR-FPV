@@ -137,7 +137,10 @@ FallbackPolicy::Stopped stopped_of(wsdr::RxGaveUp g) {
 
 Radio::Radio(FrameSink frames, LineSink lines) : _gate(std::move(frames)), _line_sink(std::move(lines)) {}
 
-Radio::~Radio() { close(); }
+Radio::~Radio() {
+  diagnostic_finish();
+  close();
+}
 
 bool Radio::diagnostic_start() {
   {
@@ -145,7 +148,9 @@ bool Radio::diagnostic_start() {
     if (!_open) return false;
   }
   std::lock_guard<std::mutex> lock(_diagnostic_m);
-  _diagnostic_active.store(false, std::memory_order_release);
+  _diagnostic_active.store(false, std::memory_order_seq_cst);
+  while (_diagnostic_producers.load(std::memory_order_seq_cst) != 0)
+    std::this_thread::yield();
   if (_diagnostic_writer.joinable()) _diagnostic_writer.join();
   try {
     _diagnostic_bytes.clear();
@@ -167,11 +172,11 @@ bool Radio::diagnostic_start() {
   const auto now = std::chrono::steady_clock::now().time_since_epoch();
   const int64_t start_ns = std::chrono::duration_cast<std::chrono::nanoseconds>(now).count();
   _diagnostic_end_ns.store(start_ns + 10'000'000'000LL, std::memory_order_relaxed);
-  _diagnostic_active.store(true, std::memory_order_release);
+  _diagnostic_active.store(true, std::memory_order_seq_cst);
   try {
     _diagnostic_writer = std::thread([this] { diagnostic_writer_loop(); });
   } catch (...) {
-    _diagnostic_active.store(false, std::memory_order_release);
+    _diagnostic_active.store(false, std::memory_order_seq_cst);
     return false;
   }
   return true;
@@ -179,10 +184,11 @@ bool Radio::diagnostic_start() {
 
 std::vector<uint8_t> Radio::diagnostic_finish() {
   std::lock_guard<std::mutex> lock(_diagnostic_m);
-  _diagnostic_active.store(false, std::memory_order_release);
-  while (_diagnostic_producers.load(std::memory_order_acquire) != 0)
+  _diagnostic_active.store(false, std::memory_order_seq_cst);
+  while (_diagnostic_producers.load(std::memory_order_seq_cst) != 0)
     std::this_thread::yield();
   if (_diagnostic_writer.joinable()) _diagnostic_writer.join();
+  std::vector<uint8_t>().swap(_diagnostic_slots);
   return std::move(_diagnostic_bytes);
 }
 
@@ -191,8 +197,8 @@ void Radio::diagnostic_writer_loop() {
     const uint64_t tail = _diagnostic_tail.load(std::memory_order_relaxed);
     const uint64_t head = _diagnostic_head.load(std::memory_order_acquire);
     if (tail == head) {
-      if (!_diagnostic_active.load(std::memory_order_acquire) &&
-          _diagnostic_producers.load(std::memory_order_acquire) == 0) break;
+      if (!_diagnostic_active.load(std::memory_order_seq_cst) &&
+          _diagnostic_producers.load(std::memory_order_seq_cst) == 0) break;
       std::this_thread::sleep_for(std::chrono::milliseconds(1));
       continue;
     }
@@ -351,7 +357,7 @@ void Radio::on_bank(const uint8_t *b, size_t n, const wsdr::BankMeta &m) {
   // The USB callback only copies into a preallocated SPSC slot. A dedicated writer drains
   // those slots into the bounded archive buffer; no disk I/O, allocation or mutex wait occurs here.
   if (_diagnostic_active.load(std::memory_order_acquire)) {
-    _diagnostic_producers.fetch_add(1, std::memory_order_acq_rel);
+    _diagnostic_producers.fetch_add(1, std::memory_order_seq_cst);
     if (_diagnostic_active.load(std::memory_order_acquire)) {
     const int64_t now_ns = std::chrono::duration_cast<std::chrono::nanoseconds>(
         std::chrono::steady_clock::now().time_since_epoch()).count();
@@ -409,7 +415,7 @@ void Radio::on_bank(const uint8_t *b, size_t n, const wsdr::BankMeta &m) {
       _diagnostic_dropped.fetch_add(1, std::memory_order_relaxed);
     }
   }
-    _diagnostic_producers.fetch_sub(1, std::memory_order_release);
+    _diagnostic_producers.fetch_sub(1, std::memory_order_seq_cst);
   }
   _banks++;
   _qcv.notify_one();
