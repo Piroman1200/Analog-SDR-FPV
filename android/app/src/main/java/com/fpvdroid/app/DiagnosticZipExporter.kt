@@ -46,12 +46,12 @@ internal object DiagnosticZipExporter {
             .put("capture_end_wall_clock_ms", snapshot.endWallClockMs)
             .put("clock", "Android SystemClock.elapsedRealtimeNanos; monotonic nanoseconds")
             .put("telemetry_schema", "JSONL: one timestamped status/latency sample per line")
-            .put("dongle_output_format", "SDFP v1 framed packed Bank.data records; little-endian 60-byte header followed by payload")
+            .put("dongle_output_format", "SDFP v1 framed packed Bank.data records; little-endian 64-byte header followed by payload")
             .put("dongle_output_header", JSONObject()
                 .put("magic_ascii", "SDFP")
                 .put("version", 1)
                 .put("header_bytes", 64)
-                .put("fields", "magic:u32,version:u16,header_bytes:u16,payload_bytes:u32,generation:u32,sequence:u64,sampled_elapsed_ns:i64,sample_rate_hz:f64,hardware_centre_hz:f64,carrier_shift_hz:f64,gain_db:f32"))
+                .put("fields", "magic:u32,version:u16,header_bytes:u16,payload_bytes:u32,generation:u32,sequence:u64,sampled_elapsed_ns:i64,sample_rate_hz:f64,hardware_centre_hz:f64,carrier_shift_hz:f64,gain_db:f32,flags:u32"))
             .put("telemetry_sample_count", snapshot.sampleCount)
             .put("telemetry_dropped_samples", snapshot.droppedSamples)
             .put("dongle_bank_drop_count", droppedBanks)
@@ -75,7 +75,7 @@ internal object DiagnosticZipExporter {
             - dongle-output.bin: consecutive SDFP v1 records. Each record starts with a 60-byte
               little-endian header: magic "SDFP", version, header length, payload length, stream
               generation, bank sequence, sampled monotonic timestamp, sample rate, hardware centre,
-              carrier shift and gain. The header is followed by the exact packed Bank.data bytes.
+              carrier shift, gain and flags (bit 0 marks a generation/sequence discontinuity). The header is followed by the exact packed Bank.data bytes.
             - README.txt: this document.
 
             Capture starts at the user's button press; no pre-trigger rolling history is included.
@@ -151,7 +151,7 @@ internal object DiagnosticZipExporter {
         .put("dongle_sequence_gap_count", sequenceGaps)
         .put("dongle_output_bytes", binaryBytes)
         .put("dongle_output_truncated", droppedBanks > 0)
-        .toString() + "\\n"
+        .toString() + "\n"
 
     private fun put(zip: ZipOutputStream, name: String, bytes: ByteArray) {
         zip.putNextEntry(ZipEntry(name))
