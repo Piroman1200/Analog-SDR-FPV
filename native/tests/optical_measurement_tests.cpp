@@ -11,7 +11,7 @@
 namespace {
 struct Scene {
   double dark = 16, light = 235, noise = 0, drift = 0;
-  bool target = true, restart = false;
+  bool target = true, restart = false, stale_opposite = false;
   double field_s = 0.02, line_s = 64e-6, delay_s = 0.150;
   int rows = 288;
 };
@@ -34,7 +34,11 @@ Run run(const Scene &sc) {
     for (int r = 0; r < sc.rows; ++r) {
       const double now = f + r * sc.line_s;
       while (next < at.size() && at[next] + sc.delay_s <= now) ++next;
-      const bool white = next && ((next - 1) & 1) == 0;
+      const bool white_now = next && ((next - 1) & 1) == 0;
+      size_t previous = 0;
+      while (previous < at.size() && at[previous] + sc.delay_s <= now - sc.field_s) ++previous;
+      const bool white_previous = previous && ((previous - 1) & 1) == 0;
+      const bool white = sc.stale_opposite && (field & 1) ? white_previous : white_now;
       kp::OpticalLineSample s;
       s.input_stream_generation = sc.restart && now > at[32] ? 2 : 1;
       s.field_sequence = field;
@@ -81,6 +85,16 @@ bool rejects(const char *name, const Scene &sc) {
   std::cout << (ok ? "ok   " : "FAIL ") << name << '\n';
   return ok;
 }
+bool rejects_stale_opposite_field() {
+  Scene sc;
+  sc.stale_opposite = true;
+  const Run r = run(sc);
+  const bool ok = r.s.first_pixel.latest.valid && !r.s.full_frame.latest.valid;
+  std::cout << (ok ? "ok   " : "FAIL ") << "opposite parity present but still pre-transition: first "
+            << r.s.first_pixel.latest.valid << ", full " << r.s.full_frame.latest.valid << '\\n';
+  return ok;
+}
+
 bool rejects_invalid_raster_metadata() {
   kp::OpticalMeasurement m;
   kp::OpticalLineSample s;
@@ -143,6 +157,7 @@ int main() {
   }
   ok = rejects("no target", {80, 80, 5, 0, false}) && ok;
   ok = rejects("source restart", {16, 235, 0, 0, true, true}) && ok;
+  ok = rejects_stale_opposite_field() && ok;
   ok = rejects_invalid_raster_metadata() && ok;
   ok = keeps_state_safe() && ok;
   return ok ? 0 : 1;
