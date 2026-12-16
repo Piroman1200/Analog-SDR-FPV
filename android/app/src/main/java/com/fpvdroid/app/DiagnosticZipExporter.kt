@@ -25,8 +25,18 @@ internal object DiagnosticZipExporter {
         droppedBanks: Long,
         sequenceGaps: Long,
     ): String {
-        val stamp = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date())
+        val stamp = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US)
+            .format(Date(snapshot.startWallClockMs))
         val filename = "SDR-FPV-diagnostic-$stamp.zip"
+        val telemetry = snapshot.telemetryJsonl +
+            summaryLine(snapshot, droppedBanks, sequenceGaps, dongleOutput.size)
+        val telemetryBytes = telemetry.toByteArray(Charsets.UTF_8)
+        val readmeBytes = readme.toByteArray(Charsets.UTF_8)
+        val files = JSONObject()
+            .put("telemetry.jsonl", telemetryBytes.size)
+            .put("dongle-output.bin", dongleOutput.size)
+            .put("README.txt", readmeBytes.size)
+
         val manifest = JSONObject()
             .put("schema", "fpvdroid.diagnostic.v1")
             .put("app_id", context.packageName)
@@ -40,55 +50,39 @@ internal object DiagnosticZipExporter {
             .put("android_sdk", Build.VERSION.SDK_INT)
             .put("capture_trigger", "user_button_press")
             .put("capture_duration_target_ms", 10_000)
+            .put("capture_duration_actual_ms",
+                (snapshot.endElapsedRealtimeNs - snapshot.startElapsedRealtimeNs) / 1_000_000L)
             .put("capture_start_elapsed_realtime_ns", snapshot.startElapsedRealtimeNs)
             .put("capture_end_elapsed_realtime_ns", snapshot.endElapsedRealtimeNs)
             .put("capture_start_wall_clock_ms", snapshot.startWallClockMs)
             .put("capture_end_wall_clock_ms", snapshot.endWallClockMs)
-            .put("clock", "Android SystemClock.elapsedRealtimeNanos; monotonic nanoseconds")
+            .put("telemetry_clock", "Android SystemClock.elapsedRealtimeNanos; monotonic nanoseconds")
             .put("dongle_clock", "C++ std::chrono::steady_clock; monotonic nanoseconds in its own clock domain")
-            .put("telemetry_schema", "JSONL: one timestamped status/latency sample per line")
+            .put("telemetry_schema", "JSONL: one timestamped status/latency sample per line, plus one capture summary event")
             .put("dongle_output_format", "SDFP v1 framed packed Bank.data records; little-endian 64-byte header followed by payload")
             .put("dongle_output_header", JSONObject()
                 .put("magic_ascii", "SDFP")
                 .put("version", 1)
                 .put("header_bytes", 64)
-                .put("fields", "magic:u32,version:u16,header_bytes:u16,payload_bytes:u32,generation:u32,sequence:u64,sampled_elapsed_ns:i64,sample_rate_hz:f64,hardware_centre_hz:f64,carrier_shift_hz:f64,gain_db:f32,flags:u32"))
+                .put("fields", "magic:u32,version:u16,header_bytes:u16,payload_bytes:u32,generation:u32,sequence:u64,sampled_steady_ns:i64,sample_rate_hz:f64,hardware_centre_hz:f64,carrier_shift_hz:f64,gain_db:f32,flags:u32")
+                .put("flags", JSONObject().put("bit_0", "generation or sequence discontinuity from previous saved bank")))
             .put("telemetry_sample_count", snapshot.sampleCount)
             .put("telemetry_dropped_samples", snapshot.droppedSamples)
             .put("dongle_bank_drop_count", droppedBanks)
             .put("dongle_sequence_gap_count", sequenceGaps)
             .put("dongle_output_bytes", dongleOutput.size)
             .put("dongle_output_truncated", droppedBanks > 0 || sequenceGaps > 0)
-            .put("dongle_output_sequence_gaps", sequenceGaps)
-            .put("files", JSONObject()
-                .put("telemetry.jsonl", (snapshot.telemetryJsonl + summaryLine(snapshot, droppedBanks, sequenceGaps, dongleOutput.size)).toByteArray(Charsets.UTF_8).size)
-                .put("dongle-output.bin", dongleOutput.size))
-            .put("limitations", "The binary contains packed Bank.data at the radio stream boundary, not USB transfer framing. USB errors/restarts and DSP/fusion/render counters are represented where exposed by status telemetry. The raw-bank payload is capped at 8 MiB; omitted whole banks and sequence gaps are counted.")
-            .toString(2)
-        val telemetry = snapshot.telemetryJsonl + summaryLine(snapshot, droppedBanks, sequenceGaps, dongleOutput.size)
-        val readme = """
-            fpvDROID ten-second diagnostic capture
+            .put("files", files)
+            .put("limitations", "Binary contains packed Bank.data at the radio stream boundary, not raw USB transfer framing. The preallocated producer queue has 16 slots of 512 KiB; the writer output is capped at 8 MiB. Whole-bank queue/budget drops and sequence discontinuities are counted. USB, DSP, decoder, fusion and render counters are included where exposed by status telemetry. Optical loopback measurements remain separate from internal pipeline timing.")
 
-            Contents
-            - manifest.json: schema, device/build metadata, capture interval and drop counts.
-            - telemetry.jsonl: one JSON object per sample, timestamped with Android elapsedRealtimeNanos.
-              Each row contains status and latency objects from the same polling instant.
-            - dongle-output.bin: consecutive SDFP v1 records. Each record starts with a 64-byte
-              little-endian header: magic "SDFP", version, header length, payload length, stream
-              generation, bank sequence, sampled std::chrono::steady_clock timestamp, sample rate, hardware centre,
-              carrier shift, gain and flags (bit 0 marks a generation/sequence discontinuity). The header is followed by the exact packed Bank.data bytes.
-            - README.txt: this document.
-
-            Capture starts at the user's button press; no pre-trigger rolling history is included.
-            Telemetry continues for ten seconds. Raw bank data is bounded to 8 MiB; whole banks that
-            do not fit are omitted and counted in manifest.json. Sequence and generation fields allow
-            consumers to detect gaps. This is packed dongle output, not raw USB transfer packets and
-            not the legacy unpacked .cs16 IQ format.
-
-            Clock: Android elapsedRealtimeNanos (monotonic). Raw bank timestamps use C++ std::chrono::steady_clock, a separate monotonic clock domain. Stage latency fields retain the clock
-            semantics documented by the native status/latency producers; do not interpret a
-            capture-to-display proxy as end-to-end optical latency.
-        """.trimIndent() + "\n"
+        // Include the manifest's own final byte size. Iterate because adding the size field can change digit count.
+        var manifestBytes = manifest.toString(2).toByteArray(Charsets.UTF_8)
+        repeat(8) {
+            val previous = files.optInt("manifest.json", -1)
+            if (previous == manifestBytes.size) return@repeat
+            files.put("manifest.json", manifestBytes.size)
+            manifestBytes = manifest.toString(2).toByteArray(Charsets.UTF_8)
+        }
 
         val values = ContentValues().apply {
             put(MediaStore.MediaColumns.DISPLAY_NAME, filename)
@@ -102,15 +96,15 @@ internal object DiagnosticZipExporter {
         try {
             resolver.openOutputStream(uri, "w")?.use { raw ->
                 ZipOutputStream(BufferedOutputStream(raw)).use { zip ->
-                    put(zip, "manifest.json", manifest.toByteArray(Charsets.UTF_8))
-                    put(zip, "telemetry.jsonl", telemetry.toByteArray(Charsets.UTF_8))
+                    put(zip, "manifest.json", manifestBytes)
+                    put(zip, "telemetry.jsonl", telemetryBytes)
                     put(zip, "dongle-output.bin", dongleOutput)
-                    put(zip, "README.txt", readme.toByteArray(Charsets.UTF_8))
+                    put(zip, "README.txt", readmeBytes)
                     zip.finish()
                 }
             } ?: throw IOException("Downloads provider returned no output stream")
 
-            // Re-open the pending MediaStore item and read every entry to EOF. ZipInputStream checks CRCs.
+            // Re-open the pending item and read every entry to EOF; ZipInputStream validates each entry CRC.
             val expected = setOf("manifest.json", "telemetry.jsonl", "dongle-output.bin", "README.txt")
             val found = linkedSetOf<String>()
             resolver.openInputStream(uri)?.use { input ->
@@ -153,6 +147,33 @@ internal object DiagnosticZipExporter {
         .put("dongle_output_bytes", binaryBytes)
         .put("dongle_output_truncated", droppedBanks > 0 || sequenceGaps > 0)
         .toString() + "\n"
+
+    private val readme = """
+        fpvDROID ten-second diagnostic capture
+
+        Contents
+        - manifest.json: schema, device/build metadata, capture interval, file sizes and drop counts.
+        - telemetry.jsonl: one JSON object per status/latency sample, timestamped with Android elapsedRealtimeNanos,
+          followed by a diagnostic_capture_summary event.
+        - dongle-output.bin: consecutive SDFP v1 records. Each record starts with a 64-byte little-endian
+          header: magic "SDFP", version, header length, payload length, stream generation, bank sequence,
+          sampled std::chrono::steady_clock timestamp, sample rate, hardware centre, carrier shift, gain and
+          flags (bit 0 marks a generation/sequence discontinuity). The header is followed by exact packed
+          Bank.data bytes.
+        - README.txt: this document.
+
+        Capture starts at the user's button press; no pre-trigger rolling history is included. The native
+        capture compares each bank's sampled timestamp with the trigger timestamp to exclude in-flight
+        pre-trigger data. Telemetry continues for ten seconds. The native producer uses 16 preallocated
+        512 KiB SPSC slots; a dedicated writer drains them into an 8 MiB bounded output. Whole banks that
+        do not fit are omitted and counted in manifest.json and the final JSONL summary. Sequence and
+        generation fields allow consumers to detect discontinuities.
+
+        This is packed dongle output at the radio stream boundary, not raw USB transfer packets and not the
+        legacy unpacked .cs16 IQ format. USB/DSP/fusion/render counters are included where available in
+        status telemetry. Android elapsedRealtimeNanos and native steady_clock are distinct clock domains.
+        Internal capture-to-display timing is not end-to-end optical latency.
+    """.trimIndent() + "\n"
 
     private fun put(zip: ZipOutputStream, name: String, bytes: ByteArray) {
         zip.putNextEntry(ZipEntry(name))
