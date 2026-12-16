@@ -247,8 +247,6 @@ FusionRuntimeResult FusionLineRuntime::process(double now, std::span<uint32_t> o
   FusionRuntimeResult none{};
   if (!std::isfinite(now) || output.empty()) {
     ++_diagnostics.invalid_process_calls;
-    ++_diagnostics.lost_rows;
-    ++_diagnostics.no_output_rows;
     return none;
   }
 
@@ -290,7 +288,10 @@ FusionRuntimeResult FusionLineRuntime::process(double now, std::span<uint32_t> o
         if (!live_calibration.valid) {
           // A callback timestamp in the future is not stale; wait for the host clock
           // to catch up rather than dropping a row that may become eligible.
-          if (a_head->arrival_time_s > now || b_head->arrival_time_s > now) return none;
+          if (a_head->arrival_time_s > now || b_head->arrival_time_s > now) {
+            ++_diagnostics.idle_need_more_polls;
+            return none;
+          }
           const Candidate a = candidate(a_head, now);
           const Candidate b = candidate(b_head, now);
           const bool choose_a = a.valid && (!b.valid || a.common_completion_time >= b.common_completion_time);
