@@ -311,6 +311,7 @@ private:
   std::vector<uint8_t> _diagnostic_slots;
   std::array<uint32_t, kDiagnosticSlots> _diagnostic_slot_lengths{};
   std::atomic<uint64_t> _diagnostic_head{0}, _diagnostic_tail{0};
+  std::atomic<uint32_t> _diagnostic_producers{0};
   std::atomic<bool> _diagnostic_active{false};
   std::atomic<bool> _diagnostic_output_full{false};
   std::atomic<int64_t> _diagnostic_end_ns{0};
