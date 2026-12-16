@@ -413,6 +413,33 @@ bool test_thirty_minute_mixed_fusion_and_fallback_soak_stays_bounded() {
                fused > 0 && fallback > 0,
                "30-minute mixed fusion/fallback soak has no losses or stale-row rejects");
 }
+
+bool ineligible_matched_pair_uses_held_previous_row() {
+  kp::fusion::FusionLineRuntime runtime({0.0001, 0.0, 0.0, 0.0001, true});
+  std::array<uint32_t, 720> a{}, b{}, output{};
+  a.fill(0xff112233u);
+  b.fill(0xff445566u);
+  if (!check(runtime.push_a(line(a, 10.0, 10.0002, 0), 10.0002),
+             "enqueue eligible row zero for held-row setup")) return false;
+  const auto first = runtime.process(10.005, output);
+  if (!check(first.output == kp::fusion::FusionRuntimeOutput::SingleA,
+             "publish a valid row before the ineligible pair")) return false;
+
+  auto row_a = line(a, 10.025, 10.0252, 1);
+  auto row_b = line(b, 10.0251, 10.0253, 1);
+  row_a.hsync_locked = false;
+  row_b.hsync_locked = false;
+  if (!check(runtime.push_a(row_a, 10.0254) && runtime.push_b(row_b, 10.0255),
+             "enqueue matching but display-ineligible rows")) return false;
+  const auto held = runtime.process(10.030, output);
+  return check(held.output == kp::fusion::FusionRuntimeOutput::Held &&
+               held.picture_row == 1 && output[0] == a[0] &&
+               runtime.diagnostics().held_rows == 1 &&
+               runtime.diagnostics().lost_rows == 0 &&
+               runtime.diagnostics().ineligible_source_consumes == 0,
+               "matched ineligible pair emits the previous row instead of a hole");
+}
+
 }  // namespace
 
 int main() {
@@ -429,7 +456,8 @@ int main() {
       !test_live_clock_acquisition_consumes_matching_rows_in_lockstep() ||
       !test_missing_host_arrival_rejects_unmapped_a_fallback() ||
       !test_a_fallback_uses_host_arrival_not_source_clock() ||
-      !test_thirty_minute_mixed_fusion_and_fallback_soak_stays_bounded()) return 1;
+      !test_thirty_minute_mixed_fusion_and_fallback_soak_stays_bounded() ||
+      !ineligible_matched_pair_uses_held_previous_row()) return 1;
   std::cout << "Fusion line runtime tests passed\n";
   return 0;
 }
