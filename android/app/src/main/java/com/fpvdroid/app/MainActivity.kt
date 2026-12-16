@@ -668,7 +668,7 @@ class MainActivity : Activity(), MenuView.Listener, UsbLink.Events {
         val insetW = minOf((w * 0.30f).toInt(), (h * 0.46f).toInt())
         val insetH = (insetW * 9f / 16f).toInt()
         val margin = (16f * density + 0.5f).toInt()
-        engine.setPreview(w - margin - insetW, h - margin - insetH, w - margin, h - margin, 8f * density)
+        engine.setPreview(margin, h - margin - insetH, margin + insetW, h - margin, 8f * density)
         val overlay = OpticalLatencyOverlay(
             this,
             { bounds -> engine.startOpticalMeasurement(bounds.rowBegin, bounds.rowEnd, bounds.binBegin, bounds.binEnd) },
