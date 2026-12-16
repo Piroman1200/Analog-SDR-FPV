@@ -343,7 +343,7 @@ internal class OpticalLatencyOverlay(
         private var white = false
         private var running = false
         val isRunning: Boolean get() = running
-            private var rng = 0x6D2B79F5
+        private var rng = 0x6D2B79F5
         private var acceptedTransitions = 0
         private val callbackGeneration = OpticalCallbackGeneration()
         private var activeGeneration = 0L
