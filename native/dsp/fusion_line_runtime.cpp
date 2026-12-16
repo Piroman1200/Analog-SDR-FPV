@@ -68,7 +68,7 @@ void FusionLineRuntime::remember_output(const FusionRuntimeResult &result,
 bool FusionLineRuntime::hold_previous_row(const FusionRuntimeResult &next_row, double now,
                                           std::span<uint32_t> output,
                                           FusionRuntimeResult &held) noexcept {
-  if (!_has_last_output || !_last_output_from_b || next_row.width <= 0 ||
+  if (!_has_last_output || next_row.width <= 0 ||
       next_row.width != _last_output_result.width ||
       next_row.pal != _last_output_result.pal ||
       next_row.field_parity != _last_output_result.field_parity ||
@@ -340,7 +340,8 @@ FusionRuntimeResult FusionLineRuntime::process(double now, std::span<uint32_t> o
           const bool copied = chosen.valid && copy_candidate(
               chosen, std::span<uint32_t>(_staging), result,
               choose_a ? FusionRuntimeOutput::SingleA : FusionRuntimeOutput::SingleB);
-          const FusionLineRecord *identity = b_head ? b_head : a_head;
+          const FusionLineRecord *identity = _has_last_output
+              ? (_last_output_from_b ? b_head : a_head) : (b_head ? b_head : a_head);
           FusionRuntimeResult next_row{};
           if (identity) {
             next_row.width = identity->width;
@@ -582,15 +583,16 @@ FusionRuntimeResult FusionLineRuntime::process(double now, std::span<uint32_t> o
       return result;
     }
     FusionRuntimeResult next_row{};
-    if (pair.b) {
-      next_row.width = pair.b->width;
-      next_row.pal = pair.b->pal;
-      next_row.field_parity = pair.b->field_parity;
-      next_row.field_sequence = pair.b->field_sequence;
-      next_row.picture_row = pair.b->picture_row;
-      next_row.input_generation = pair.b->input_generation;
-      next_row.decoder_generation = pair.b->decoder_generation;
-      next_row.source_time_seconds = pair.b->arrival_time_s;
+    const FusionLineRecord *identity = _has_last_output && !_last_output_from_b ? pair.a : pair.b;
+    if (identity) {
+      next_row.width = identity->width;
+      next_row.pal = identity->pal;
+      next_row.field_parity = identity->field_parity;
+      next_row.field_sequence = identity->field_sequence;
+      next_row.picture_row = identity->picture_row;
+      next_row.input_generation = identity->input_generation;
+      next_row.decoder_generation = identity->decoder_generation;
+      next_row.source_time_seconds = identity->arrival_time_s;
     }
     if (!_pairer.consume_pair()) {
       ++_diagnostics.pair_rejections;
