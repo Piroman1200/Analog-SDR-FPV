@@ -125,6 +125,44 @@ bool test_fallback_can_change_lane_only_at_the_exact_next_row() {
                "lane takeover is allowed when and only when the alternate row is contiguous");
 }
 
+bool test_fallback_recovers_after_missing_row_at_next_field_boundary() {
+  kp::fusion::FusionLineRuntime runtime({0.001, 0.0, 0.0, 0.0001, true});
+  std::array<uint32_t, 720> a{}, b{}, output{};
+  a.fill(0x00112233u); b.fill(0x00445566u);
+  if (!check(runtime.push_a(line(a, 3.0, 3.0002, 0), 3.0002), "enqueue first field row zero")) return false;
+  auto first = runtime.process(3.005, output);
+  if (!check(first.output == kp::fusion::FusionRuntimeOutput::SingleA && first.picture_row == 0,
+             "start fallback field on A")) return false;
+  if (!check(runtime.push_a(line(a, 3.025, 3.0252, 1), 3.0252), "enqueue first field row one")) return false;
+  auto second = runtime.process(3.030, output);
+  if (!check(second.output == kp::fusion::FusionRuntimeOutput::SingleA && second.picture_row == 1,
+             "continue fallback field through row one")) return false;
+
+  // A jumps over the expected row two. The runtime must not publish row three or wait
+  // indefinitely for the abandoned field; it should restart only at the next row zero.
+  if (!check(runtime.push_a(line(a, 3.050, 3.0502, 3), 3.0502), "enqueue skipped row three")) return false;
+  auto gap = runtime.process(3.060, output);
+  if (!check(gap.output == kp::fusion::FusionRuntimeOutput::None,
+             "a skipped row is never emitted into the incomplete field")) return false;
+
+  auto next_zero = line(b, 3.075, 3.0752, 0);
+  next_zero.field_parity = 1;
+  if (!check(runtime.push_b(next_zero, 3.0752), "enqueue next field row zero on B")) return false;
+  auto recovered = runtime.process(3.080, output);
+  if (!check(recovered.output == kp::fusion::FusionRuntimeOutput::SingleB &&
+             recovered.picture_row == 0 && recovered.field_parity == 1 && output[0] == b[0],
+             "recovery starts on the next clean field boundary")) return false;
+
+  auto next_one = line(b, 3.100, 3.1002, 1);
+  next_one.field_parity = 1;
+  if (!check(runtime.push_b(next_one, 3.1002), "enqueue recovered field row one")) return false;
+  auto continued = runtime.process(3.105, output);
+  return check(continued.output == kp::fusion::FusionRuntimeOutput::SingleB &&
+               continued.picture_row == 1 && continued.field_parity == 1 &&
+               runtime.diagnostics().fallback_b_rows == 2,
+               "fallback resumes contiguous output after row-zero recovery");
+}
+
 bool test_pair_registration_rejection_falls_back_to_freshest_source() {
   kp::fusion::FusionLineRuntime runtime({0.0001, 0.0, 0.0, 0.0001, true});
   std::array<uint32_t, 720> a{}, b{}, output{};
@@ -375,6 +413,7 @@ int main() {
       !test_wait_then_single_source_fallback() ||
       !test_fallback_keeps_one_source_for_the_remaining_field() ||
       !test_fallback_can_change_lane_only_at_the_exact_next_row() ||
+      !test_fallback_recovers_after_missing_row_at_next_field_boundary() ||
       !test_pair_registration_rejection_falls_back_to_freshest_source() ||
       !test_successful_pair_reports_registration_confidence() ||
       !test_stale_and_future_rows_never_fallback() ||
