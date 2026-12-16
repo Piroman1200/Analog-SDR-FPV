@@ -45,6 +45,7 @@ internal object DiagnosticZipExporter {
             .put("capture_start_wall_clock_ms", snapshot.startWallClockMs)
             .put("capture_end_wall_clock_ms", snapshot.endWallClockMs)
             .put("clock", "Android SystemClock.elapsedRealtimeNanos; monotonic nanoseconds")
+            .put("dongle_clock", "C++ std::chrono::steady_clock; monotonic nanoseconds in its own clock domain")
             .put("telemetry_schema", "JSONL: one timestamped status/latency sample per line")
             .put("dongle_output_format", "SDFP v1 framed packed Bank.data records; little-endian 64-byte header followed by payload")
             .put("dongle_output_header", JSONObject()
@@ -57,7 +58,7 @@ internal object DiagnosticZipExporter {
             .put("dongle_bank_drop_count", droppedBanks)
             .put("dongle_sequence_gap_count", sequenceGaps)
             .put("dongle_output_bytes", dongleOutput.size)
-            .put("dongle_output_truncated", droppedBanks > 0)
+            .put("dongle_output_truncated", droppedBanks > 0 || sequenceGaps > 0)
             .put("dongle_output_sequence_gaps", sequenceGaps)
             .put("files", JSONObject()
                 .put("telemetry.jsonl", (snapshot.telemetryJsonl + summaryLine(snapshot, droppedBanks, sequenceGaps, dongleOutput.size)).toByteArray(Charsets.UTF_8).size)
@@ -74,7 +75,7 @@ internal object DiagnosticZipExporter {
               Each row contains status and latency objects from the same polling instant.
             - dongle-output.bin: consecutive SDFP v1 records. Each record starts with a 64-byte
               little-endian header: magic "SDFP", version, header length, payload length, stream
-              generation, bank sequence, sampled monotonic timestamp, sample rate, hardware centre,
+              generation, bank sequence, sampled std::chrono::steady_clock timestamp, sample rate, hardware centre,
               carrier shift, gain and flags (bit 0 marks a generation/sequence discontinuity). The header is followed by the exact packed Bank.data bytes.
             - README.txt: this document.
 
@@ -84,7 +85,7 @@ internal object DiagnosticZipExporter {
             consumers to detect gaps. This is packed dongle output, not raw USB transfer packets and
             not the legacy unpacked .cs16 IQ format.
 
-            Clock: Android elapsedRealtimeNanos (monotonic). Stage latency fields retain the clock
+            Clock: Android elapsedRealtimeNanos (monotonic). Raw bank timestamps use C++ std::chrono::steady_clock, a separate monotonic clock domain. Stage latency fields retain the clock
             semantics documented by the native status/latency producers; do not interpret a
             capture-to-display proxy as end-to-end optical latency.
         """.trimIndent() + "\n"
@@ -150,7 +151,7 @@ internal object DiagnosticZipExporter {
         .put("dongle_bank_drop_count", droppedBanks)
         .put("dongle_sequence_gap_count", sequenceGaps)
         .put("dongle_output_bytes", binaryBytes)
-        .put("dongle_output_truncated", droppedBanks > 0)
+        .put("dongle_output_truncated", droppedBanks > 0 || sequenceGaps > 0)
         .toString() + "\n"
 
     private fun put(zip: ZipOutputStream, name: String, bytes: ByteArray) {
