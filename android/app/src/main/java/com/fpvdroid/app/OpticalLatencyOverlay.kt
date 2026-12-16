@@ -533,6 +533,12 @@ internal class OpticalLatencyOverlay(
                         }
                     }
 
+                    if (sequencePresentFence == true) {
+                        // The selected SurfaceFlinger provider could not be scheduled for this transition.
+                        // Never fall through to an HWUI callback after a fence-backed run has begun.
+                        failRun("SurfaceFlinger presentation timestamps became unavailable during this run. The sample was discarded; retry the measurement.")
+                        return@postFrameCallback
+                    }
                     viewTreeObserver.registerFrameCommitCallback {
                         if (!running || !isAttachedToWindow || !callbackGeneration.isCurrent(callbackRunGeneration)) return@registerFrameCommitCallback
                         accepted(System.nanoTime(), false)
