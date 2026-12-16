@@ -2,7 +2,6 @@ package com.fpvdroid.app
 
 import org.json.JSONException
 import org.json.JSONObject
-import java.util.ArrayDeque
 
 /**
  * Explicitly triggered ten-second diagnostic session. There is deliberately no rolling history:
@@ -10,7 +9,6 @@ import java.util.ArrayDeque
  */
 internal class DiagnosticsCapture(
     private val durationNanos: Long = DURATION_NANOS,
-    private val maxSamples: Int = MAX_SAMPLES,
 ) {
     data class Snapshot(
         val startElapsedRealtimeNs: Long,
@@ -22,8 +20,8 @@ internal class DiagnosticsCapture(
         val droppedSamples: Long,
     )
 
-    private data class Sample(val elapsedRealtimeNanos: Long, val status: String, val latency: String)
-    private val samples = ArrayDeque<Sample>(maxSamples)
+    private val telemetry = StringBuilder()
+    private var sampleCount = 0
     private var startWallClockMillis: Long = 0L
     private var startNanos: Long? = null
     private var endNanos: Long? = null
@@ -32,13 +30,13 @@ internal class DiagnosticsCapture(
 
     init {
         require(durationNanos > 0)
-        require(maxSamples >= 2)
     }
 
     @Synchronized
     fun begin(buttonPressedElapsedRealtimeNanos: Long, wallClockMillis: Long = System.currentTimeMillis()): Boolean {
         if (buttonPressedElapsedRealtimeNanos < 0 || startNanos != null) return false
-        samples.clear()
+        telemetry.setLength(0)
+        sampleCount = 0
         droppedSamples = 0
         lastTimestampNanos = buttonPressedElapsedRealtimeNanos
         startWallClockMillis = wallClockMillis
@@ -53,15 +51,42 @@ internal class DiagnosticsCapture(
         val end = endNanos ?: return false
         if (elapsedRealtimeNanos < start || elapsedRealtimeNanos > end ||
             elapsedRealtimeNanos < lastTimestampNanos) return false
-        val status = try { JSONObject(statusJson) } catch (_: JSONException) { return false }
-        val latency = try { JSONObject(latencyJson) } catch (_: JSONException) { return false }
+        val status = parseTelemetryObject(statusJson)
+        val latency = parseTelemetryObject(latencyJson)
         lastTimestampNanos = elapsedRealtimeNanos
-        if (samples.size >= maxSamples) {
-            droppedSamples++
-            return false
-        }
-        samples.addLast(Sample(elapsedRealtimeNanos, status.toString(), latency.toString()))
+        telemetry.append(
+            JSONObject()
+                .put("elapsed_realtime_ns", elapsedRealtimeNanos)
+                .put("status", status)
+                .put("latency", latency)
+                .toString()
+        ).append('\n')
+        sampleCount++
         return true
+    }
+
+    @Synchronized
+    fun recordFailure(elapsedRealtimeNanos: Long, failure: Throwable): Boolean {
+        val start = startNanos ?: return false
+        val end = endNanos ?: return false
+        if (elapsedRealtimeNanos < start || elapsedRealtimeNanos > end ||
+            elapsedRealtimeNanos < lastTimestampNanos) return false
+        lastTimestampNanos = elapsedRealtimeNanos
+        telemetry.append(
+            JSONObject()
+                .put("elapsed_realtime_ns", elapsedRealtimeNanos)
+                .put("event", "telemetry_sample_error")
+                .put("error", failure.toString())
+                .toString()
+        ).append('\n')
+        sampleCount++
+        return true
+    }
+
+    private fun parseTelemetryObject(value: String): JSONObject = try {
+        JSONObject(value)
+    } catch (failure: JSONException) {
+        JSONObject().put("_raw_unparsed_json", value).put("_parse_error", failure.toString())
     }
 
     @Synchronized
@@ -75,26 +100,28 @@ internal class DiagnosticsCapture(
         val start = startNanos ?: return null
         val plannedEnd = endNanos ?: return null
         val end = actualEndElapsedRealtimeNanos.coerceIn(start, plannedEnd)
-        val lines = samples.joinToString(separator = "\n", postfix = if (samples.isEmpty()) "" else "\n") { sample ->
-            JSONObject()
-                .put("elapsed_realtime_ns", sample.elapsedRealtimeNanos)
-                .put("status", JSONObject(sample.status))
-                .put("latency", JSONObject(sample.latency))
-                .toString()
-        }
-        val snapshot = Snapshot(start, end, startWallClockMillis, wallClockMillis, lines, samples.size, droppedSamples)
+        val snapshot = Snapshot(
+            start, end, startWallClockMillis, wallClockMillis,
+            telemetry.toString(), sampleCount, droppedSamples,
+        )
         startNanos = null
         endNanos = null
-        samples.clear()
+        telemetry.setLength(0)
+        sampleCount = 0
         return snapshot
     }
 
     @Synchronized
-    fun sampleCount(): Int = samples.size
+    fun sampleCount(): Int = sampleCount
+
+    @Synchronized
+    fun remainingNanos(nowElapsedRealtimeNanos: Long): Long {
+        val end = endNanos ?: return 0L
+        return (end - nowElapsedRealtimeNanos).coerceAtLeast(0L)
+    }
 
     companion object {
         const val DURATION_NANOS = 10_000_000_000L
-        const val MAX_SAMPLES = 64
     }
 }
 
@@ -124,7 +151,7 @@ internal object DiagnosticsSession {
         sequenceGaps: () -> Long,
         log: (String) -> Unit,
         durationNanos: Long = DiagnosticsCapture.DURATION_NANOS,
-        pollIntervalMillis: Long = 250L,
+        pollIntervalMillis: Long = 100L,
         publishArchive: ((DiagnosticsCapture.Snapshot, ByteArray, Long, Long, Long) -> String)? = null,
         elapsedRealtimeNanos: () -> Long = { android.os.SystemClock.elapsedRealtimeNanos() },
     ): Boolean {
@@ -155,14 +182,22 @@ internal object DiagnosticsSession {
                 notifyUser("Capturing diagnostics for 10 seconds…")
                 lateinit var poll: Runnable
                 poll = Runnable {
-                    val now = elapsedRealtimeNanos()
-                    try {
-                        capture.record(now, status(), latency())
-                    } catch (e: Exception) {
-                        log("diagnostics: telemetry sample failed ($e)")
+                    val sampleTimestamp = elapsedRealtimeNanos()
+                    if (capture.isActive(sampleTimestamp)) {
+                        try {
+                            val statusJson = status()
+                            val latencyJson = latency()
+                            capture.record(sampleTimestamp, statusJson, latencyJson)
+                        } catch (e: Exception) {
+                            capture.recordFailure(sampleTimestamp, e)
+                            log("diagnostics: telemetry sample failed ($e)")
+                        }
                     }
+                    val now = elapsedRealtimeNanos()
                     if (capture.isActive(now)) {
-                        workHandler.postDelayed(poll, pollIntervalMillis)
+                        val remainingNanos = capture.remainingNanos(now)
+                        val remainingMillis = ((remainingNanos + 999_999L) / 1_000_000L).coerceAtLeast(1L)
+                        workHandler.postDelayed(poll, minOf(pollIntervalMillis, remainingMillis))
                         return@Runnable
                     }
                     try {
@@ -172,12 +207,25 @@ internal object DiagnosticsSession {
                         val bankDrops = runCatching(droppedBanks).getOrDefault(0L)
                         val byteDrops = runCatching(droppedBytes).getOrDefault(0L)
                         val gaps = runCatching(sequenceGaps).getOrDefault(0L)
+                        val internalTelemetryPath = try {
+                            DiagnosticTelemetryStore.save(appContext, snapshot).also {
+                                log("diagnostics: verified complete telemetry in internal storage at $it (${snapshot.sampleCount} samples)")
+                            }
+                        } catch (e: Exception) {
+                            log("diagnostics: internal telemetry save failed ($e)")
+                            null
+                        }
                         val result = publishArchive?.invoke(snapshot, rawBanks, bankDrops, byteDrops, gaps)
                             ?: DiagnosticZipExporter.export(
                                 appContext, snapshot, rawBanks, bankDrops, byteDrops, gaps,
+                                internalTelemetryPath = internalTelemetryPath,
                             )
                         log("diagnostics: verified $result (${rawBanks.size} raw bytes, $bankDrops dropped banks / $byteDrops omitted bytes, $gaps sequence gaps)")
-                        notifyUser("Saved $result")
+                        if (internalTelemetryPath == null) {
+                            notifyUser("Saved $result; internal telemetry copy failed")
+                        } else {
+                            notifyUser("Saved $result and internal telemetry copy")
+                        }
                     } catch (e: Exception) {
                         log("diagnostics: ZIP export failed ($e)")
                         notifyUser("Diagnostic export failed: ${e.message}")

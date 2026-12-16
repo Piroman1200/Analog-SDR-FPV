@@ -21,6 +21,7 @@ internal object DiagnosticZipExporter {
         droppedBanks: Long,
         droppedBytes: Long,
         sequenceGaps: Long,
+        internalTelemetryPath: String? = null,
     ): String {
         val stamp = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US)
             .format(Date(snapshot.startWallClockMs))
@@ -46,6 +47,8 @@ internal object DiagnosticZipExporter {
             .put("android_release", Build.VERSION.RELEASE)
             .put("android_sdk", Build.VERSION.SDK_INT)
             .put("capture_trigger", "user_button_press")
+            .put("telemetry_buffering", "in-memory for the complete ten-second window; persisted to app-private internal storage after capture")
+            .put("internal_telemetry_path", internalTelemetryPath ?: JSONObject.NULL)
             .put("downloads_retention_limit_archives", 10)
             .put("capture_duration_target_ms", 10_000)
             .put("capture_duration_actual_ms",
@@ -169,6 +172,7 @@ internal object DiagnosticZipExporter {
         - README.txt: this document.
 
         The app retains the ten newest diagnostic ZIPs in Downloads and prunes older app-generated captures only after a new archive has been verified and published. Move/share an older archive elsewhere if it must be retained.
+        The complete telemetry JSONL is also buffered in RAM for the entire ten-second capture, then atomically saved and read-back verified in app-private internal storage under files/diagnostics/. The ten newest internal telemetry snapshots are retained.
 
         Capture starts at the user's button press; no pre-trigger rolling history is included. The native
         capture compares each bank's sampled timestamp with the trigger timestamp to exclude in-flight

@@ -65,19 +65,43 @@ class DiagnosticsCaptureTest {
     fun rejectsMalformedJsonAndOutOfOrderSamples() {
         val capture = DiagnosticsCapture()
         assertTrue(capture.begin(1_000))
-        assertFalse(capture.record(1_100, "not json", "{}"))
+        assertTrue("malformed source data is retained rather than silently discarded",
+            capture.record(1_100, "not json", "{}"))
         assertTrue(capture.record(1_200, """{"mode":"watch"}""", "{}"))
         assertFalse(capture.record(1_150, """{"mode":"idle"}""", "{}"))
-        assertEquals(1, capture.finish(1_300)?.sampleCount)
+        val snapshot = capture.finish(1_300)!!
+        assertEquals(2, snapshot.sampleCount)
+        val malformed = JSONObject(snapshot.telemetryJsonl.trim().lines().first())
+            .getJSONObject("status")
+        assertEquals("not json", malformed.getString("_raw_unparsed_json"))
     }
 
     @Test
-    fun sampleCapacityIsBoundedAndDropsAreReported() {
-        val capture = DiagnosticsCapture(durationNanos = 100_000, maxSamples = 3)
+    fun recordsTelemetryPollFailuresInTheSameInMemorySnapshot() {
+        val capture = DiagnosticsCapture(durationNanos = 100_000)
         assertTrue(capture.begin(1))
-        for (i in 1L..4L) capture.record(i + 1, """{"n":$i}""", "{}")
-        assertEquals(3, capture.sampleCount())
-        assertEquals(1L, capture.finish(10)?.droppedSamples)
+        assertTrue(capture.recordFailure(2, IllegalStateException("status unavailable")))
+        val snapshot = capture.finish(3)!!
+        assertEquals(1, snapshot.sampleCount)
+        val row = JSONObject(snapshot.telemetryJsonl.trim())
+        assertEquals("telemetry_sample_error", row.getString("event"))
+        assertTrue(row.getString("error").contains("status unavailable"))
+    }
+
+    @Test
+    fun retainsEverySampleInMemoryBeyondTheFormer64SampleLimit() {
+        val capture = DiagnosticsCapture(durationNanos = 100_000)
+        assertTrue(capture.begin(1))
+        for (i in 1L..256L) {
+            assertTrue(capture.record(i + 1, """{"n":$i}""", """{"sample":$i}"""))
+        }
+        assertEquals(256, capture.sampleCount())
+        val snapshot = capture.finish(257)!!
+        assertEquals(256, snapshot.sampleCount)
+        assertEquals(0L, snapshot.droppedSamples)
+        val rows = snapshot.telemetryJsonl.trim().lines()
+        assertEquals(256, rows.size)
+        assertEquals(1L, JSONObject(rows.first()).getJSONObject("status").getLong("n"))
     }
 }
 
