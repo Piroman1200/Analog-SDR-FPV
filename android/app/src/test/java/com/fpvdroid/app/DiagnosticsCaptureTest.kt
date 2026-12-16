@@ -105,7 +105,7 @@ class DiagnosticZipArchiveTest {
     }
 
     @Test
-    fun rejectsMissingUnexpectedAndDuplicateEntries() {
+    fun rejectsMissingAndUnexpectedEntries() {
         fun archive(vararg names: String): ByteArray {
             val output = ByteArrayOutputStream()
             ZipOutputStream(output).use { zip ->
@@ -145,8 +145,11 @@ class DiagnosticZipArchiveTest {
             zip.closeEntry()
         }
         val corrupted = output.toByteArray()
-        val marker = bytes.first()
-        val index = corrupted.indexOf(marker)
+        val index = corrupted.indices.firstOrNull { start ->
+            start + bytes.size <= corrupted.size && bytes.indices.all { offset ->
+                corrupted[start + offset] == bytes[offset]
+            }
+        } ?: -1
         assertTrue("stored payload must be present in archive", index >= 0)
         corrupted[index] = (corrupted[index].toInt() xor 0x01).toByte()
         assertThrows(java.util.zip.ZipException::class.java) {
