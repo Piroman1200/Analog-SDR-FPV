@@ -179,6 +179,7 @@ public:
   bool diagnostic_start();
   std::vector<uint8_t> diagnostic_finish();
   uint64_t diagnostic_dropped() const { return _diagnostic_dropped.load(std::memory_order_relaxed); }
+  uint64_t diagnostic_sequence_gaps() const { return _diagnostic_sequence_gaps.load(std::memory_order_relaxed); }
 
   // For the UI (polled); its "pilots" are the scan under way's, or the last one's, each with its "kind" ("analog",
   // "hdzero"). A watch has its "kind" too, and says of itself in the same keys whichever it is: "decode_load",
@@ -307,6 +308,10 @@ private:
   std::atomic<bool> _diagnostic_active{false};
   std::atomic<int64_t> _diagnostic_end_ns{0};
   std::atomic<uint64_t> _diagnostic_dropped{0};
+  std::atomic<uint64_t> _diagnostic_sequence_gaps{0};
+  uint64_t _diagnostic_last_seq = 0;
+  uint32_t _diagnostic_last_gen = 0;
+  bool _diagnostic_have_last = false;
   Pilots _pilots;  // what the scan under way, or the last one, found (begin_scan empties it)
   BandPicture _band;  // what scans and sweeps have seen, and what sweeps have recognised in it (sweep.h)
   Sweep _sweep;       // the span and the passes of the sweep asked for last
