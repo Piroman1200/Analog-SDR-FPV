@@ -360,7 +360,7 @@ FusionRuntimeResult FusionLineRuntime::process(double now, std::span<uint32_t> o
           if (!copied) {
             FusionRuntimeResult held{};
             if (identity && hold_previous_row(next_row, output, held)) return held;
-            if (identity && output.size() < static_cast<std::size_t>(identity->width))
+            if (identity && output.size() < static_cast<std::size_t>(next_row.width))
               ++_diagnostics.output_bounds_failures;
             else
               ++_diagnostics.ineligible_source_consumes;
