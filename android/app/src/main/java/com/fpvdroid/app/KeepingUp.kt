@@ -36,17 +36,17 @@ class KeepingUp(private val log: (String) -> Unit) {
             triggerReason = "application queues dropped $newlyDropped new block(s)"
         } else if (watching && st.load > FULL_LOAD) {
             heldUntil = now + HOLD_MS
-            triggerReason = "processing thread load %.0f%% exceeds %.0f%%".format(java.util.Locale.US, st.load * 100, FULL_LOAD * 100)
+            triggerReason = "DSP/decode thread load %.0f%% exceeds %.0f%%".format(java.util.Locale.US, st.load * 100, FULL_LOAD * 100)
         }
         if (watching && st.lateBusy >= LATE_BLOCKS) {
-            triggerReason = "adapter lost ${st.lateBusy} blocks while processing was busy"
+            triggerReason = "adapter stream lost ${st.lateBusy} blocks while DSP/decode processing was busy"
         }
         queuedSeen = queued
         val b = watching && (now < heldUntil || st.lateBusy >= LATE_BLOCKS)
         if (!b) triggerReason = null
         if (b != behind) {
             behind = b
-            log("app: can't keep up: advice %s (busier thread %.0f%%, lost in the app's queues %d, by the adapter's stream while busy lately %d)"
+            log("app: can't keep up: advice %s (DSP/decode busiest thread %.0f%%, lost in the app's queues %d, by the adapter's stream while busy lately %d)"
                 .format(if (b) "up" else "down", st.load * 100, queued, st.lateBusy))
         }
         return b

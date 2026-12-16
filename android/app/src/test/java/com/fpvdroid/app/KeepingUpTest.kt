@@ -35,7 +35,7 @@ class KeepingUpTest {
     fun aThreadOverFullLoadSaysItAtOnceAndForHoldMs() {
         assertFalse("at the line is not over it", k.update(status(load = KeepingUp.FULL_LOAD), true, 0))
         assertTrue(k.update(status(load = KeepingUp.FULL_LOAD + 0.01), true, 1000))
-        assertEquals("processing thread load 96% exceeds 95%", k.triggerReason)
+        assertEquals("DSP/decode thread load 96% exceeds 95%", k.triggerReason)
         assertTrue("held", k.update(status(), true, 1000 + KeepingUp.HOLD_MS - 1))
         assertFalse(k.update(status(), true, 1000 + KeepingUp.HOLD_MS))
     }
@@ -44,7 +44,7 @@ class KeepingUpTest {
     fun blocksLostWhileBusySayItWhileTheRadioCountsEnough() {
         assertFalse(k.update(status(lateBusy = KeepingUp.LATE_BLOCKS - 1L), true, 0))
         assertTrue(k.update(status(lateBusy = KeepingUp.LATE_BLOCKS.toLong()), true, 250))
-        assertEquals("adapter lost 3 blocks while processing was busy", k.triggerReason)
+        assertEquals("adapter stream lost 3 blocks while DSP/decode processing was busy", k.triggerReason)
         // not held: how long they count is the radio's window
         assertFalse(k.update(status(lateBusy = KeepingUp.LATE_BLOCKS - 1L), true, 500))
         assertEquals(null, k.triggerReason)
@@ -82,7 +82,7 @@ class KeepingUpTest {
         k.update(status(lateBusy = 4), true, 500)
         k.update(status(), true, 750)
         assertEquals(said.toString(), 2, said.size)
-        assertTrue(said[0], said[0].startsWith("app: can't keep up: advice up (busier thread 30%"))
+        assertTrue(said[0], said[0].startsWith("app: can't keep up: advice up (DSP/decode busiest thread 30%"))
         assertTrue(said[1], said[1].startsWith("app: can't keep up: advice down"))
     }
 }

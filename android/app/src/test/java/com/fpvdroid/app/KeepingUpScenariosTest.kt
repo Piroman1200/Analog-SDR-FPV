@@ -94,6 +94,15 @@ class KeepingUpScenariosTest : MenuScenarioSteps() {
     }
 
     @Test
+    fun statusShowsDspAndDecodeLoadsAsSeparatePercentages() {
+        running()
+        fake.dspLoad = 0.25
+        fake.decodeLoad = 0.96
+        advance(500)
+        assertTrue("separate processing metrics: ${statsText()}", statsText().contains("DSP 25% / decode 96%"))
+    }
+
+    @Test
     fun lateUsbBlocksSayItOnlyWhileTheRadioHoldsEnoughOfThemAgainstThePhone() {
         running()
         advance(6000)
@@ -111,7 +120,7 @@ class KeepingUpScenariosTest : MenuScenarioSteps() {
         fake.streamDropped = 41; fake.lateBusy = KeepingUp.LATE_BLOCKS.toLong()
         advance(500)
         assertEquals(MainActivity.OVERLOAD_ADVICE, detail)
-        assertTrue("exact trigger: ${statsText()}", statsText().contains("Keep-up trigger: adapter lost 3 blocks while processing was busy"))
+        assertTrue("exact trigger: ${statsText()}", statsText().contains("Keep-up trigger: adapter stream lost 3 blocks while DSP/decode processing was busy"))
         advance(3000)
         assertEquals(MainActivity.OVERLOAD_ADVICE, detail)
         fake.lateBusy = 1   // the others have left the window

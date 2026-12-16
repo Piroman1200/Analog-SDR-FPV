@@ -223,8 +223,11 @@ class RadioStatus private constructor(s: JSONObject) {
      * busy: the radio's measure of the phone not keeping up (0 when not watching).
      */
     val lateBusy = s.optLong("late_busy")
-    /** The busier of the two processing threads, 0..1 of its time. */
-    val load = maxOf(s.num("dsp_load"), s.num("decode_load"))
+    /** Individual native processing-thread loads, each 0..1 of that thread's time. */
+    val dspLoad = s.num("dsp_load")
+    val decodeLoad = s.num("decode_load")
+    /** The busier of the two processing threads; the keep-up threshold applies to this value. */
+    val load = maxOf(dspLoad, decodeLoad)
 
     // the watch
     val watchHz = s.num("watch_hz")
