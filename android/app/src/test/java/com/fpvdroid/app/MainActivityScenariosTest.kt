@@ -71,8 +71,13 @@ class MainActivityScenariosTest : AppHarness() {
         advance(500)
         assertEquals(preview, fake.last("setPreview"))
 
-        assertTrue("the same control stops the active sequence", start.performClick())
-        assertEquals(call("finishOpticalMeasurement"), fake.last("finishOpticalMeasurement"))
+        assertEquals("Cancel", start.text.toString())
+        assertTrue("Exit remains available while a run is active", views().filterIsInstance<TextView>().any {
+            it.isShown && it.text.toString() == "Exit test"
+        })
+        assertTrue("the same lower-right control cancels the active sequence", start.performClick())
+        assertEquals("Start", start.text.toString())
+        assertEquals(call("abortOpticalMeasurement"), fake.last("abortOpticalMeasurement"))
         assertEquals("decoder capture stays enabled so the user can run again", call("setOpticalCapture", true), fake.last("setOpticalCapture"))
     }
 
