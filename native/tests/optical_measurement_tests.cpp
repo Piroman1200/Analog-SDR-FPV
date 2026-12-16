@@ -24,7 +24,7 @@ Run run(const Scene &sc) {
   std::vector<double> at;
   double t = 10;
   for (int i = 0; i < 64; ++i) {
-    t += 0.145 + static_cast<double>(rng() % 200) / 1000;
+    t += sc.stale_opposite ? 0.160 : 0.145 + static_cast<double>(rng() % 200) / 1000;
     at.push_back(t);
     m->record_presented(t, (i & 1) == 0);
   }
@@ -36,7 +36,7 @@ Run run(const Scene &sc) {
       while (next < at.size() && at[next] + sc.delay_s <= now) ++next;
       const bool white_now = next && ((next - 1) & 1) == 0;
       size_t previous = 0;
-      while (previous < at.size() && at[previous] + sc.delay_s <= now - sc.field_s) ++previous;
+      while (previous < at.size() && at[previous] + sc.delay_s <= now - 2 * sc.field_s) ++previous;
       const bool white_previous = previous && ((previous - 1) & 1) == 0;
       const bool white = sc.stale_opposite && (field & 1) ? white_previous : white_now;
       kp::OpticalLineSample s;
@@ -88,6 +88,7 @@ bool rejects(const char *name, const Scene &sc) {
 bool rejects_stale_opposite_field() {
   Scene sc;
   sc.stale_opposite = true;
+  sc.delay_s = 0.160;  // align transitions to one field parity so every following opposite field is stale
   const Run r = run(sc);
   const bool ok = r.s.first_pixel.latest.valid && !r.s.full_frame.latest.valid;
   std::cout << (ok ? "ok   " : "FAIL ") << "opposite parity present but still pre-transition: first "
