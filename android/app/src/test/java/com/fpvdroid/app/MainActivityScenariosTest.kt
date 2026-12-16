@@ -1,6 +1,9 @@
 package com.fpvdroid.app
 
 import android.view.SurfaceView
+import android.view.Gravity
+import android.widget.FrameLayout
+import android.widget.LinearLayout
 import android.view.View
 import android.view.WindowManager
 import android.widget.TextView
@@ -55,6 +58,9 @@ class MainActivityScenariosTest : AppHarness() {
         val start = views().filterIsInstance<TextView>().firstOrNull { it.text == "Start" }
             ?: throw AssertionError("optical Start control was not shown")
         val telemetryOption = views().filterIsInstance<CheckBox>().single()
+        val actionGroup = start.parent as LinearLayout
+        assertTrue("Start and Exit share the lower-right action group", actionGroup.parent is OpticalLatencyOverlay)
+        assertEquals(Gravity.BOTTOM or Gravity.END, (actionGroup.layoutParams as FrameLayout.LayoutParams).gravity)
         assertFalse("latency telemetry export is opt-in by default", telemetryOption.isChecked)
         assertTrue(telemetryOption.performClick())
         assertTrue(telemetryOption.isChecked)
