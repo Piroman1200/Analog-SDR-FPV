@@ -283,10 +283,6 @@ internal class OpticalLatencyOverlay(
         }.onFailure { captureSummary += "\nZIP export failed: ${it.message}" }
     }
 
-    private fun stopCurrentRun() {
-        completeRun(target.stopSequence())
-    }
-
     /** Update bounded decoder telemetry; never infer a result from telemetry counts alone. */
     fun updateCapture(json: String) {
         if (saveTelemetry && target.isRunning) synchronized(latencyTelemetry) {
