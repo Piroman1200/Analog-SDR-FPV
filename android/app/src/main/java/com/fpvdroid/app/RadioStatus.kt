@@ -138,6 +138,7 @@ class RadioStatus private constructor(s: JSONObject) {
         val ineligibleSourceConsumes = o.optLong("ineligible_source_consumes").coerceAtLeast(0L)
         val consumePairFailures = o.optLong("consume_pair_failures").coerceAtLeast(0L)
         val outputBoundsFailures = o.optLong("output_bounds_failures").coerceAtLeast(0L)
+        val heldRows = o.optLong("held_rows").coerceAtLeast(0L)
         val assemblerActiveRows = o.optInt("assembler_active_rows").coerceAtLeast(0)
         val assemblerWaitingForRowZero = o.optBoolean("assembler_waiting_for_row_zero")
         val assemblerLastReject = o.optInt("assembler_last_reject").coerceIn(0, 3)
