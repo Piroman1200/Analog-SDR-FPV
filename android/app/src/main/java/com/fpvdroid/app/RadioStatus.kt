@@ -91,8 +91,17 @@ class RadioStatus private constructor(s: JSONObject) {
         val contributionAPixels: Double = windowAPixels.toDouble()
         val contributionBPixels: Double = windowBPixels.toDouble()
         val contributionTotalPixels: Double = contributionAPixels + contributionBPixels
-        val contributionAPercent: Double? = if (contributionTotalPixels > 0.0) contributionAPixels * 100.0 / contributionTotalPixels else null
-        val contributionBPercent: Double? = if (contributionTotalPixels > 0.0) contributionBPixels * 100.0 / contributionTotalPixels else null
+        val windowContributionAPercent: Double? = if (contributionTotalPixels > 0.0) contributionAPixels * 100.0 / contributionTotalPixels else null
+        val windowContributionBPercent: Double? = if (contributionTotalPixels > 0.0) contributionBPixels * 100.0 / contributionTotalPixels else null
+        // The rolling window can be empty during startup or after a long output pause. Keep showing
+        // measured attribution from the runtime cumulative counters instead of displaying N/A.
+        val totalContributionAPixels = fusedAPixels + fallbackAPixels
+        val totalContributionBPixels = fusedBPixels + fallbackBPixels
+        val totalContributionPixels = totalContributionAPixels + totalContributionBPixels
+        val totalContributionAPercent: Double? = if (totalContributionPixels > 0L)
+            totalContributionAPixels.toDouble() * 100.0 / totalContributionPixels.toDouble() else null
+        val totalContributionBPercent: Double? = if (totalContributionPixels > 0L)
+            totalContributionBPixels.toDouble() * 100.0 / totalContributionPixels.toDouble() else null
         val pairRejections = o.optLong("pair_rejections").coerceAtLeast(0L)
         val skewRejections = o.optLong("skew_rejections").coerceAtLeast(0L)
         val mismatchRejections = o.optLong("mismatch_rejections").coerceAtLeast(0L)
