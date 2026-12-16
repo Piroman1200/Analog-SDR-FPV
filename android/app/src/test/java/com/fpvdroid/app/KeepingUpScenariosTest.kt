@@ -94,6 +94,15 @@ class KeepingUpScenariosTest : MenuScenarioSteps() {
     }
 
     @Test
+    fun statusShowsDspAndDecodeLoadsAsSeparatePercentages() {
+        running()
+        fake.dspLoad = 0.25
+        fake.decodeLoad = 0.96
+        advance(500)
+        assertTrue("separate processing metrics: ${statsText()}", statsText().contains("DSP 25% / decode 96%"))
+    }
+
+    @Test
     fun lateUsbBlocksSayItOnlyWhileTheRadioHoldsEnoughOfThemAgainstThePhone() {
         running()
         advance(6000)
