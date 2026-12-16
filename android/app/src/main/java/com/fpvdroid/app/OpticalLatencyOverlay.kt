@@ -486,7 +486,9 @@ internal class OpticalLatencyOverlay(
                     // its fence signal is the compositor presentation time for the target frame.
                     // If the device/API cannot provide a valid fence, retain the explicit HWUI
                     // commit proxy. Native code rejects runs that mix the two timestamp sources.
-                    if (Build.VERSION.SDK_INT >= 35) {
+                    // Select one presentation source on the first accepted transition and keep it for the run.
+                    // Once HWUI is selected, do not probe SurfaceFlinger again on later transitions.
+                    if (Build.VERSION.SDK_INT >= 35 && sequencePresentFence != false) {
                         val root = rootSurfaceControl
                         if (root != null) {
                             val transaction = SurfaceControl.Transaction()
@@ -508,13 +510,13 @@ internal class OpticalLatencyOverlay(
                                 // Treat that sentinel as unavailable rather than a real monotonic timestamp.
                                 if (presentNs > 0L && presentNs < Long.MAX_VALUE) {
                                     accepted(presentNs, true)
+                                } else if (sequencePresentFence == true) {
+                                    // This run already committed to SurfaceFlinger timestamps. Do not switch
+                                    // providers mid-sample: discard the run rather than mixing fence and HWUI time.
+                                    failRun("SurfaceFlinger presentation timestamps became unavailable during this run. The sample was discarded; retry the measurement.")
                                 } else {
-                                    // A transaction-completion callback timestamp is not an HWUI
-                                    // frame-commit timestamp. Never relabel callback dispatch time
-                                    // as a presentation proxy when the fence is unavailable.
-                                    // Fence completion is available, but this device did not expose a usable
-                                    // presentation timestamp. Do not fail after the first visible transition:
-                                    // obtain a real HWUI frame-commit callback on a subsequent draw instead.
+                                    // No provider has been selected yet. Use a real HWUI frame-commit callback
+                                    // for this transition, then pin the entire run to that source.
                                     viewTreeObserver.registerFrameCommitCallback {
                                         if (!running || !isAttachedToWindow || !callbackGeneration.isCurrent(callbackRunGeneration)) return@registerFrameCommitCallback
                                         accepted(System.nanoTime(), false)
