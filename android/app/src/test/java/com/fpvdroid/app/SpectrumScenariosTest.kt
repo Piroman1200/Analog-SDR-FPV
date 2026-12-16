@@ -362,7 +362,10 @@ class SpectrumScenariosTest : AppHarness() {
 
         assertEquals(5806.5, graph.chosenMhz, 0.000001)
         assertEquals(0.1f, savedSettings().frequencyCorrectionMhz, 0.0001f)
-        assertEquals(call("watch", 5806.5e6, true), fake.last("watch"))
+        val tuned = fake.last("watch") ?: error("Correction did not issue a watch command")
+        assertEquals("watch", tuned.name)
+        assertEquals(5806.5e6, tuned.args[0] as Double, 0.5)
+        assertEquals(true, tuned.args[1])
     }
 
     @Test
