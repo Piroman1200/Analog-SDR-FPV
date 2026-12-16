@@ -92,7 +92,7 @@ bool rejects_stale_opposite_field() {
   const Run r = run(sc);
   const bool ok = r.s.first_pixel.latest.valid && !r.s.full_frame.latest.valid;
   std::cout << (ok ? "ok   " : "FAIL ") << "opposite parity present but still pre-transition: first "
-            << r.s.first_pixel.latest.valid << ", full " << r.s.full_frame.latest.valid << '\\n';
+            << r.s.first_pixel.latest.valid << ", full " << r.s.full_frame.latest.valid << '\n';
   return ok;
 }
 
