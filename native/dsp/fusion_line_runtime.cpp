@@ -63,7 +63,7 @@ void FusionLineRuntime::remember_output(const FusionRuntimeResult &result,
   _has_last_output = true;
 }
 
-bool FusionLineRuntime::hold_previous_row(const FusionRuntimeResult &next_row,
+bool FusionLineRuntime::hold_previous_row(const FusionRuntimeResult &next_row, double now,
                                           std::span<uint32_t> output,
                                           FusionRuntimeResult &held) noexcept {
   if (!_has_last_output || next_row.width <= 0 ||
@@ -73,11 +73,14 @@ bool FusionLineRuntime::hold_previous_row(const FusionRuntimeResult &next_row,
       next_row.input_generation != _last_output_result.input_generation ||
       next_row.picture_row != _last_output_result.picture_row + 1 ||
       !std::isfinite(next_row.source_time_seconds) ||
+      !std::isfinite(_last_output_result.source_time_seconds) ||
+      !std::isfinite(now) || now < _last_output_result.source_time_seconds ||
       output.size() < static_cast<std::size_t>(next_row.width)) return false;
   std::copy_n(_last_output_pixels.begin(), next_row.width, output.begin());
   held = next_row;
   held.output = FusionRuntimeOutput::Held;
-  held.source_age_seconds = 0;
+  held.source_time_seconds = _last_output_result.source_time_seconds;
+  held.source_age_seconds = now - held.source_time_seconds;
   held.fusion = {};
   note_output_row(held);
   ++_diagnostics.held_rows;
@@ -360,7 +363,7 @@ FusionRuntimeResult FusionLineRuntime::process(double now, std::span<uint32_t> o
           }
           if (!copied) {
             FusionRuntimeResult held{};
-            if (identity && hold_previous_row(next_row, output, held)) return held;
+            if (identity && hold_previous_row(next_row, now, output, held)) return held;
             if (identity && output.size() < static_cast<std::size_t>(next_row.width))
               ++_diagnostics.output_bounds_failures;
             else
