@@ -210,7 +210,7 @@ class SpectrumView(ctx: Context) : View(ctx) {
         for ((m, _) in names()) {
             val x = xOf(m.mhz)
             paint.color = when {
-                m.mhz == chosenMhz -> Color.argb(110, 255, 255, 255)
+                m.mhz == chosenMhz -> Skin.alpha(Skin.ACCENT, 190)
                 lit(m) -> Color.argb(90, Color.red(Skin.ACCENT), Color.green(Skin.ACCENT), Color.blue(Skin.ACCENT))
                 else -> Color.argb(20, 255, 255, 255)
             }
