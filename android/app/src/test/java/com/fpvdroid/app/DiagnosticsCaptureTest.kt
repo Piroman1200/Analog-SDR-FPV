@@ -72,12 +72,19 @@ class DiagnosticsCaptureTest {
     }
 
     @Test
-    fun sampleCapacityIsBoundedAndDropsAreReported() {
-        val capture = DiagnosticsCapture(durationNanos = 100_000, maxSamples = 3)
+    fun retainsEverySampleInMemoryBeyondTheFormer64SampleLimit() {
+        val capture = DiagnosticsCapture(durationNanos = 100_000)
         assertTrue(capture.begin(1))
-        for (i in 1L..4L) capture.record(i + 1, """{"n":$i}""", "{}")
-        assertEquals(3, capture.sampleCount())
-        assertEquals(1L, capture.finish(10)?.droppedSamples)
+        for (i in 1L..256L) {
+            assertTrue(capture.record(i + 1, """{"n":$i}""", """{"sample":$i}"""))
+        }
+        assertEquals(256, capture.sampleCount())
+        val snapshot = capture.finish(257)!!
+        assertEquals(256, snapshot.sampleCount)
+        assertEquals(0L, snapshot.droppedSamples)
+        val rows = snapshot.telemetryJsonl.trim().lines()
+        assertEquals(256, rows.size)
+        assertEquals(1L, JSONObject(rows.first()).getLong("status").let { it })
     }
 }
 
