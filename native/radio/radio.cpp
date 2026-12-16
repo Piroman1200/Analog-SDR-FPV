@@ -155,6 +155,8 @@ bool Radio::diagnostic_start() {
     return false;
   }
   _diagnostic_dropped.store(0, std::memory_order_relaxed);
+  _diagnostic_sequence_gaps.store(0, std::memory_order_relaxed);
+  _diagnostic_have_last = false;
   const auto now = std::chrono::steady_clock::now().time_since_epoch();
   const int64_t start_ns = std::chrono::duration_cast<std::chrono::nanoseconds>(now).count();
   _diagnostic_end_ns.store(start_ns + 10'000'000'000LL, std::memory_order_relaxed);
@@ -312,13 +314,27 @@ void Radio::on_bank(const uint8_t *b, size_t n, const wsdr::BankMeta &m) {
     } else if (n <= UINT32_MAX) {
       std::lock_guard<std::mutex> diagnostic_lock(_diagnostic_m);
       constexpr size_t kLimit = 8u * 1024u * 1024u;
-      constexpr size_t kHeaderBytes = 60;
+      constexpr size_t kHeaderBytes = 64;
       if (_diagnostic_active.load(std::memory_order_relaxed) &&
           _diagnostic_bytes.size() <= kLimit &&
           n <= kLimit - _diagnostic_bytes.size() &&
           kHeaderBytes <= kLimit - _diagnostic_bytes.size() - n) {
         uint8_t header[kHeaderBytes]{};
         size_t at = 0;
+        uint32_t flags = 0;
+        if (_diagnostic_have_last) {
+          if (m.gen != _diagnostic_last_gen) {
+            flags |= 1u;
+            _diagnostic_sequence_gaps.fetch_add(1, std::memory_order_relaxed);
+          } else if (m.seq != _diagnostic_last_seq + 1) {
+            flags |= 1u;
+            const uint64_t missing = m.seq > _diagnostic_last_seq + 1 ? m.seq - _diagnostic_last_seq - 1 : 1;
+            _diagnostic_sequence_gaps.fetch_add(missing, std::memory_order_relaxed);
+          }
+        }
+        _diagnostic_last_seq = m.seq;
+        _diagnostic_last_gen = m.gen;
+        _diagnostic_have_last = true;
         auto put = [&](const auto &value) {
           std::memcpy(header + at, &value, sizeof(value));
           at += sizeof(value);
@@ -330,7 +346,7 @@ void Radio::on_bank(const uint8_t *b, size_t n, const wsdr::BankMeta &m) {
         const double fs = m.fs, centre_hz = m.centre_hz, shift_hz = m.shift_hz;
         const float gain_db = static_cast<float>(m.gain_db);
         put(magic); put(version); put(header_size); put(payload_size); put(m.gen); put(m.seq);
-        put(sampled_ns); put(fs); put(centre_hz); put(shift_hz); put(gain_db);
+        put(sampled_ns); put(fs); put(centre_hz); put(shift_hz); put(gain_db); put(flags);
         if (at == kHeaderBytes) {
           _diagnostic_bytes.insert(_diagnostic_bytes.end(), header, header + kHeaderBytes);
           _diagnostic_bytes.insert(_diagnostic_bytes.end(), b, b + n);
