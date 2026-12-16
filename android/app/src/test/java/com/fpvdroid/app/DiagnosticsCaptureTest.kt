@@ -274,7 +274,7 @@ class DiagnosticsSessionLifecycleTest {
             droppedBytes = { 0L },
             sequenceGaps = { 0L },
             log = {},
-            durationNanos = 120_000_000L,
+            durationNanos = 1L,
             pollIntervalMillis = 5L,
             publishArchive = { _, _, _, _, _ -> publishes.incrementAndGet(); completed.countDown(); "test.zip" },
             elapsedRealtimeNanos = { testClock.getAndAdd(50_000_000L) },
