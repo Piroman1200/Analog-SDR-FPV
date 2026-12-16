@@ -65,10 +65,15 @@ class DiagnosticsCaptureTest {
     fun rejectsMalformedJsonAndOutOfOrderSamples() {
         val capture = DiagnosticsCapture()
         assertTrue(capture.begin(1_000))
-        assertFalse(capture.record(1_100, "not json", "{}"))
+        assertTrue("malformed source data is retained rather than silently discarded",
+            capture.record(1_100, "not json", "{}"))
         assertTrue(capture.record(1_200, """{"mode":"watch"}""", "{}"))
         assertFalse(capture.record(1_150, """{"mode":"idle"}""", "{}"))
-        assertEquals(1, capture.finish(1_300)?.sampleCount)
+        val snapshot = capture.finish(1_300)!!
+        assertEquals(2, snapshot.sampleCount)
+        val malformed = JSONObject(snapshot.telemetryJsonl.trim().lines().first())
+            .getJSONObject("status")
+        assertEquals("not json", malformed.getString("_raw_unparsed_json"))
     }
 
     @Test
