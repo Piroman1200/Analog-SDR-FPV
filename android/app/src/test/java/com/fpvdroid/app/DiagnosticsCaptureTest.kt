@@ -84,7 +84,7 @@ class DiagnosticsCaptureTest {
         assertEquals(0L, snapshot.droppedSamples)
         val rows = snapshot.telemetryJsonl.trim().lines()
         assertEquals(256, rows.size)
-        assertEquals(1L, JSONObject(rows.first()).getLong("status").let { it })
+        assertEquals(1L, JSONObject(rows.first()).getJSONObject("status").getLong("n"))
     }
 }
 
