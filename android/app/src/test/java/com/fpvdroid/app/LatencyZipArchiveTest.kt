@@ -3,9 +3,14 @@ package com.fpvdroid.app
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35])
 class LatencyZipArchiveTest {
     @Test
     fun verifiesLatencyArchiveWithoutTelemetry() {
