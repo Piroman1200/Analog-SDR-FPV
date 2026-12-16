@@ -86,7 +86,7 @@ class MainActivity : Activity(), MenuView.Listener, UsbLink.Events {
         }
     }
     private lateinit var appOverlay: AppInfoOverlay
-    // Status polling already runs at 4 Hz. Keep only a bounded ten-second history; export I/O is user-triggered.
+    // Explicit user-triggered capture: bounded telemetry and packed banks for the next ten seconds only.
     private val diagnosticsCapture = DiagnosticsCapture()
     private var diagnosticsThread: HandlerThread? = null
     private var diagnosticsHandler: Handler? = null
@@ -531,10 +531,7 @@ class MainActivity : Activity(), MenuView.Listener, UsbLink.Events {
             // Finalize native bytes and telemetry on the worker; ZIP I/O never runs on the UI or USB/DSP thread.
             handler.removeCallbacks(this)
             val snapshot = diagnosticsCapture.finish(now)
-            val rawBanks = try { engine.diagnosticFinish() } catch (e: Exception) {
-                engine.log("diagnostics: native snapshot failed ($e)")
-                byteArrayOf()
-            }
+            val rawBanks = engine.diagnosticFinish()
             val droppedBanks = try { engine.diagnosticDropped() } catch (_: Exception) { 0L }
             val sequenceGaps = try { engine.diagnosticSequenceGaps() } catch (_: Exception) { 0L }
             try {
