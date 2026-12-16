@@ -947,17 +947,15 @@ class MainActivityScenariosTest : AppHarness() {
     }
 
     @Test
-    fun frozenDiagnosticsExportSurvivesActivityRecreationWhilePickerIsOpen() {
-        running()
+    fun diagnosticsCaptureDoesNotStartWhenReceiverIsUnavailable() {
+        launch()
+        assertEquals(State.NO_ADAPTER, link.state)
+
         activity.onDiagnosticsExport()
-        val field = MainActivity::class.java.getDeclaredField("pendingDiagnosticsExport").apply { isAccessible = true }
-        val frozenBefore = field.get(activity) as? String
-        assertTrue("export snapshot must be frozen before opening the picker", !frozenBefore.isNullOrBlank())
+        waitUntil("diagnostic start attempt") { fake.count("diagnosticStart") == 1 }
 
-        controller = controller.recreate()
-
-        val restored = field.get(activity) as? String
-        assertEquals("recreated activity must retain the exact frozen export", frozenBefore, restored)
+        assertEquals("native capture must be refused without an open receiver", 1, fake.count("diagnosticStart"))
+        assertEquals("no export may be finalized when capture never started", 0, fake.count("diagnosticFinish"))
     }
 
     // ------------------------------------------------------------------------------------------ 12. lifecycle
