@@ -7,15 +7,10 @@ import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
 import org.json.JSONObject
-import java.io.BufferedInputStream
-import java.io.BufferedOutputStream
 import java.io.IOException
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
-import java.util.zip.ZipEntry
-import java.util.zip.ZipInputStream
-import java.util.zip.ZipOutputStream
 
 /** Writes and verifies one atomic, user-visible diagnostic archive in the public Downloads collection. */
 internal object DiagnosticZipExporter {
@@ -190,9 +185,4 @@ internal object DiagnosticZipExporter {
         Internal capture-to-display timing is not end-to-end optical latency.
     """.trimIndent() + "\n"
 
-    private fun put(zip: ZipOutputStream, name: String, bytes: ByteArray) {
-        zip.putNextEntry(ZipEntry(name))
-        zip.write(bytes)
-        zip.closeEntry()
-    }
 }
