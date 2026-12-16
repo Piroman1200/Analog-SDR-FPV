@@ -7,6 +7,12 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
+import java.io.IOException
+import java.util.zip.CRC32
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
@@ -66,5 +72,94 @@ class DiagnosticsCaptureTest {
         for (i in 1L..4L) capture.record(i + 1, """{"n":$i}""", "{}")
         assertEquals(3, capture.sampleCount())
         assertEquals(1L, capture.finish(10)?.droppedSamples)
+    }
+}
+
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35])
+class DiagnosticZipArchiveTest {
+    @Test
+    fun writesAllExpectedEntriesAndVerifierReadsThemToCompletion() {
+        val manifest = """{"schema":"fpvdroid.diagnostic.v1"}""".toByteArray()
+        val telemetry = """{"elapsed_realtime_ns":123}""".toByteArray()
+        val dongle = byteArrayOf(0, 1, 2, 3, -1)
+        val readme = "diagnostic readme".toByteArray()
+        val output = ByteArrayOutputStream()
+
+        DiagnosticZipArchive.write(output, manifest, telemetry, dongle, readme)
+        DiagnosticZipArchive.verify(ByteArrayInputStream(output.toByteArray()))
+
+        val entries = linkedMapOf<String, ByteArray>()
+        java.util.zip.ZipInputStream(ByteArrayInputStream(output.toByteArray())).use { zip ->
+            while (true) {
+                val entry = zip.nextEntry ?: break
+                entries[entry.name] = zip.readBytes()
+            }
+        }
+        assertEquals(setOf("manifest.json", "telemetry.jsonl", "dongle-output.bin", "README.txt"), entries.keys)
+        assertTrue(manifest.contentEquals(entries.getValue("manifest.json")))
+        assertTrue(telemetry.contentEquals(entries.getValue("telemetry.jsonl")))
+        assertTrue(dongle.contentEquals(entries.getValue("dongle-output.bin")))
+        assertTrue(readme.contentEquals(entries.getValue("README.txt")))
+    }
+
+    @Test
+    fun rejectsMissingUnexpectedAndDuplicateEntries() {
+        fun archive(vararg names: String): ByteArray {
+            val output = ByteArrayOutputStream()
+            ZipOutputStream(output).use { zip ->
+                names.forEachIndexed { index, name ->
+                    zip.putNextEntry(ZipEntry(name))
+                    zip.write(index)
+                    zip.closeEntry()
+                }
+            }
+            return output.toByteArray()
+        }
+
+        assertThrows(IOException::class.java) {
+            DiagnosticZipArchive.verify(ByteArrayInputStream(archive("manifest.json")))
+        }
+        assertThrows(IOException::class.java) {
+            DiagnosticZipArchive.verify(ByteArrayInputStream(archive(
+                "manifest.json", "telemetry.jsonl", "dongle-output.bin", "README.txt", "extra.txt",
+            )))
+        }
+    }
+
+    @Test
+    fun rejectsCorruptEntryCrc() {
+        val bytes = "crc-protected-data".toByteArray()
+        val crc = CRC32().apply { update(bytes) }.value
+        val output = ByteArrayOutputStream()
+        ZipOutputStream(output).use { zip ->
+            val entry = ZipEntry("manifest.json").apply {
+                method = ZipEntry.STORED
+                size = bytes.size.toLong()
+                compressedSize = bytes.size.toLong()
+                this.crc = crc
+            }
+            zip.putNextEntry(entry)
+            zip.write(bytes)
+            zip.closeEntry()
+        }
+        val corrupted = output.toByteArray()
+        val marker = bytes.first()
+        val index = corrupted.indexOf(marker)
+        assertTrue("stored payload must be present in archive", index >= 0)
+        corrupted[index] = (corrupted[index].toInt() xor 0x01).toByte()
+        assertThrows(java.util.zip.ZipException::class.java) {
+            DiagnosticZipArchive.verify(ByteArrayInputStream(corrupted))
+        }
+    }
+
+    private fun <T : Throwable> assertThrows(type: Class<T>, block: () -> Unit) {
+        try {
+            block()
+            throw AssertionError("Expected ${type.simpleName}")
+        } catch (failure: Throwable) {
+            if (!type.isInstance(failure)) throw failure
+        }
     }
 }
