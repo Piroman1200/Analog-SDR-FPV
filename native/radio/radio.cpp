@@ -165,6 +165,7 @@ bool Radio::diagnostic_start() {
   _diagnostic_head.store(0, std::memory_order_relaxed);
   _diagnostic_tail.store(0, std::memory_order_relaxed);
   _diagnostic_dropped.store(0, std::memory_order_relaxed);
+  _diagnostic_dropped_bytes.store(0, std::memory_order_relaxed);
   _diagnostic_sequence_gaps.store(0, std::memory_order_relaxed);
   _diagnostic_output_full.store(false, std::memory_order_relaxed);
   _diagnostic_have_saved = false;
@@ -211,6 +212,7 @@ void Radio::diagnostic_writer_loop() {
       _diagnostic_bytes.insert(_diagnostic_bytes.end(), begin, begin + length);
     } else {
       _diagnostic_dropped.fetch_add(1, std::memory_order_relaxed);
+      _diagnostic_dropped_bytes.fetch_add(length, std::memory_order_relaxed);
       _diagnostic_output_full.store(true, std::memory_order_release);
     }
     _diagnostic_slot_lengths[slot] = 0;
@@ -369,11 +371,13 @@ void Radio::on_bank(const uint8_t *b, size_t n, const wsdr::BankMeta &m) {
         // Its sample timestamp, not callback scheduling, defines whether it belongs to this session.
       } else if (_diagnostic_output_full.load(std::memory_order_acquire)) {
         _diagnostic_dropped.fetch_add(1, std::memory_order_relaxed);
+        _diagnostic_dropped_bytes.fetch_add(static_cast<uint64_t>(n) + 64, std::memory_order_relaxed);
       } else if (n <= UINT32_MAX && n + 64 <= kDiagnosticSlotBytes) {
         const uint64_t head = _diagnostic_head.load(std::memory_order_relaxed);
         const uint64_t tail = _diagnostic_tail.load(std::memory_order_acquire);
         if (head - tail >= kDiagnosticSlots) {
           _diagnostic_dropped.fetch_add(1, std::memory_order_relaxed);
+          _diagnostic_dropped_bytes.fetch_add(static_cast<uint64_t>(n) + 64, std::memory_order_relaxed);
         } else {
           const size_t slot = static_cast<size_t>(head % kDiagnosticSlots);
           uint8_t *record = _diagnostic_slots.data() + slot * kDiagnosticSlotBytes;
@@ -412,10 +416,12 @@ void Radio::on_bank(const uint8_t *b, size_t n, const wsdr::BankMeta &m) {
             _diagnostic_head.store(head + 1, std::memory_order_release);
           } else {
             _diagnostic_dropped.fetch_add(1, std::memory_order_relaxed);
+            _diagnostic_dropped_bytes.fetch_add(static_cast<uint64_t>(n) + 64, std::memory_order_relaxed);
           }
         }
       } else {
         _diagnostic_dropped.fetch_add(1, std::memory_order_relaxed);
+        _diagnostic_dropped_bytes.fetch_add(static_cast<uint64_t>(n) + 64, std::memory_order_relaxed);
       }
     }
     _diagnostic_producers.fetch_sub(1, std::memory_order_seq_cst);
