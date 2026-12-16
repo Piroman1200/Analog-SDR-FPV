@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cmath>
 #include <iostream>
+#include <limits>
 #include <memory>
 #include <random>
 
@@ -66,6 +67,40 @@ bool rejects(const char *name, const Scene &sc) {
   std::cout << (ok ? "ok   " : "FAIL ") << name << '\n';
   return ok;
 }
+bool rejects_invalid_raster_metadata() {
+  kp::OpticalMeasurement m;
+  kp::OpticalLineSample s;
+  s.flags = 2 | 4 | 16 | 32 | 64;
+  s.picture_row = 10;
+  s.field_sequence = 4;
+  s.field_parity = 0;
+  s.source_line_time_s = 1.0;
+  s.row_completion_time_s = 1.001;
+
+  s.source_line_time_s = std::numeric_limits<double>::infinity();
+  m.push_line(s);
+  s.source_line_time_s = 1.0;
+  s.row_completion_time_s = std::numeric_limits<double>::quiet_NaN();
+  m.push_line(s);
+  s.row_completion_time_s = 1.001;
+  s.field_parity = -1;
+  m.push_line(s);
+
+  s.field_parity = 0;
+  m.push_line(s);  // first valid observation for this row
+  m.push_line(s);  // duplicate row
+  s.picture_row = 11;
+  s.field_parity = 1;
+  m.push_line(s);  // parity cannot change inside a field
+  s.field_sequence = 3;
+  s.field_parity = 0;
+  m.push_line(s);  // field sequence cannot move backwards
+
+  const bool ok = m.stats().lines_in == 7 && m.stats().rejected_observations == 6;
+  std::cout << (ok ? "ok   " : "FAIL ") << "non-finite timestamps, invalid parity, duplicate rows and field order\\n";
+  return ok;
+}
+
 bool keeps_state_safe() {
   auto m = std::make_unique<kp::OpticalMeasurement>();
   bool ok = !m->finish_run();  // no data, no number
@@ -86,6 +121,7 @@ int main() {
   ok = recovers("exposure drift", {60, 150, 2, 25}) && ok;
   ok = rejects("no target", {80, 80, 5, 0, false}) && ok;
   ok = rejects("source restart", {16, 235, 0, 0, true, true}) && ok;
+  ok = rejects_invalid_raster_metadata() && ok;
   ok = keeps_state_safe() && ok;
   return ok ? 0 : 1;
 }
