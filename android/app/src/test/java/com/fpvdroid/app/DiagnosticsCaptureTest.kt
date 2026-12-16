@@ -199,6 +199,42 @@ class DiagnosticZipArchiveTest {
         }
     }
 
+    @Test
+    fun pendingArchiveIsDeletedWhenWritingOrPublishingFails() {
+        var deletions = 0
+        assertThrows(IOException::class.java) {
+            DiagnosticArchiveTransaction.publish<String>(
+                writeAndVerify = { throw IOException("write failed") },
+                publish = { true },
+                deletePending = { deletions++ },
+            )
+        }
+        assertEquals(1, deletions)
+
+        assertThrows(IOException::class.java) {
+            DiagnosticArchiveTransaction.publish(
+                writeAndVerify = { "archive.zip" },
+                publish = { false },
+                deletePending = { deletions++ },
+            )
+        }
+        assertEquals(2, deletions)
+    }
+
+    @Test
+    fun successfulPublishKeepsArchiveAndPrunesOnlyBeyondRetentionLimit() {
+        var deletions = 0
+        val result = DiagnosticArchiveTransaction.publish(
+            writeAndVerify = { "archive.zip" },
+            publish = { true },
+            deletePending = { deletions++ },
+        )
+        assertEquals("archive.zip", result)
+        assertEquals(0, deletions)
+        assertEquals(listOf(2L, 1L), DiagnosticArchiveTransaction.idsToDelete((12L downTo 1L).toList(), 10))
+        assertEquals(emptyList<Long>(), DiagnosticArchiveTransaction.idsToDelete(listOf(3L, 2L), 10))
+    }
+
     private fun <T : Throwable> assertThrows(type: Class<T>, block: () -> Unit) {
         try {
             block()
