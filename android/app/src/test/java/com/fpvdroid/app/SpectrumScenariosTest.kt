@@ -350,7 +350,9 @@ class SpectrumScenariosTest : AppHarness() {
     @Test
     fun exactFrequencyCorrectionMovesTheGreenSpectrumMarkerWithTheTune() {
         running()
-        val settings = savedSettings()
+        val settings = MainActivity::class.java.getDeclaredField("settings").apply {
+            isAccessible = true
+        }.get(activity) as Settings
         settings.exactFrequencyMode = true
         settings.chooseExactFrequency(5806.4, null)
         showTab("Spectrum")
