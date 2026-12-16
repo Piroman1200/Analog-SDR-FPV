@@ -51,7 +51,7 @@ internal object DiagnosticTelemetryStore {
         directory.listFiles { file ->
             file.isFile && file.name.startsWith("SDR-FPV-diagnostic-") &&
                 file.name.endsWith("-telemetry.jsonl")
-        }?.sortedByDescending { it.lastModified() }
+        }?.sortedByDescending { it.name }
             ?.drop(keep)
             ?.forEach { it.delete() }
     }
