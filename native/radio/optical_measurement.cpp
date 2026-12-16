@@ -202,7 +202,7 @@ void OpticalMeasurement::analyze(OpticalCorrelationResult &first, OpticalCorrela
     int lo = 0;
     while (lo < fields - 1 && _start[cell(lo, rows.back())] < at - 0.15) ++lo;
     std::vector<double> onsets;
-    std::vector<int> changed;  // field in which each row first shows the new level
+    std::vector<double> completed;  // per row: when its opposite-parity line has also arrived
     int usable = 0;
     for (int r : rows) {
       double before = 0, after = 0;
@@ -226,7 +226,14 @@ void OpticalMeasurement::analyze(OpticalCorrelationResult &first, OpticalCorrela
         if (_start[k] > at + 0.10) break;
         if ((value[k] - (before + after) / 2) * sign > 0) {
           onsets.push_back(_start[k]);
-          changed.push_back(f);
+          // A row is complete once the adjacent field of the other parity has delivered it too.
+          if (f + 1 < fields) {
+            const Field &now = _fields[static_cast<size_t>(f)], &next = _fields[static_cast<size_t>(f + 1)];
+            const size_t n = cell(f + 1, r);
+            if (next.sequence == now.sequence + 1 && next.parity != now.parity && _start[n] > 0 &&
+                std::isfinite(_end[n]) && _end[n] >= _start[n])
+              completed.push_back(_end[n]);
+          }
           break;
         }
       }
@@ -235,24 +242,11 @@ void OpticalMeasurement::analyze(OpticalCorrelationResult &first, OpticalCorrela
     if (usable < static_cast<int>(rows.size() / 2) || onsets.size() < 2) continue;
     std::sort(onsets.begin(), onsets.end());
     firsts.push_back((onsets[1] - T) * 1000);  // second earliest: one noisy row cannot set it
-    if (changed.size() < need) continue;
-    std::sort(changed.begin(), changed.end());
-    const int f = changed[need - 1];
-    // A full frame also needs the adjacent field of the other parity.
-    if (f + 1 >= fields || _fields[static_cast<size_t>(f + 1)].sequence != _fields[static_cast<size_t>(f)].sequence + 1 ||
-        _fields[static_cast<size_t>(f + 1)].parity == _fields[static_cast<size_t>(f)].parity)
-      continue;
-    double done = 0;
-    size_t completed_rows = 0;
-    for (int r : rows) {
-      const size_t k = cell(f + 1, r);
-      if (_start[k] <= 0 || !std::isfinite(_end[k]) || _end[k] < _start[k]) continue;
-      done = std::max(done, _end[k]);
-      ++completed_rows;
-    }
-    // Do not call a partial second field a completed frame. The same 90% row coverage
-    // required to establish the transition must also be present in the opposite-parity field.
-    if (completed_rows >= need && done > T) fulls.push_back((done - T) * 1000);
+    // Do not call a partial frame complete: 90% of the rows need both parities.
+    if (completed.size() < need) continue;
+    std::sort(completed.begin(), completed.end());
+    const double done = completed[need - 1];
+    if (done > T) fulls.push_back((done - T) * 1000);
   }
   const auto finish = [](std::vector<double> &v, OpticalCorrelationResult &out) {
     out.samples = v.size();
