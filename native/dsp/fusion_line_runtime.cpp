@@ -294,6 +294,7 @@ FusionRuntimeResult FusionLineRuntime::process(double now, std::span<uint32_t> o
     _clock_a_epoch = a_epoch;
     _clock_b_epoch = b_epoch;
     _live_clock.reset();
+    _diagnostics.epoch_change_drops += static_cast<uint64_t>(_a.size() + _b.size());
     _a.clear_consumer();
     _b.clear_consumer();
   }
