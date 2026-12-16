@@ -15,6 +15,8 @@ internal class DiagnosticsCapture(
     data class Snapshot(
         val startElapsedRealtimeNs: Long,
         val endElapsedRealtimeNs: Long,
+        val startWallClockMs: Long,
+        val endWallClockMs: Long,
         val telemetryJsonl: String,
         val sampleCount: Int,
         val droppedSamples: Long,
@@ -22,6 +24,7 @@ internal class DiagnosticsCapture(
 
     private data class Sample(val elapsedRealtimeNanos: Long, val status: String, val latency: String)
     private val samples = ArrayDeque<Sample>(maxSamples)
+    private var startWallClockMillis: Long = 0L
     private var startNanos: Long? = null
     private var endNanos: Long? = null
     private var lastTimestampNanos = Long.MIN_VALUE
@@ -33,11 +36,12 @@ internal class DiagnosticsCapture(
     }
 
     @Synchronized
-    fun begin(buttonPressedElapsedRealtimeNanos: Long): Boolean {
+    fun begin(buttonPressedElapsedRealtimeNanos: Long, wallClockMillis: Long = System.currentTimeMillis()): Boolean {
         if (buttonPressedElapsedRealtimeNanos < 0 || startNanos != null) return false
         samples.clear()
         droppedSamples = 0
         lastTimestampNanos = buttonPressedElapsedRealtimeNanos
+        startWallClockMillis = wallClockMillis
         startNanos = buttonPressedElapsedRealtimeNanos
         endNanos = buttonPressedElapsedRealtimeNanos + durationNanos
         return true
@@ -67,7 +71,7 @@ internal class DiagnosticsCapture(
     }
 
     @Synchronized
-    fun finish(actualEndElapsedRealtimeNanos: Long): Snapshot? {
+    fun finish(actualEndElapsedRealtimeNanos: Long, wallClockMillis: Long = System.currentTimeMillis()): Snapshot? {
         val start = startNanos ?: return null
         val plannedEnd = endNanos ?: return null
         val end = actualEndElapsedRealtimeNanos.coerceIn(start, plannedEnd)
@@ -78,7 +82,7 @@ internal class DiagnosticsCapture(
                 .put("latency", JSONObject(sample.latency))
                 .toString()
         }
-        val snapshot = Snapshot(start, end, lines, samples.size, droppedSamples)
+        val snapshot = Snapshot(start, end, startWallClockMillis, wallClockMillis, lines, samples.size, droppedSamples)
         startNanos = null
         endNanos = null
         samples.clear()
