@@ -24,13 +24,14 @@ internal object DiagnosticZipExporter {
         snapshot: DiagnosticsCapture.Snapshot,
         dongleOutput: ByteArray,
         droppedBanks: Long,
+        droppedBytes: Long,
         sequenceGaps: Long,
     ): String {
         val stamp = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US)
             .format(Date(snapshot.startWallClockMs))
         val filename = "SDR-FPV-diagnostic-$stamp.zip"
         val telemetry = snapshot.telemetryJsonl +
-            summaryLine(snapshot, droppedBanks, sequenceGaps, dongleOutput.size)
+            summaryLine(snapshot, droppedBanks, droppedBytes, sequenceGaps, dongleOutput.size)
         val telemetryBytes = telemetry.toByteArray(Charsets.UTF_8)
         val readmeBytes = readme.toByteArray(Charsets.UTF_8)
         val files = JSONObject()
@@ -71,11 +72,16 @@ internal object DiagnosticZipExporter {
             .put("telemetry_sample_count", snapshot.sampleCount)
             .put("telemetry_dropped_samples", snapshot.droppedSamples)
             .put("dongle_bank_drop_count", droppedBanks)
+        .put("dongle_bank_dropped_bytes", droppedBytes)
+            .put("dongle_bank_dropped_bytes", droppedBytes)
+            .put("dongle_raw_output_limit_bytes", 8 * 1024 * 1024)
+            .put("dongle_producer_queue_slots", 16)
+            .put("dongle_producer_slot_bytes", 512 * 1024)
             .put("dongle_sequence_gap_count", sequenceGaps)
             .put("dongle_output_bytes", dongleOutput.size)
-            .put("dongle_output_truncated", droppedBanks > 0 || sequenceGaps > 0)
+            .put("dongle_output_truncated", droppedBanks > 0 || droppedBytes > 0 || sequenceGaps > 0)
             .put("files", files)
-            .put("limitations", "Binary contains packed Bank.data at the radio stream boundary, not raw USB transfer framing. The preallocated producer queue has 16 slots of 512 KiB; the writer output is capped at 8 MiB. Whole-bank queue/budget drops and sequence discontinuities are counted. USB, DSP, decoder, fusion and render counters are included where exposed by status telemetry. Optical loopback measurements remain separate from internal pipeline timing.")
+            .put("limitations", "Binary contains packed Bank.data at the radio stream boundary, not raw USB transfer framing. The preallocated producer queue has 16 slots of 512 KiB; the writer output is capped at 8 MiB. Whole-bank queue/budget drops, exact omitted byte counts and sequence discontinuities are counted. USB, DSP, decoder, fusion and render counters are included where exposed by status telemetry. Optical loopback measurements remain separate from internal pipeline timing.")
 
         // Include the manifest's own final byte size. Iterate because adding the size field can change digit count.
         var manifestBytes = manifest.toString(2).toByteArray(Charsets.UTF_8)
@@ -159,6 +165,7 @@ internal object DiagnosticZipExporter {
     private fun summaryLine(
         snapshot: DiagnosticsCapture.Snapshot,
         droppedBanks: Long,
+        droppedBytes: Long,
         sequenceGaps: Long,
         binaryBytes: Int,
     ): String = JSONObject()
@@ -170,7 +177,7 @@ internal object DiagnosticZipExporter {
         .put("dongle_bank_drop_count", droppedBanks)
         .put("dongle_sequence_gap_count", sequenceGaps)
         .put("dongle_output_bytes", binaryBytes)
-        .put("dongle_output_truncated", droppedBanks > 0 || sequenceGaps > 0)
+        .put("dongle_output_truncated", droppedBanks > 0 || droppedBytes > 0 || sequenceGaps > 0)
         .toString() + "\n"
 
     private val readme = """
