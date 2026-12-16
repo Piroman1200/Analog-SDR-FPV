@@ -79,7 +79,8 @@ internal class OpticalLatencyOverlay(
     private val start = TextView(context).apply {
         text = "Start"
         textSize = 15f
-        setTextColor(Skin.ON_LIGHT)
+        setTextColor(Color.WHITE)
+        setShadowLayer(dp(2).toFloat(), 0f, 0f, Color.BLACK)
         gravity = android.view.Gravity.CENTER
         setPadding(dp(18), dp(12), dp(18), dp(12))
         background = outlinedButton(dp(18f))
@@ -231,7 +232,8 @@ internal class OpticalLatencyOverlay(
         }
         start.text = "Retry measurement"
         start.background = outlinedButton(dp(18f))
-        start.setTextColor(Skin.ON_LIGHT)
+        start.setTextColor(Color.WHITE)
+        setShadowLayer(dp(2).toFloat(), 0f, 0f, Color.BLACK)
         start.isEnabled = true
         start.alpha = 1f
         rate.isEnabled = true
@@ -297,7 +299,8 @@ internal class OpticalLatencyOverlay(
         status.post { if (isAttachedToWindow) showRunResult(captureSummary) }
         start.text = "Start"
         start.background = outlinedButton(dp(18f))
-        start.setTextColor(Skin.ON_LIGHT)
+        start.setTextColor(Color.WHITE)
+        setShadowLayer(dp(2).toFloat(), 0f, 0f, Color.BLACK)
         start.isEnabled = true
         start.alpha = 1f
         rate.isEnabled = true
