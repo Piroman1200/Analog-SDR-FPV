@@ -246,6 +246,8 @@ FusionRuntimeResult FusionLineRuntime::process(double now, std::span<uint32_t> o
   record_contribution(now, 0, 0);  // expire old samples even when this call emits no row
   FusionRuntimeResult none{};
   if (!std::isfinite(now) || output.empty()) {
+    ++_diagnostics.invalid_process_calls;
+    ++_diagnostics.lost_rows;
     ++_diagnostics.no_output_rows;
     return none;
   }
@@ -307,10 +309,12 @@ FusionRuntimeResult FusionLineRuntime::process(double now, std::span<uint32_t> o
               !_b.pop_if_generation_epoch(process_b_epoch) ||
               _a.generation_epoch() != process_a_epoch ||
               _b.generation_epoch() != process_b_epoch) {
-            ++_diagnostics.no_output_rows;
+            ++_diagnostics.epoch_change_drops;
             return none;
           }
           if (!copied) {
+            ++_diagnostics.ineligible_source_consumes;
+            ++_diagnostics.lost_rows;
             ++_diagnostics.no_output_rows;
             return none;
           }
@@ -366,7 +370,7 @@ FusionRuntimeResult FusionLineRuntime::process(double now, std::span<uint32_t> o
     const double age = now - a_head->arrival_time_s;
     if (!std::isfinite(age) || age < _config.max_pair_wait_seconds) return none;
     auto result = fallback(now, output, true, process_a_epoch, process_b_epoch);
-    if (result.output == FusionRuntimeOutput::None) ++_diagnostics.no_output_rows;
+    if (result.output == FusionRuntimeOutput::None) ++_diagnostics.idle_need_more_polls;
     return result;
   }
   if (!live_calibration.valid) {
@@ -378,7 +382,7 @@ FusionRuntimeResult FusionLineRuntime::process(double now, std::span<uint32_t> o
     _diagnostics.last_clock_drift_ppm = 0;
     _diagnostics.last_clock_uncertainty_s = std::numeric_limits<double>::infinity();
     auto result = fallback(now, output, true, process_a_epoch, process_b_epoch);
-    if (result.output == FusionRuntimeOutput::None) ++_diagnostics.no_output_rows;
+    if (result.output == FusionRuntimeOutput::None) ++_diagnostics.idle_need_more_polls;
     return result;
   }
   _a_to_b = live_calibration;
@@ -432,6 +436,8 @@ FusionRuntimeResult FusionLineRuntime::process(double now, std::span<uint32_t> o
           processed.overlap_x_a < 0 ||
           processed.overlap_x_a + processed.output_width > width) {
         if (!_pairer.consume_pair()) ++_diagnostics.pair_rejections;
+        ++_diagnostics.output_bounds_failures;
+        ++_diagnostics.lost_rows;
         ++_diagnostics.no_output_rows;
         return none;
       }
@@ -453,7 +459,7 @@ FusionRuntimeResult FusionLineRuntime::process(double now, std::span<uint32_t> o
       result.fusion = processed;
       if (!_pairer.consume_pair()) {
         ++_diagnostics.pair_rejections;
-        ++_diagnostics.no_output_rows;
+        ++_diagnostics.consume_pair_failures;
         return none;
       }
       _fallback_source_locked = false;
@@ -491,7 +497,7 @@ FusionRuntimeResult FusionLineRuntime::process(double now, std::span<uint32_t> o
       result.source_time_seconds = chosen.row->arrival_time_s;
       if (!_pairer.consume_pair()) {
         ++_diagnostics.pair_rejections;
-        ++_diagnostics.no_output_rows;
+        ++_diagnostics.consume_pair_failures;
         return none;
       }
       if (choose_a) {
@@ -523,7 +529,14 @@ FusionRuntimeResult FusionLineRuntime::process(double now, std::span<uint32_t> o
     ++_diagnostics.fallback_wait_expiries;
   if (result.output == FusionRuntimeOutput::None && status != FusionPairStatus::NeedMore && (a_head || b_head))
     ++_diagnostics.fallback_without_eligible_source;
-  if (result.output == FusionRuntimeOutput::None) ++_diagnostics.no_output_rows;
+  if (result.output == FusionRuntimeOutput::None) {
+    if (status == FusionPairStatus::NeedMore) {
+      ++_diagnostics.idle_need_more_polls;
+    } else {
+      ++_diagnostics.lost_rows;
+      ++_diagnostics.no_output_rows;
+    }
+  }
   return result;
 }
 
