@@ -165,6 +165,19 @@ FusionRuntimeResult FusionLineRuntime::fallback(double now, std::span<uint32_t> 
     }
   }
 
+  // If the previous field lost rows, recover at the next clean row-zero boundary
+  // instead of waiting forever for an identity that can no longer be completed.
+  if (_output_field_active) {
+    const auto *a_head = _a.front();
+    const auto *b_head = _b.front();
+    const bool next_a = a_head && a_head->picture_row == 0 && !same_output_field(a_head);
+    const bool next_b = b_head && b_head->picture_row == 0 && !same_output_field(b_head);
+    if (next_a || next_b) {
+      _output_field_active = false;
+      _fallback_source_locked = false;
+    }
+  }
+
   auto matches_expected = [&](const FusionLineRecord *row) {
     return _output_field_active
         ? same_output_field(row) && row->picture_row == _output_next_row
