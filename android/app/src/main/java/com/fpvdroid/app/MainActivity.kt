@@ -523,11 +523,12 @@ class MainActivity : Activity(), MenuView.Listener, UsbLink.Events {
                 byteArrayOf()
             }
             val droppedBanks = try { engine.diagnosticDropped() } catch (_: Exception) { 0L }
+            val sequenceGaps = try { engine.diagnosticSequenceGaps() } catch (_: Exception) { 0L }
             try {
                 val result = snapshot?.let {
-                    DiagnosticZipExporter.export(this@MainActivity, it, rawBanks, droppedBanks)
+                    DiagnosticZipExporter.export(this@MainActivity, it, rawBanks, droppedBanks, sequenceGaps)
                 } ?: throw java.io.IOException("Diagnostic capture state expired")
-                engine.log("diagnostics: verified $result (${rawBanks.size} raw bytes, $droppedBanks dropped banks)")
+                engine.log("diagnostics: verified $result (${rawBanks.size} raw bytes, $droppedBanks dropped banks, $sequenceGaps sequence gaps)")
                 ui.post {
                     Toast.makeText(this@MainActivity, "Saved $result", Toast.LENGTH_LONG).show()
                 }
