@@ -435,7 +435,11 @@ FusionRuntimeResult FusionLineRuntime::process(double now, std::span<uint32_t> o
       if (output.size() < static_cast<std::size_t>(width) ||
           processed.overlap_x_a < 0 ||
           processed.overlap_x_a + processed.output_width > width) {
-        if (!_pairer.consume_pair()) ++_diagnostics.pair_rejections;
+        if (!_pairer.consume_pair()) {
+          ++_diagnostics.pair_rejections;
+          ++_diagnostics.consume_pair_failures;
+          return none;
+        }
         ++_diagnostics.output_bounds_failures;
         ++_diagnostics.lost_rows;
         ++_diagnostics.no_output_rows;
@@ -513,7 +517,13 @@ FusionRuntimeResult FusionLineRuntime::process(double now, std::span<uint32_t> o
                           choose_a ? 0 : static_cast<uint64_t>(chosen.row->width));
       return result;
     }
-    if (!_pairer.consume_pair()) ++_diagnostics.pair_rejections;
+    if (!_pairer.consume_pair()) {
+      ++_diagnostics.pair_rejections;
+      ++_diagnostics.consume_pair_failures;
+      return none;
+    }
+    ++_diagnostics.ineligible_source_consumes;
+    ++_diagnostics.lost_rows;
     ++_diagnostics.no_output_rows;
     return none;
   }
