@@ -314,6 +314,7 @@ private:
   std::atomic<uint32_t> _diagnostic_producers{0};
   std::atomic<bool> _diagnostic_active{false};
   std::atomic<bool> _diagnostic_output_full{false};
+  std::atomic<int64_t> _diagnostic_start_ns{0};
   std::atomic<int64_t> _diagnostic_end_ns{0};
   std::atomic<uint64_t> _diagnostic_dropped{0};
   std::atomic<uint64_t> _diagnostic_sequence_gaps{0};
