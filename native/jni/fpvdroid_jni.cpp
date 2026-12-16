@@ -392,6 +392,10 @@ JNIEXPORT jlong JNICALL Java_com_fpvdroid_app_Native_diagnosticDropped(JNIEnv *,
   return g_radio ? static_cast<jlong>(g_radio->diagnostic_dropped()) : 0;
 }
 
+JNIEXPORT jlong JNICALL Java_com_fpvdroid_app_Native_diagnosticSequenceGaps(JNIEnv *, jclass) {
+  return g_radio ? static_cast<jlong>(g_radio->diagnostic_sequence_gaps()) : 0;
+}
+
 // HDZero's OSD font (the goggles' BTFL_000.bmp, as Bitmap.getPixels gives it: 0xAARRGGBB, w x h), drawn into its pictures
 // (radio/osd_draw.h). False: no radio, or too small a font.
 JNIEXPORT jboolean JNICALL Java_com_fpvdroid_app_Native_setOsdFont(JNIEnv *env, jclass, jintArray argb, jint w, jint h) {
