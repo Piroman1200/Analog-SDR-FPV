@@ -1,6 +1,7 @@
 package com.fpvdroid.app
 
 import android.content.ContentValues
+import android.content.ContentUris
 import android.content.Context
 import android.os.Build
 import android.os.Environment
@@ -49,6 +50,7 @@ internal object DiagnosticZipExporter {
             .put("android_release", Build.VERSION.RELEASE)
             .put("android_sdk", Build.VERSION.SDK_INT)
             .put("capture_trigger", "user_button_press")
+            .put("downloads_retention_limit_archives", 10)
             .put("capture_duration_target_ms", 10_000)
             .put("capture_duration_actual_ms",
                 (snapshot.endElapsedRealtimeNs - snapshot.startElapsedRealtimeNs) / 1_000_000L)
@@ -127,10 +129,30 @@ internal object DiagnosticZipExporter {
             val published = ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }
             if (resolver.update(uri, published, null, null) != 1)
                 throw IOException("Downloads provider did not publish the verified archive")
+            // Retain the ten newest archives created by this feature; pruning runs only after
+            // the new archive is fully verified and visible in Downloads.
+            runCatching { pruneOldCaptures(context, keep = 10) }
             return "Downloads/$filename"
         } catch (e: Exception) {
             runCatching { resolver.delete(uri, null, null) }
             throw e
+        }
+    }
+
+    private fun pruneOldCaptures(context: Context, keep: Int) {
+        val resolver = context.contentResolver
+        val ids = mutableListOf<Long>()
+        resolver.query(
+            MediaStore.Downloads.EXTERNAL_CONTENT_URI,
+            arrayOf("_id"),
+            "${MediaStore.MediaColumns.DISPLAY_NAME} LIKE ?",
+            arrayOf("SDR-FPV-diagnostic-%"),
+            "${MediaStore.MediaColumns.DATE_ADDED} DESC, _id DESC",
+        )?.use { cursor ->
+            while (cursor.moveToNext()) ids += cursor.getLong(0)
+        } ?: return
+        ids.drop(keep).forEach { id ->
+            resolver.delete(ContentUris.withAppendedId(MediaStore.Downloads.EXTERNAL_CONTENT_URI, id), null, null)
         }
     }
 
@@ -164,6 +186,8 @@ internal object DiagnosticZipExporter {
           flags (bit 0 marks a generation/sequence discontinuity). The header is followed by exact packed
           Bank.data bytes.
         - README.txt: this document.
+
+        The app retains the ten newest diagnostic ZIPs in Downloads and prunes older app-generated captures only after a new archive has been verified and published. Move/share an older archive elsewhere if it must be retained.
 
         Capture starts at the user's button press; no pre-trigger rolling history is included. The native
         capture compares each bank's sampled timestamp with the trigger timestamp to exclude in-flight
