@@ -84,6 +84,9 @@ internal object DiagnosticZipExporter {
             manifestBytes = manifest.toString(2).toByteArray(Charsets.UTF_8)
         }
 
+        if (files.optInt("manifest.json", -1) != manifestBytes.size)
+            throw IOException("Manifest file-size metadata did not stabilize")
+
         val values = ContentValues().apply {
             put(MediaStore.MediaColumns.DISPLAY_NAME, filename)
             put(MediaStore.MediaColumns.MIME_TYPE, "application/zip")
