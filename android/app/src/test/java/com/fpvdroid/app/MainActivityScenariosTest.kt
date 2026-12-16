@@ -4,6 +4,7 @@ import android.view.SurfaceView
 import android.view.View
 import android.view.WindowManager
 import android.widget.TextView
+import android.widget.CheckBox
 import com.fpvdroid.app.FakeEngine.Call
 import com.fpvdroid.app.UsbLink.State
 import org.junit.Assert.assertEquals
@@ -53,6 +54,11 @@ class MainActivityScenariosTest : AppHarness() {
         // produced here: check that the native run starts with the sequence, then cancel it.
         val start = views().filterIsInstance<TextView>().firstOrNull { it.text == "Start" }
             ?: throw AssertionError("optical Start control was not shown")
+        val telemetryOption = views().filterIsInstance<CheckBox>().single()
+        assertFalse("latency telemetry export is opt-in by default", telemetryOption.isChecked)
+        assertTrue(telemetryOption.performClick())
+        assertTrue(telemetryOption.isChecked)
+        assertTrue(views().filterIsInstance<TextView>().any { it.isShown && it.text == "Exit test" })
         assertEquals(call("setOpticalCapture", true), fake.last("setOpticalCapture"))
         val rate = views().filterIsInstance<TextView>().first { it.text.toString().startsWith("Rate:") }
         assertEquals("Rate: Standard (≤8 changes/s)", rate.text.toString())
@@ -65,6 +71,7 @@ class MainActivityScenariosTest : AppHarness() {
             it.isShown && it.text.toString().contains("Do not use if you are photosensitive")
         })
         assertFalse("transition rate cannot change during a sequence", rate.isEnabled)
+        assertFalse("telemetry option is locked during a sequence", telemetryOption.isEnabled)
         assertEquals(call("startOpticalMeasurement"), fake.last("startOpticalMeasurement"))
         // The closing menu must not move the video out from under the test's transparent window.
         val preview = fake.last("setPreview")
@@ -77,6 +84,7 @@ class MainActivityScenariosTest : AppHarness() {
         })
         assertTrue("the same lower-right control cancels the active sequence", start.performClick())
         assertEquals("Start", start.text.toString())
+        assertTrue("telemetry option is restored after cancellation", telemetryOption.isEnabled)
         assertEquals(call("abortOpticalMeasurement"), fake.last("abortOpticalMeasurement"))
         assertEquals("decoder capture stays enabled so the user can run again", call("setOpticalCapture", true), fake.last("setOpticalCapture"))
     }
