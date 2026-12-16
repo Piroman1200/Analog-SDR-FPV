@@ -21,6 +21,7 @@ import org.robolectric.annotation.Config
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
@@ -258,6 +259,9 @@ class DiagnosticsSessionLifecycleTest {
         val finishes = AtomicInteger()
         val publishes = AtomicInteger()
         val completed = CountDownLatch(1)
+        // Robolectric keeps Android elapsed realtime fixed on a HandlerThread; advance a
+        // monotonic test clock so the worker can reach the ten-second completion path.
+        val testClock = AtomicLong(1_000_000_000L)
 
         DiagnosticsSession.attach(firstActivity)
         assertTrue(DiagnosticsSession.start(
@@ -273,6 +277,7 @@ class DiagnosticsSessionLifecycleTest {
             durationNanos = 120_000_000L,
             pollIntervalMillis = 5L,
             publishArchive = { _, _, _, _, _ -> publishes.incrementAndGet(); completed.countDown(); "test.zip" },
+            elapsedRealtimeNanos = { testClock.getAndAdd(50_000_000L) },
         ))
 
         // Mirrors Activity recreation: the new screen attaches while the process-owned worker keeps running.
