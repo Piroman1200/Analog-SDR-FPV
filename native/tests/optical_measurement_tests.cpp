@@ -12,6 +12,8 @@ namespace {
 struct Scene {
   double dark = 16, light = 235, noise = 0, drift = 0;
   bool target = true, restart = false;
+  double field_s = 0.02, line_s = 64e-6, delay_s = 0.150;
+  int rows = 288;
 };
 struct Run { bool accepted; kp::OpticalSessionSummary s; };
 
@@ -28,10 +30,10 @@ Run run(const Scene &sc) {
   }
   uint64_t field = 0;
   size_t next = 0;
-  for (double f = at.front(); f < at.back() + 1.2; f += 0.02, ++field)
-    for (int r = 0; r < 288; ++r) {
-      const double now = f + r * 64e-6;
-      while (next < at.size() && at[next] + 0.150 <= now) ++next;
+  for (double f = at.front(); f < at.back() + 1.2; f += sc.field_s, ++field)
+    for (int r = 0; r < sc.rows; ++r) {
+      const double now = f + r * sc.line_s;
+      while (next < at.size() && at[next] + sc.delay_s <= now) ++next;
       const bool white = next && ((next - 1) & 1) == 0;
       kp::OpticalLineSample s;
       s.input_stream_generation = sc.restart && now > at[32] ? 2 : 1;
@@ -60,6 +62,18 @@ bool recovers(const char *name, const Scene &sc) {
                   a > 145 && a < 165 && b > a && b < 205;
   std::cout << (ok ? "ok   " : "FAIL ") << name << ": first " << a << " ms, full " << b << " ms, score "
             << r.s.first_pixel.latest.agreement << '\n';
+  return ok;
+}
+// Injected delay is to the changed line itself: first change sits at the delay, and the last row has been
+// refreshed in both parities one frame (two fields) later.
+bool quantizes(const char *name, Scene sc, double delay_s) {
+  sc.delay_s = delay_s;
+  const Run r = run(sc);
+  const double d = delay_s * 1000, frame = 2000 * sc.field_s;
+  const double a = r.s.first_pixel.latest.delay_ms, b = r.s.full_frame.latest.delay_ms;
+  const bool ok = r.s.first_pixel.latest.valid && r.s.full_frame.latest.valid &&
+                  a >= d - 1 && a <= d + 4 && b >= d + frame - 4 && b <= d + frame + 2;
+  std::cout << (ok ? "ok   " : "FAIL ") << name << " " << d << " ms: first " << a << ", full " << b << '\n';
   return ok;
 }
 bool rejects(const char *name, const Scene &sc) {
@@ -119,6 +133,14 @@ int main() {
   ok = recovers("raised black, dim white", {120, 150}) && ok;
   ok = recovers("low contrast with noise", {90, 110, 5}) && ok;
   ok = recovers("exposure drift", {60, 150, 2, 25}) && ok;
+  Scene ntsc;
+  ntsc.field_s = 1001.0 / 60000.0;
+  ntsc.line_s = 63.556e-6;
+  ntsc.rows = 240;
+  for (double delay : {0.044, 0.083, 0.150}) {
+    ok = quantizes("PAL", {}, delay) && ok;
+    ok = quantizes("NTSC", ntsc, delay) && ok;
+  }
   ok = rejects("no target", {80, 80, 5, 0, false}) && ok;
   ok = rejects("source restart", {16, 235, 0, 0, true, true}) && ok;
   ok = rejects_invalid_raster_metadata() && ok;
