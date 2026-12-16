@@ -157,10 +157,10 @@ internal class OpticalLatencyOverlay(
         addView(status, LayoutParams(-1, -2, android.view.Gravity.TOP))
         addView(controls, LayoutParams(-2, -2, android.view.Gravity.BOTTOM or android.view.Gravity.END)
             .apply { rightMargin = dp(16); bottomMargin = dp(18) })
-        addView(telemetryOption, LayoutParams(-2, -2, android.view.Gravity.BOTTOM or android.view.Gravity.END)
+        addView(rate, LayoutParams(-2, -2, android.view.Gravity.BOTTOM or android.view.Gravity.END)
             .apply { rightMargin = dp(16); bottomMargin = controlsMinimumHeight() + dp(26) })
-        addView(rate, LayoutParams(-2, -2, android.view.Gravity.BOTTOM or android.view.Gravity.CENTER_HORIZONTAL)
-            .apply { bottomMargin = dp(18) })
+        addView(telemetryOption, LayoutParams(-2, -2, android.view.Gravity.BOTTOM or android.view.Gravity.END)
+            .apply { rightMargin = dp(16); bottomMargin = controlsMinimumHeight() + dp(26) + dp(48) })
     }
 
     private fun setRunUi(active: Boolean) {
