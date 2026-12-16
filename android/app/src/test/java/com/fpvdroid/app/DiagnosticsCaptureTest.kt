@@ -3,6 +3,8 @@ package com.fpvdroid.app
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -13,44 +15,56 @@ import org.robolectric.annotation.Config
 @Config(sdk = [35])
 class DiagnosticsCaptureTest {
     @Test
-    fun exportContainsOnlyTimestampedSamplesFromLastTenSeconds() {
+    fun captureBeginsOnlyAtExplicitTriggerAndContainsNextTenSeconds() {
         val capture = DiagnosticsCapture()
-        for (i in 0..48) {
-            val t = i * 250_000_000L
-            assertTrue(capture.record(t, """{"fusion":{"pair_rejections":$i}}""", """{"refresh_hz":60}"""))
-        }
-        val export = JSONObject(capture.exportJson(12_000_000_000L))
-        assertEquals("fpvdroid.telemetry.v1", export.getString("schema"))
-        assertEquals(10_000L, export.getLong("capture_window_ms"))
-        assertEquals(export.getInt("sample_count"), export.getJSONArray("samples").length())
-        val rows = export.getJSONArray("samples")
-        assertEquals(41, rows.length())
-        assertEquals(2_000_000_000L, rows.getJSONObject(0).getLong("elapsed_realtime_ns"))
-        assertEquals(48L, rows.getJSONObject(rows.length() - 1).getJSONObject("status")
-            .getJSONObject("fusion").getLong("pair_rejections"))
+        assertFalse(capture.record(50, """{"old":true}""", "{}"))
+        assertTrue(capture.begin(100))
+        assertFalse(capture.record(99, """{"before":true}""", "{}"))
+        assertTrue(capture.record(100, """{"n":0}""", """{"refresh_hz":60}"""))
+        assertTrue(capture.record(5_000_000_100L, """{"n":1}""", "{}"))
+        assertTrue(capture.record(10_000_000_100L, """{"n":2}""", "{}"))
+        assertFalse(capture.record(10_000_000_101L, """{"after":true}""", "{}"))
+
+        val snapshot = capture.finish(10_000_000_100L)
+        assertNotNull(snapshot)
+        snapshot!!
+        assertEquals(100L, snapshot.startElapsedRealtimeNs)
+        assertEquals(10_000_000_100L, snapshot.endElapsedRealtimeNs)
+        assertEquals(3, snapshot.sampleCount)
+        val rows = snapshot.telemetryJsonl.trim().lines()
+        assertEquals(3, rows.size)
+        assertEquals(0L, JSONObject(rows.first()).getLong("elapsed_realtime_ns") - 100L)
+        assertFalse(snapshot.telemetryJsonl.contains("old"))
+        assertFalse(snapshot.telemetryJsonl.contains("before"))
+        assertFalse(snapshot.telemetryJsonl.contains("after"))
     }
 
     @Test
-    fun rejectsMalformedJsonWithoutRecordingIt() {
+    fun captureHasNoPreTriggerRollingHistoryAndCannotBeStartedTwice() {
         val capture = DiagnosticsCapture()
-        assertFalse(capture.record(1, "not json", "{}"))
+        assertTrue(capture.record(1, """{"n":1}""", "{}").not())
+        assertTrue(capture.begin(2))
+        assertFalse(capture.begin(3))
         assertEquals(0, capture.sampleCount())
+        assertNull(capture.finish(2)?.takeIf { it.sampleCount > 0 })
     }
 
     @Test
-    fun timestampRegressionStartsANewCaptureEpoch() {
+    fun rejectsMalformedJsonAndOutOfOrderSamples() {
         val capture = DiagnosticsCapture()
-        assertTrue(capture.record(2_000, """{"mode":"watch"}""", "{}"))
-        assertTrue(capture.record(1_000, """{"mode":"idle"}""", "{}"))
-        val rows = JSONObject(capture.exportJson(1_000)).getJSONArray("samples")
-        assertEquals(1, rows.length())
-        assertEquals("idle", rows.getJSONObject(0).getJSONObject("status").getString("mode"))
+        assertTrue(capture.begin(1_000))
+        assertFalse(capture.record(1_100, "not json", "{}"))
+        assertTrue(capture.record(1_200, """{"mode":"watch"}""", "{}"))
+        assertFalse(capture.record(1_150, """{"mode":"idle"}""", "{}"))
+        assertEquals(1, capture.finish(1_300)?.sampleCount)
     }
 
     @Test
-    fun sampleCapacityIsBounded() {
-        val capture = DiagnosticsCapture(windowNanos = 100_000, maxSamples = 3)
-        for (i in 1L..8L) capture.record(i, """{"n":$i}""", "{}")
+    fun sampleCapacityIsBoundedAndDropsAreReported() {
+        val capture = DiagnosticsCapture(durationNanos = 100_000, maxSamples = 3)
+        assertTrue(capture.begin(1))
+        for (i in 1L..4L) capture.record(i + 1, """{"n":$i}""", "{}")
         assertEquals(3, capture.sampleCount())
+        assertEquals(1L, capture.finish(10)?.droppedSamples)
     }
 }
