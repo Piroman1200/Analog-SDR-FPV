@@ -23,6 +23,10 @@ struct FusionAssemblerDiagnostics {
   uint64_t published_batches = 0;
   uint64_t completed_fields = 0;
   uint64_t aborted_fields = 0;
+  uint64_t filled_rows = 0;
+  uint64_t gap_1 = 0, gap_2 = 0, gap_3_5 = 0, gap_6_plus = 0;
+  int64_t last_gap_expected = -1, last_gap_received = -1;
+  int last_gap_previous_output = 0, last_gap_current_output = 0;
   int active_rows = 0;
   bool waiting_for_row_zero = false;
   int last_reject = 0;  // 0 none, 1 invalid input, 2 field did not start at row zero, 3 row discontinuity
@@ -33,6 +37,10 @@ struct FusionAssemblerDiagnostics {
 // generations and field_sequence counters are source-local, not output-field identity.
 class FusionFieldAssembler {
  public:
+  // Gaps up to this many missing rows are reconstructed from the last accepted row.
+  // Larger gaps remain fatal. Configure before the decoder callback starts.
+  void set_max_gap_rows(int rows) noexcept { _max_gap_rows = std::clamp(rows, 0, 3); }
+
   // Allocate both the field and output buffers, and warm the deinterlacer's scratch storage
   // before the completed-row callback starts. No allocation is needed in push().
   void prepare(int max_width = kFusionLineMaxWidth) {
@@ -92,10 +100,41 @@ class FusionFieldAssembler {
     }
 
     if (result.picture_row != _next_row) {
-      // A missing or duplicate row invalidates this field. Do not patch over it with a
-      // later row; wait for a clean row-zero boundary.
-      reject(3);
-      return false;
+      // Only forward gaps within the current field identity can be reconstructed.
+      // Duplicates, backwards rows and larger gaps retain the strict abort behaviour.
+      if (result.picture_row < _next_row ||
+          result.picture_row - _next_row > _max_gap_rows || _next_row == 0) {
+        reject(3, _next_row, result.picture_row, result.output);
+        return false;
+      }
+      const int gap = static_cast<int>(result.picture_row - _next_row);
+      if (gap == 1) ++_diagnostics.gap_1;
+      else if (gap == 2) ++_diagnostics.gap_2;
+      else if (gap <= 5) ++_diagnostics.gap_3_5;
+      else ++_diagnostics.gap_6_plus;
+      _diagnostics.last_gap_expected = _next_row;
+      _diagnostics.last_gap_received = result.picture_row;
+      _diagnostics.last_gap_previous_output = static_cast<int>(_last_output);
+      _diagnostics.last_gap_current_output = static_cast<int>(result.output);
+
+      const std::size_t previous = static_cast<std::size_t>(_next_row - 1) *
+                                   static_cast<std::size_t>(_width);
+      for (int missing = 0; missing < gap; ++missing) {
+        const int row_index = _next_row + missing;
+        const std::size_t destination = static_cast<std::size_t>(row_index) *
+                                        static_cast<std::size_t>(_width);
+        std::copy_n(_field_pixels.begin() + previous, _width,
+                    _field_pixels.begin() + destination);
+        const double t0 = _row_times[static_cast<std::size_t>(_next_row - 1)];
+        const double t1 = result.source_time_seconds;
+        _row_times[static_cast<std::size_t>(row_index)] =
+            t1 >= t0 ? t0 + (t1 - t0) * static_cast<double>(missing + 1) /
+                                  static_cast<double>(gap + 1) : t0;
+        ++_next_row;
+        ++_diagnostics.accepted_rows;
+        ++_diagnostics.filled_rows;
+      }
+      _diagnostics.active_rows = _next_row;
     }
 
     // A/B fallback can switch between independent callback streams. Their host-arrival
@@ -112,6 +151,7 @@ class FusionFieldAssembler {
     _last_source_time = result.source_time_seconds;
     ++_next_row;
     ++_diagnostics.accepted_rows;
+    _last_output = result.output;
     _diagnostics.active_rows = _next_row;
 
     const bool final_row = _next_row == field_rows;
@@ -160,7 +200,8 @@ class FusionFieldAssembler {
   const FusionAssemblerDiagnostics &diagnostics() const noexcept { return _diagnostics; }
 
  private:
-  void reject(int reason) noexcept {
+  void reject(int reason, int64_t expected = -1, int64_t received = -1,
+              FusionRuntimeOutput current_output = FusionRuntimeOutput::None) noexcept {
     if (_active && _next_row > 0) ++_diagnostics.aborted_fields;
     _active = false;
     _next_row = 0;
@@ -168,7 +209,18 @@ class FusionFieldAssembler {
     ++_diagnostics.rejected_rows;
     if (reason == 1) ++_diagnostics.invalid_rows;
     else if (reason == 2) ++_diagnostics.field_start_rejections;
-    else if (reason == 3) ++_diagnostics.row_order_rejections;
+    else if (reason == 3) {
+      ++_diagnostics.row_order_rejections;
+      _diagnostics.last_gap_expected = expected;
+      _diagnostics.last_gap_received = received;
+      _diagnostics.last_gap_previous_output = static_cast<int>(_last_output);
+      _diagnostics.last_gap_current_output = static_cast<int>(current_output);
+      const int64_t gap = received - expected;
+      if (gap == 1) ++_diagnostics.gap_1;
+      else if (gap == 2) ++_diagnostics.gap_2;
+      else if (gap >= 3 && gap <= 5) ++_diagnostics.gap_3_5;
+      else if (gap > 5) ++_diagnostics.gap_6_plus;
+    }
     _diagnostics.waiting_for_row_zero = true;
     _diagnostics.last_reject = reason;
     _diagnostics.active_rows = _next_row;
@@ -199,6 +251,8 @@ class FusionFieldAssembler {
   bool _timing_valid = true;
   double _last_source_time = 0;
   uint64_t _input_generation = 0;
+  int _max_gap_rows = 3;
+  FusionRuntimeOutput _last_output = FusionRuntimeOutput::None;
   FusionAssemblerDiagnostics _diagnostics{};
 };
 
