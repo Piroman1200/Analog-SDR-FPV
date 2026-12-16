@@ -128,6 +128,7 @@ std::string Radio::status_json() {
     << ",\"ineligible_source_consumes\":" << fd.ineligible_source_consumes
     << ",\"consume_pair_failures\":" << fd.consume_pair_failures
     << ",\"output_bounds_failures\":" << fd.output_bounds_failures
+    << ",\"held_rows\":" << fd.held_rows
     << ",\"fallback_wait_expiries\":" << fd.fallback_wait_expiries
     << ",\"fallback_without_eligible_source\":" << fd.fallback_without_eligible_source
     << ",\"stale_fallback_rejections\":" << fd.stale_fallback_rejections
