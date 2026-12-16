@@ -8,6 +8,10 @@ import android.graphics.Paint
 import android.graphics.PorterDuff
 import android.graphics.PorterDuffXfermode
 import android.graphics.RectF
+import android.graphics.drawable.Drawable
+import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.InsetDrawable
+import android.graphics.drawable.LayerDrawable
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
@@ -78,7 +82,7 @@ internal class OpticalLatencyOverlay(
         setTextColor(Skin.ON_LIGHT)
         gravity = android.view.Gravity.CENTER
         setPadding(dp(18), dp(12), dp(18), dp(12))
-        background = rounded(Skin.ACCENT, dp(18f))
+        background = outlinedButton(dp(18f))
         isClickable = true
         isFocusable = true
         setOnClickListener {
@@ -111,8 +115,8 @@ internal class OpticalLatencyOverlay(
         setTextColor(Color.WHITE)
         gravity = android.view.Gravity.CENTER
         setPadding(dp(14), dp(10), dp(14), dp(10))
-        // Keep Exit visually unobtrusive; do not draw a grey button box.
-        background = null
+        background = outlinedButton(dp(14f))
+        setShadowLayer(dp(2).toFloat(), 0f, 0f, Color.BLACK)
         isClickable = true
         isFocusable = true
         setOnClickListener {
@@ -129,8 +133,9 @@ internal class OpticalLatencyOverlay(
         setTextColor(Color.WHITE)
         isChecked = false
         setOnCheckedChangeListener { _, checked -> saveTelemetry = checked }
-        setPadding(dp(8), dp(4), dp(8), dp(4))
-        setBackgroundColor(0xAA101418.toInt())
+        setPadding(dp(10), dp(6), dp(10), dp(6))
+        background = outlinedButton(dp(10f))
+        setShadowLayer(dp(2).toFloat(), 0f, 0f, Color.BLACK)
     }
     private val controls = LinearLayout(context).apply {
         orientation = LinearLayout.HORIZONTAL
@@ -146,7 +151,8 @@ internal class OpticalLatencyOverlay(
         setTextColor(Color.WHITE)
         gravity = android.view.Gravity.CENTER
         setPadding(dp(14), dp(10), dp(14), dp(10))
-        setBackgroundColor(0xCC303840.toInt())
+        background = outlinedButton(dp(12f))
+        setShadowLayer(dp(2).toFloat(), 0f, 0f, Color.BLACK)
         isClickable = true
         isFocusable = true
         setOnClickListener {
@@ -175,6 +181,19 @@ internal class OpticalLatencyOverlay(
         telemetryOption.isEnabled = !active
         telemetryOption.visibility = if (active) GONE else VISIBLE
         exit.text = "Exit test"
+    }
+
+    /** Transparent fill with a dual-contrast outline that remains visible on either target phase. */
+    private fun outlinedButton(radiusPx: Float): Drawable {
+        fun outline(color: Int, strokePx: Int) = GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = radiusPx
+            setColor(Color.TRANSPARENT)
+            setStroke(strokePx, color)
+        }
+        val outer = outline(Color.BLACK, dp(3))
+        val inner = InsetDrawable(outline(Color.WHITE, dp(1)), dp(2))
+        return LayerDrawable(arrayOf(outer, inner))
     }
 
     private fun controlsMinimumHeight(): Int = dp(54)
@@ -211,7 +230,7 @@ internal class OpticalLatencyOverlay(
             showRunResult("Test failed\n\n$captureSummary")
         }
         start.text = "Retry measurement"
-        start.background = rounded(Skin.ACCENT, dp(18f))
+        start.background = outlinedButton(dp(18f))
         start.setTextColor(Skin.ON_LIGHT)
         start.isEnabled = true
         start.alpha = 1f
@@ -277,7 +296,7 @@ internal class OpticalLatencyOverlay(
         }
         status.post { if (isAttachedToWindow) showRunResult(captureSummary) }
         start.text = "Start"
-        start.background = rounded(Skin.ACCENT, dp(18f))
+        start.background = outlinedButton(dp(18f))
         start.setTextColor(Skin.ON_LIGHT)
         start.isEnabled = true
         start.alpha = 1f
