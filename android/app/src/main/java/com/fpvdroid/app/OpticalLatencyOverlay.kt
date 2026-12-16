@@ -407,7 +407,6 @@ internal class OpticalLatencyOverlay(
             xfermode = PorterDuffXfermode(PorterDuff.Mode.CLEAR)
         }
         private val inset = RectF()
-        private val targetRect = RectF()
         private var white = false
         private var running = false
         val isRunning: Boolean get() = running
