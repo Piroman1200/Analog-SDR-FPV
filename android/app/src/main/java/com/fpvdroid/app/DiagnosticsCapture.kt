@@ -2,7 +2,6 @@ package com.fpvdroid.app
 
 import org.json.JSONException
 import org.json.JSONObject
-import java.util.ArrayDeque
 
 /**
  * Explicitly triggered ten-second diagnostic session. There is deliberately no rolling history:
@@ -10,7 +9,6 @@ import java.util.ArrayDeque
  */
 internal class DiagnosticsCapture(
     private val durationNanos: Long = DURATION_NANOS,
-    private val maxSamples: Int = MAX_SAMPLES,
 ) {
     data class Snapshot(
         val startElapsedRealtimeNs: Long,
@@ -22,8 +20,8 @@ internal class DiagnosticsCapture(
         val droppedSamples: Long,
     )
 
-    private data class Sample(val elapsedRealtimeNanos: Long, val status: String, val latency: String)
-    private val samples = ArrayDeque<Sample>(maxSamples)
+    private val telemetry = StringBuilder()
+    private var sampleCount = 0
     private var startWallClockMillis: Long = 0L
     private var startNanos: Long? = null
     private var endNanos: Long? = null
@@ -32,13 +30,13 @@ internal class DiagnosticsCapture(
 
     init {
         require(durationNanos > 0)
-        require(maxSamples >= 2)
     }
 
     @Synchronized
     fun begin(buttonPressedElapsedRealtimeNanos: Long, wallClockMillis: Long = System.currentTimeMillis()): Boolean {
         if (buttonPressedElapsedRealtimeNanos < 0 || startNanos != null) return false
-        samples.clear()
+        telemetry.setLength(0)
+        sampleCount = 0
         droppedSamples = 0
         lastTimestampNanos = buttonPressedElapsedRealtimeNanos
         startWallClockMillis = wallClockMillis
@@ -56,11 +54,14 @@ internal class DiagnosticsCapture(
         val status = try { JSONObject(statusJson) } catch (_: JSONException) { return false }
         val latency = try { JSONObject(latencyJson) } catch (_: JSONException) { return false }
         lastTimestampNanos = elapsedRealtimeNanos
-        if (samples.size >= maxSamples) {
-            droppedSamples++
-            return false
-        }
-        samples.addLast(Sample(elapsedRealtimeNanos, status.toString(), latency.toString()))
+        telemetry.append(
+            JSONObject()
+                .put("elapsed_realtime_ns", elapsedRealtimeNanos)
+                .put("status", status)
+                .put("latency", latency)
+                .toString()
+        ).append('\n')
+        sampleCount++
         return true
     }
 
@@ -75,26 +76,26 @@ internal class DiagnosticsCapture(
         val start = startNanos ?: return null
         val plannedEnd = endNanos ?: return null
         val end = actualEndElapsedRealtimeNanos.coerceIn(start, plannedEnd)
-        val lines = samples.joinToString(separator = "\n", postfix = if (samples.isEmpty()) "" else "\n") { sample ->
-            JSONObject()
-                .put("elapsed_realtime_ns", sample.elapsedRealtimeNanos)
-                .put("status", JSONObject(sample.status))
-                .put("latency", JSONObject(sample.latency))
-                .toString()
-        }
-        val snapshot = Snapshot(start, end, startWallClockMillis, wallClockMillis, lines, samples.size, droppedSamples)
+        val snapshot = Snapshot(
+            start, end, startWallClockMillis, wallClockMillis,
+            telemetry.toString(), sampleCount, droppedSamples,
+        )
         startNanos = null
         endNanos = null
-        samples.clear()
+        telemetry.setLength(0)
+        sampleCount = 0
         return snapshot
     }
 
     @Synchronized
-    fun sampleCount(): Int = samples.size
+    fun sampleCount(): Int = sampleCount
+
+    @Synchronized
+    fun remainingNanos(nowElapsedRealtimeNanos: Long): Long =
+        ((endNanos ?: return 0L) - nowElapsedRealtimeNanos).coerceAtLeast(0L)
 
     companion object {
         const val DURATION_NANOS = 10_000_000_000L
-        const val MAX_SAMPLES = 64
     }
 }
 
@@ -124,7 +125,7 @@ internal object DiagnosticsSession {
         sequenceGaps: () -> Long,
         log: (String) -> Unit,
         durationNanos: Long = DiagnosticsCapture.DURATION_NANOS,
-        pollIntervalMillis: Long = 250L,
+        pollIntervalMillis: Long = 100L,
         publishArchive: ((DiagnosticsCapture.Snapshot, ByteArray, Long, Long, Long) -> String)? = null,
         elapsedRealtimeNanos: () -> Long = { android.os.SystemClock.elapsedRealtimeNanos() },
     ): Boolean {
@@ -162,7 +163,9 @@ internal object DiagnosticsSession {
                         log("diagnostics: telemetry sample failed ($e)")
                     }
                     if (capture.isActive(now)) {
-                        workHandler.postDelayed(poll, pollIntervalMillis)
+                        val remainingNanos = capture.remainingNanos(now)
+                        val remainingMillis = ((remainingNanos + 999_999L) / 1_000_000L).coerceAtLeast(1L)
+                        workHandler.postDelayed(poll, minOf(pollIntervalMillis, remainingMillis))
                         return@Runnable
                     }
                     try {
