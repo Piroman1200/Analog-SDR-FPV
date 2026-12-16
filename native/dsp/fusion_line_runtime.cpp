@@ -419,7 +419,10 @@ FusionRuntimeResult FusionLineRuntime::process(double now, std::span<uint32_t> o
     // that the receiver-local source clocks are shared or phase coherent.
     const auto *a_head = _a.front();
     const double age = now - a_head->arrival_time_s;
-    if (!std::isfinite(age) || age < _config.max_pair_wait_seconds) return none;
+    if (!std::isfinite(age) || age < _config.max_pair_wait_seconds) {
+      ++_diagnostics.idle_need_more_polls;
+      return none;
+    }
     auto result = fallback(now, output, true, process_a_epoch, process_b_epoch);
     if (result.output == FusionRuntimeOutput::None) ++_diagnostics.idle_need_more_polls;
     return result;
