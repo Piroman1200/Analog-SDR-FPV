@@ -61,6 +61,12 @@ void FusionLineRuntime::note_output_row(const FusionRuntimeResult &result) noexc
       result.field_parity == _output_field_parity &&
       result.input_generation == _output_input_generation;
   if (result.picture_row == 0) {
+    // Row zero with unchanged field identity is a duplicate, not a new field.
+    if (same) {
+      _output_field_active = false;
+      _fallback_source_locked = false;
+      return;
+    }
     _output_field_active = true;
     _output_pal = result.pal;
     _output_field_parity = result.field_parity;
