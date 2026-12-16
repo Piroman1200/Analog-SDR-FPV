@@ -109,6 +109,22 @@ bool test_fallback_keeps_one_source_for_the_remaining_field() {
                "one fallback field never alternates between independent decoder lanes");
 }
 
+bool test_fallback_can_change_lane_only_at_the_exact_next_row() {
+  kp::fusion::FusionLineRuntime runtime({0.001, 0.0, 0.0, 0.0001, true});
+  std::array<uint32_t, 720> a{}, b{}, output{};
+  a.fill(0x00112233u); b.fill(0x00445566u);
+  if (!check(runtime.push_a(line(a, 2.0, 2.0002, 0), 2.0002), "enqueue A row zero")) return false;
+  auto first = runtime.process(2.005, output);
+  if (!check(first.output == kp::fusion::FusionRuntimeOutput::SingleA, "start output field on A")) return false;
+  if (!check(runtime.push_b(line(b, 2.025, 2.0252, 1), 2.0252), "enqueue B at expected row")) return false;
+  auto next = runtime.process(2.030, output);
+  return check(next.output == kp::fusion::FusionRuntimeOutput::SingleB &&
+               next.picture_row == 1 && output[0] == b[0] &&
+               runtime.diagnostics().fallback_a_rows == 1 &&
+               runtime.diagnostics().fallback_b_rows == 1,
+               "lane takeover is allowed when and only when the alternate row is contiguous");
+}
+
 bool test_pair_registration_rejection_falls_back_to_freshest_source() {
   kp::fusion::FusionLineRuntime runtime({0.0001, 0.0, 0.0, 0.0001, true});
   std::array<uint32_t, 720> a{}, b{}, output{};
@@ -358,6 +374,7 @@ int main() {
   if (!test_generation_guarded_queue_pop_rejects_restart_race() ||
       !test_wait_then_single_source_fallback() ||
       !test_fallback_keeps_one_source_for_the_remaining_field() ||
+      !test_fallback_can_change_lane_only_at_the_exact_next_row() ||
       !test_pair_registration_rejection_falls_back_to_freshest_source() ||
       !test_successful_pair_reports_registration_confidence() ||
       !test_stale_and_future_rows_never_fallback() ||
