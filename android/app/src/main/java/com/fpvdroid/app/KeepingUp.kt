@@ -39,7 +39,7 @@ class KeepingUp(private val log: (String) -> Unit) {
             triggerReason = "processing thread load %.0f%% exceeds %.0f%%".format(java.util.Locale.US, st.load * 100, FULL_LOAD * 100)
         }
         if (watching && st.lateBusy >= LATE_BLOCKS) {
-            triggerReason = "adapter lost ${st.lateBusy} blocks while processing was busy"
+            triggerReason = "adapter stream lost ${st.lateBusy} blocks in its busy-processing window (not the overlay aggregate CPU percentage)"
         }
         queuedSeen = queued
         val b = watching && (now < heldUntil || st.lateBusy >= LATE_BLOCKS)
