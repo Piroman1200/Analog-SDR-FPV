@@ -567,12 +567,29 @@ FusionRuntimeResult FusionLineRuntime::process(double now, std::span<uint32_t> o
                           choose_a ? 0 : static_cast<uint64_t>(chosen.row->width));
       return result;
     }
+    FusionRuntimeResult next_row{};
+    if (pair.b) {
+      next_row.width = pair.b->width;
+      next_row.pal = pair.b->pal;
+      next_row.field_parity = pair.b->field_parity;
+      next_row.field_sequence = pair.b->field_sequence;
+      next_row.picture_row = pair.b->picture_row;
+      next_row.input_generation = pair.b->input_generation;
+      next_row.decoder_generation = pair.b->decoder_generation;
+      next_row.source_time_seconds = pair.b->arrival_time_s;
+    }
     if (!_pairer.consume_pair()) {
       ++_diagnostics.pair_rejections;
       ++_diagnostics.consume_pair_failures;
       return none;
     }
-    ++_diagnostics.ineligible_source_consumes;
+    FusionRuntimeResult held{};
+    if (!chosen.valid && hold_previous_row(next_row, output, held)) return held;
+    if (chosen.valid) {
+      ++_diagnostics.output_bounds_failures;
+    } else {
+      ++_diagnostics.ineligible_source_consumes;
+    }
     ++_diagnostics.lost_rows;
     ++_diagnostics.no_output_rows;
     return none;
