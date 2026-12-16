@@ -76,6 +76,11 @@ class SpectrumView(ctx: Context) : View(ctx) {
         color = Skin.ACCENT
         pathEffect = DashPathEffect(floatArrayOf(dp(5f), dp(3f)), 0f)
     }
+    private val chosenMarker = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = dp(2.5f)
+        color = Skin.ACCENT
+    }
     private val dashes = DashPathEffect(floatArrayOf(dp(4f), dp(4f)), 0f)
     private val box = RectF()
     private val trace = Path()
@@ -219,6 +224,7 @@ class SpectrumView(ctx: Context) : View(ctx) {
         // the spectrum: a filled line, broken where nothing has been seen
         if (sp != null && !sp.empty) drawTrace(c, sp, bottom)
         else if (emptyText.isNotEmpty()) c.drawText(emptyText, w / 2, (plotTop + bottom) / 2 - (middle.descent() + middle.ascent()) / 2, middle)
+        drawChosenPosition(c, bottom, w)
         drawSweepPosition(c, bottom, w)
         drawWifiNames(c)
         c.restore()
@@ -238,6 +244,24 @@ class SpectrumView(ctx: Context) : View(ctx) {
             if (x - half >= 0 && x + half <= w) c.drawText("$f", x, height - dp(3f), small)
             f += 50
         }
+    }
+
+    /** The selected/tuned frequency is a real marker even when fine correction moves it off the channel grid. */
+    private fun drawChosenPosition(c: Canvas, bottom: Float, width: Float) {
+        val mhz = chosenMhz
+        val (lo, hi) = span
+        if (!mhz.isFinite() || mhz <= 0.0 || mhz < lo || mhz > hi) return
+        val x = xOf(mhz)
+        c.drawLine(x, plotTop, x, bottom, chosenMarker)
+        val label = "TUNE"
+        val half = wifiText.measureText(label) / 2f + dp(5f)
+        val cx = x.coerceIn(half + dp(2f), max(half + dp(2f), width - half - dp(2f)))
+        box.set(cx - half, plotTop + dp(25f), cx + half, plotTop + dp(42f))
+        paint.color = Skin.alpha(Skin.PANEL, 230)
+        c.drawRoundRect(box, box.height() / 2f, box.height() / 2f, paint)
+        wifiText.color = Skin.ACCENT
+        c.drawText(label, cx, box.centerY() - (wifiText.descent() + wifiText.ascent()) / 2f, wifiText)
+        wifiText.color = Skin.WIFI
     }
 
     /** The moving candidate is deliberately styled apart from the solid selected centre/best marker. */
