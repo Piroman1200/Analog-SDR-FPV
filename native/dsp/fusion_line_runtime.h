@@ -13,7 +13,7 @@
 
 namespace kp::fusion {
 
-enum class FusionRuntimeOutput { None, Fused, SingleA, SingleB };
+enum class FusionRuntimeOutput { None, Fused, SingleA, SingleB, Held };
 
 struct FusionRuntimeConfig {
   FusionLinePairer<8>::Config pairing{};
@@ -51,7 +51,16 @@ struct FusionRuntimeDiagnostics {
   // Rolling one-second output contribution, refreshed on every process() call.
   uint64_t window_a_pixels = 0;
   uint64_t window_b_pixels = 0;
+  // no_output_rows is retained as a compatibility alias for real lost rows (not idle polls).
   uint64_t no_output_rows = 0;
+  uint64_t lost_rows = 0;
+  uint64_t idle_need_more_polls = 0;
+  uint64_t invalid_process_calls = 0;
+  uint64_t epoch_change_drops = 0;
+  uint64_t ineligible_source_consumes = 0;
+  uint64_t consume_pair_failures = 0;
+  uint64_t output_bounds_failures = 0;
+  uint64_t held_rows = 0;
   uint64_t registration_rejections = 0;
   uint64_t pair_rejections = 0;
   uint64_t stale_fallback_rejections = 0;
@@ -129,6 +138,10 @@ class FusionLineRuntime {
 
   Candidate candidate(const FusionLineRecord *row, double now) const noexcept;
   void note_output_row(const FusionRuntimeResult &result) noexcept;
+  void remember_output(const FusionRuntimeResult &result, std::span<const uint32_t> pixels,
+                       bool from_b) noexcept;
+  bool hold_previous_row(const FusionRuntimeResult &next_row, double now,
+                         std::span<uint32_t> output, FusionRuntimeResult &held) noexcept;
   void record_contribution(double now_seconds, uint64_t a_pixels, uint64_t b_pixels) noexcept;
   bool copy_candidate(const Candidate &candidate, std::span<uint32_t> output,
                       FusionRuntimeResult &result, FusionRuntimeOutput source) noexcept;
@@ -147,6 +160,10 @@ class FusionLineRuntime {
   RegionSelector _selector;
   FusionLineWorkspace _workspace{};
   std::array<uint32_t, kFusionLineMaxWidth> _staging{};
+  std::array<uint32_t, kFusionLineMaxWidth> _last_output_pixels{};
+  FusionRuntimeResult _last_output_result{};
+  bool _has_last_output = false;
+  bool _last_output_from_b = false;
   static constexpr std::size_t kContributionBuckets = 100;  // 100 x 10 ms = 1 s
   std::array<ContributionBucket, kContributionBuckets> _contribution_buckets{};
   int64_t _next_contribution_slot = -1;

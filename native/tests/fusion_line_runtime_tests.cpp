@@ -70,6 +70,10 @@ bool test_wait_then_single_source_fallback() {
   if (!check(early.output == kp::fusion::FusionRuntimeOutput::None,
              "wait briefly for the other channel")) return false;
 
+  if (!check(runtime.diagnostics().idle_need_more_polls == 1 &&
+             runtime.diagnostics().no_output_rows == 0,
+             "idle NeedMore polling is not reported as a lost video row")) return false;
+
   auto late = runtime.process(0.005, output);
   if (!check(late.output == kp::fusion::FusionRuntimeOutput::SingleB,
              "fallback to B after bounded pairing wait")) return false;
@@ -304,8 +308,11 @@ bool test_live_clock_acquisition_drains_not_yet_locked_matching_rows() {
   if (!check(runtime.queue_depth_a() == 0 && runtime.queue_depth_b() == 0,
              "unlocked matching rows are consumed so they cannot pin both queues")) return false;
   return check(runtime.diagnostics().clock_observations == 0 &&
-               runtime.diagnostics().clock_rejections == 1,
-               "unlocked matching rows are drained but rejected as clock observations");
+               runtime.diagnostics().clock_rejections == 1 &&
+               runtime.diagnostics().ineligible_source_consumes == 1 &&
+               runtime.diagnostics().lost_rows == 1 &&
+               runtime.diagnostics().no_output_rows == 1,
+               "unlocked matching rows are diagnosed as real ineligible-source row loss");
 }
 
 bool test_unlocked_live_clock_uses_b_fallback() {
@@ -406,6 +413,33 @@ bool test_thirty_minute_mixed_fusion_and_fallback_soak_stays_bounded() {
                fused > 0 && fallback > 0,
                "30-minute mixed fusion/fallback soak has no losses or stale-row rejects");
 }
+
+bool ineligible_matched_pair_uses_held_previous_row() {
+  kp::fusion::FusionLineRuntime runtime({0.0001, 0.0, 0.0, 0.0001, true});
+  std::array<uint32_t, 720> a{}, b{}, output{};
+  a.fill(0xff112233u);
+  b.fill(0xff445566u);
+  if (!check(runtime.push_a(line(a, 10.0, 10.0002, 0), 10.0002),
+             "enqueue eligible row zero for held-row setup")) return false;
+  const auto first = runtime.process(10.005, output);
+  if (!check(first.output == kp::fusion::FusionRuntimeOutput::SingleA,
+             "publish a valid row before the ineligible pair")) return false;
+
+  auto row_a = line(a, 10.025, 10.0252, 1);
+  auto row_b = line(b, 10.0251, 10.0253, 1);
+  row_a.hsync_locked = false;
+  row_b.hsync_locked = false;
+  if (!check(runtime.push_a(row_a, 10.0254) && runtime.push_b(row_b, 10.0255),
+             "enqueue matching but display-ineligible rows")) return false;
+  const auto held = runtime.process(10.030, output);
+  return check(held.output == kp::fusion::FusionRuntimeOutput::Held &&
+               held.picture_row == 1 && output[0] == a[0] &&
+               runtime.diagnostics().held_rows == 1 &&
+               runtime.diagnostics().lost_rows == 0 &&
+               runtime.diagnostics().ineligible_source_consumes == 0,
+               "matched ineligible pair emits the previous row instead of a hole");
+}
+
 }  // namespace
 
 int main() {
@@ -422,7 +456,8 @@ int main() {
       !test_live_clock_acquisition_consumes_matching_rows_in_lockstep() ||
       !test_missing_host_arrival_rejects_unmapped_a_fallback() ||
       !test_a_fallback_uses_host_arrival_not_source_clock() ||
-      !test_thirty_minute_mixed_fusion_and_fallback_soak_stays_bounded()) return 1;
+      !test_thirty_minute_mixed_fusion_and_fallback_soak_stays_bounded() ||
+      !ineligible_matched_pair_uses_held_previous_row()) return 1;
   std::cout << "Fusion line runtime tests passed\n";
   return 0;
 }
