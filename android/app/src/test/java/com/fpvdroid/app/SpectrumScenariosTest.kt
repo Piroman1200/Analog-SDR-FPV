@@ -351,6 +351,7 @@ class SpectrumScenariosTest : AppHarness() {
     fun exactFrequencyCorrectionMovesTheGreenSpectrumMarkerWithTheTune() {
         running()
         val settings = savedSettings()
+        settings.exactFrequencyMode = true
         settings.chooseExactFrequency(5806.4, null)
         showTab("Spectrum")
 
