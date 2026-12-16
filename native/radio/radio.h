@@ -304,14 +304,22 @@ private:
   bool _wedged = false;      // ... because the chip's C2H path wedged: only open() again recovers (RxGaveUp::Wedged)
   Recording _rec;  // record(): the DSP thread writes it, the request is for any thread
   mutable std::mutex _diagnostic_m;
+  static constexpr size_t kDiagnosticSlots = 16;
+  static constexpr size_t kDiagnosticSlotBytes = 512u * 1024u;
+  static constexpr size_t kDiagnosticByteLimit = 8u * 1024u * 1024u;
   std::vector<uint8_t> _diagnostic_bytes;
+  std::vector<uint8_t> _diagnostic_slots;
+  std::array<uint32_t, kDiagnosticSlots> _diagnostic_slot_lengths{};
+  std::atomic<uint64_t> _diagnostic_head{0}, _diagnostic_tail{0};
   std::atomic<bool> _diagnostic_active{false};
   std::atomic<int64_t> _diagnostic_end_ns{0};
   std::atomic<uint64_t> _diagnostic_dropped{0};
   std::atomic<uint64_t> _diagnostic_sequence_gaps{0};
-  uint64_t _diagnostic_last_seq = 0;
-  uint32_t _diagnostic_last_gen = 0;
-  bool _diagnostic_have_last = false;
+  uint64_t _diagnostic_last_saved_seq = 0;
+  uint32_t _diagnostic_last_saved_gen = 0;
+  bool _diagnostic_have_saved = false;
+  std::thread _diagnostic_writer;
+  void diagnostic_writer_loop();
   Pilots _pilots;  // what the scan under way, or the last one, found (begin_scan empties it)
   BandPicture _band;  // what scans and sweeps have seen, and what sweeps have recognised in it (sweep.h)
   Sweep _sweep;       // the span and the passes of the sweep asked for last
