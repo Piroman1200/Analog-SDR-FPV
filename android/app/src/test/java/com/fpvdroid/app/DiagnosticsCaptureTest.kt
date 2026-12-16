@@ -86,10 +86,10 @@ class DiagnosticsCaptureTest {
 class DiagnosticZipArchiveTest {
     @Test
     fun writesAllExpectedEntriesAndVerifierReadsThemToCompletion() {
-        val manifest = """{"schema":"fpvdroid.diagnostic.v1"}""".toByteArray()
         val telemetry = """{"elapsed_realtime_ns":123}""".toByteArray()
         val dongle = byteArrayOf(0, 1, 2, 3, -1)
         val readme = "diagnostic readme".toByteArray()
+        val manifest = manifestFor(telemetry, dongle, readme)
         val output = ByteArrayOutputStream()
 
         DiagnosticZipArchive.write(output, manifest, telemetry, dongle, readme)
@@ -107,6 +107,43 @@ class DiagnosticZipArchiveTest {
         assertTrue(telemetry.contentEquals(entries.getValue("telemetry.jsonl")))
         assertTrue(dongle.contentEquals(entries.getValue("dongle-output.bin")))
         assertTrue(readme.contentEquals(entries.getValue("README.txt")))
+    }
+
+    @Test
+    fun rejectsManifestWithIncorrectEntrySizes() {
+        val telemetry = "telemetry".toByteArray()
+        val dongle = byteArrayOf(1, 2, 3)
+        val readme = "readme".toByteArray()
+        val files = JSONObject()
+            .put("manifest.json", 1)
+            .put("telemetry.jsonl", telemetry.size)
+            .put("dongle-output.bin", dongle.size)
+            .put("README.txt", readme.size)
+        val manifest = JSONObject().put("schema", "fpvdroid.diagnostic.v1").put("files", files)
+        val output = ByteArrayOutputStream()
+        DiagnosticZipArchive.write(
+            output, manifest.toString().toByteArray(), telemetry, dongle, readme,
+        )
+        assertThrows(IOException::class.java) {
+            DiagnosticZipArchive.verify(ByteArrayInputStream(output.toByteArray()))
+        }
+    }
+
+    private fun manifestFor(telemetry: ByteArray, dongle: ByteArray, readme: ByteArray): ByteArray {
+        val files = JSONObject()
+            .put("manifest.json", 0)
+            .put("telemetry.jsonl", telemetry.size)
+            .put("dongle-output.bin", dongle.size)
+            .put("README.txt", readme.size)
+        val manifest = JSONObject().put("schema", "fpvdroid.diagnostic.v1").put("files", files)
+        var bytes = manifest.toString().toByteArray()
+        repeat(8) {
+            files.put("manifest.json", bytes.size)
+            val updated = manifest.toString().toByteArray()
+            bytes = updated
+        }
+        check(files.optInt("manifest.json") == bytes.size) { "manifest size did not stabilize" }
+        return bytes
     }
 
     @Test
