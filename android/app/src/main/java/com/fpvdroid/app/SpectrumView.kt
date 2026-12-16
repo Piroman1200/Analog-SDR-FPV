@@ -73,7 +73,7 @@ class SpectrumView(ctx: Context) : View(ctx) {
     private val sweepMarker = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeWidth = dp(2f)
-        color = Skin.WIFI
+        color = Skin.ACCENT
         pathEffect = DashPathEffect(floatArrayOf(dp(5f), dp(3f)), 0f)
     }
     private val dashes = DashPathEffect(floatArrayOf(dp(4f), dp(4f)), 0f)
@@ -253,7 +253,7 @@ class SpectrumView(ctx: Context) : View(ctx) {
         box.set(cx - half, plotTop + dp(5f), cx + half, plotTop + dp(22f))
         paint.color = Skin.alpha(Skin.PANEL, 230)
         c.drawRoundRect(box, box.height() / 2f, box.height() / 2f, paint)
-        wifiText.color = Skin.WIFI
+        wifiText.color = Skin.ACCENT
         c.drawText(label, cx, box.centerY() - (wifiText.descent() + wifiText.ascent()) / 2f, wifiText)
         wifiText.color = Skin.WIFI
     }
