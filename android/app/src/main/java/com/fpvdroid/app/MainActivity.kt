@@ -531,10 +531,10 @@ class MainActivity : Activity(), MenuView.Listener, UsbLink.Events {
             // Finalize native bytes and telemetry on the worker; ZIP I/O never runs on the UI or USB/DSP thread.
             handler.removeCallbacks(this)
             val snapshot = diagnosticsCapture.finish(now)
-            val rawBanks = engine.diagnosticFinish()
-            val droppedBanks = try { engine.diagnosticDropped() } catch (_: Exception) { 0L }
-            val sequenceGaps = try { engine.diagnosticSequenceGaps() } catch (_: Exception) { 0L }
             try {
+                val rawBanks = engine.diagnosticFinish()
+                val droppedBanks = try { engine.diagnosticDropped() } catch (_: Exception) { 0L }
+                val sequenceGaps = try { engine.diagnosticSequenceGaps() } catch (_: Exception) { 0L }
                 val result = snapshot?.let {
                     DiagnosticZipExporter.export(this@MainActivity, it, rawBanks, droppedBanks, sequenceGaps)
                 } ?: throw java.io.IOException("Diagnostic capture state expired")
