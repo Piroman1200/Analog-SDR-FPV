@@ -77,6 +77,18 @@ class DiagnosticsCaptureTest {
     }
 
     @Test
+    fun recordsTelemetryPollFailuresInTheSameInMemorySnapshot() {
+        val capture = DiagnosticsCapture(durationNanos = 100_000)
+        assertTrue(capture.begin(1))
+        assertTrue(capture.recordFailure(2, IllegalStateException("status unavailable")))
+        val snapshot = capture.finish(3)!!
+        assertEquals(1, snapshot.sampleCount)
+        val row = JSONObject(snapshot.telemetryJsonl.trim())
+        assertEquals("telemetry_sample_error", row.getString("event"))
+        assertTrue(row.getString("error").contains("status unavailable"))
+    }
+
+    @Test
     fun retainsEverySampleInMemoryBeyondTheFormer64SampleLimit() {
         val capture = DiagnosticsCapture(durationNanos = 100_000)
         assertTrue(capture.begin(1))
