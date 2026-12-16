@@ -1015,7 +1015,9 @@ class MainActivity : Activity(), MenuView.Listener, UsbLink.Events {
                 append("\nFusion: ${f.fusedRows} fused · ${f.fallbackARows + f.fallbackBRows} fallback")
                 if (f.contributionAPercent != null && f.contributionBPercent != null) {
                     append("\nFusion output contribution (last ${f.contributionWindowMs} ms): A ${"%.1f".format(f.contributionAPercent)}% / B ${"%.1f".format(f.contributionBPercent)}%")
-                } else append("\nFusion output contribution: N/A (no output pixels yet)")
+                } else if (f.totalContributionAPercent != null && f.totalContributionBPercent != null) {
+                    append("\nFusion output contribution (since runtime start): A ${"%.1f".format(f.totalContributionAPercent)}% / B ${"%.1f".format(f.totalContributionBPercent)}%")
+                } else append("\nFusion output contribution: awaiting first attributed output row")
                 append(" · ${f.clockState} · queues ${f.queueA}/${f.queueB}")
                 append(" · queue high-water ${f.queueHighWaterA}/${f.queueHighWaterB}")
                 if (f.lastOverflowTimeANs > 0L || f.lastOverflowTimeBNs > 0L) {
