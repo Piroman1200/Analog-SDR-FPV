@@ -105,31 +105,12 @@ internal object DiagnosticZipExporter {
             ?: throw IOException("Downloads provider refused to create the archive")
         try {
             resolver.openOutputStream(uri, "w")?.use { raw ->
-                ZipOutputStream(BufferedOutputStream(raw)).use { zip ->
-                    put(zip, "manifest.json", manifestBytes)
-                    put(zip, "telemetry.jsonl", telemetryBytes)
-                    put(zip, "dongle-output.bin", dongleOutput)
-                    put(zip, "README.txt", readmeBytes)
-                    zip.finish()
-                }
+                DiagnosticZipArchive.write(raw, manifestBytes, telemetryBytes, dongleOutput, readmeBytes)
             } ?: throw IOException("Downloads provider returned no output stream")
 
-            // Re-open the pending item and read every entry to EOF; ZipInputStream validates each entry CRC.
-            val expected = setOf("manifest.json", "telemetry.jsonl", "dongle-output.bin", "README.txt")
-            val found = linkedSetOf<String>()
             resolver.openInputStream(uri)?.use { input ->
-                ZipInputStream(BufferedInputStream(input)).use { zip ->
-                    val scratch = ByteArray(32 * 1024)
-                    while (true) {
-                        val entry = zip.nextEntry ?: break
-                        if (!expected.contains(entry.name) || !found.add(entry.name))
-                            throw IOException("Unexpected or duplicate ZIP entry: ${entry.name}")
-                        while (zip.read(scratch) >= 0) { /* consume to validate CRC */ }
-                        zip.closeEntry()
-                    }
-                }
+                DiagnosticZipArchive.verify(input)
             } ?: throw IOException("Cannot verify the completed archive")
-            if (found != expected) throw IOException("Diagnostic archive is incomplete: $found")
 
             val published = ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }
             if (resolver.update(uri, published, null, null) != 1)
