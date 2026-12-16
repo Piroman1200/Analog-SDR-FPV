@@ -352,6 +352,23 @@ bool pal_field_completes_with_nine_percent_missing_rows() {
                "PAL field and strip batching survive approximately nine percent row loss");
 }
 
+
+bool parity_change_mid_field_aborts() {
+  kp::fusion::FusionFieldAssembler assembler;
+  assembler.prepare(4);
+  std::array<uint32_t, 4> pixels{};
+  kp::FrameSink sink = [](const kp::Frame &) {};
+  if (!check(assembler.push(row(0), pixels.data(), sink), "start field before parity change")) return false;
+  auto changed = row(1);
+  changed.field_parity = 1;
+  if (!check(!assembler.push(changed, pixels.data(), sink),
+             "reject parity change away from row-zero boundary")) return false;
+  const auto &d = assembler.diagnostics();
+  return check(d.aborted_fields == 1 && d.field_start_rejections == 1 &&
+               d.waiting_for_row_zero,
+               "parity transition aborts the old field and requires clean restart");
+}
+
 }  // namespace
 
 int main() {
@@ -366,7 +383,8 @@ int main() {
       !full_frame_mode_waits_for_complete_field() ||
       !small_gaps_are_filled_and_field_completes() ||
       !gap_above_threshold_still_aborts() ||
-      !pal_field_completes_with_nine_percent_missing_rows()) return 1;
+      !pal_field_completes_with_nine_percent_missing_rows() ||
+      !parity_change_mid_field_aborts()) return 1;
   std::cout << "Fusion frame assembler tests passed\n";
   return 0;
 }
