@@ -123,6 +123,9 @@ internal object DiagnosticsSession {
         droppedBytes: () -> Long,
         sequenceGaps: () -> Long,
         log: (String) -> Unit,
+        durationNanos: Long = DiagnosticsCapture.DURATION_NANOS,
+        pollIntervalMillis: Long = 250L,
+        publishArchive: ((DiagnosticsCapture.Snapshot, ByteArray, Long, Long, Long) -> String)? = null,
     ): Boolean {
         val appContext = context.applicationContext
         val thread: android.os.HandlerThread
@@ -133,7 +136,7 @@ internal object DiagnosticsSession {
             workHandler = android.os.Handler(thread.looper)
             worker = thread
         }
-        val capture = DiagnosticsCapture()
+        val capture = DiagnosticsCapture(durationNanos = durationNanos)
         workHandler.post {
             try {
                 if (!diagnosticStart()) {
@@ -158,7 +161,7 @@ internal object DiagnosticsSession {
                         log("diagnostics: telemetry sample failed ($e)")
                     }
                     if (capture.isActive(now)) {
-                        workHandler.postDelayed(poll, 250L)
+                        workHandler.postDelayed(poll, pollIntervalMillis)
                         return@Runnable
                     }
                     try {
@@ -168,9 +171,10 @@ internal object DiagnosticsSession {
                         val bankDrops = runCatching(droppedBanks).getOrDefault(0L)
                         val byteDrops = runCatching(droppedBytes).getOrDefault(0L)
                         val gaps = runCatching(sequenceGaps).getOrDefault(0L)
-                        val result = DiagnosticZipExporter.export(
-                            appContext, snapshot, rawBanks, bankDrops, byteDrops, gaps,
-                        )
+                        val result = publishArchive?.invoke(snapshot, rawBanks, bankDrops, byteDrops, gaps)
+                            ?: DiagnosticZipExporter.export(
+                                appContext, snapshot, rawBanks, bankDrops, byteDrops, gaps,
+                            )
                         log("diagnostics: verified $result (${rawBanks.size} raw bytes, $bankDrops dropped banks / $byteDrops omitted bytes, $gaps sequence gaps)")
                         notifyUser("Saved $result")
                     } catch (e: Exception) {
