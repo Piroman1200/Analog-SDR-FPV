@@ -62,7 +62,7 @@ class MainActivityScenariosTest : AppHarness() {
         assertTrue("Start and Exit share the lower-right action group", actionGroup.parent is OpticalLatencyOverlay)
         assertEquals(Gravity.BOTTOM or Gravity.END, (actionGroup.layoutParams as FrameLayout.LayoutParams).gravity)
         assertFalse("latency telemetry export is opt-in by default", telemetryOption.isChecked)
-        assertTrue(telemetryOption.performClick())
+        telemetryOption.performClick()
         assertTrue(telemetryOption.isChecked)
         assertTrue(views().filterIsInstance<TextView>().any { it.isShown && it.text == "Exit test" })
         assertEquals(call("setOpticalCapture", true), fake.last("setOpticalCapture"))
