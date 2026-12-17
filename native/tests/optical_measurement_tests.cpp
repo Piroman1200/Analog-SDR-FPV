@@ -93,6 +93,16 @@ bool characterizes_transitions() {
   const auto &m = slow.s.first_pixel.latest;
   const bool slow_ok = slow.accepted && m.valid && m.departure_ms > 0 &&
                        m.settled_ms > m.departure_ms && m.contrast > 100 && m.slow_ramp;
+  Scene ntscRamp;
+  ntscRamp.field_s = 1001.0 / 60000.0;
+  ntscRamp.line_s = 63.556e-6;
+  ntscRamp.rows = 240;
+  ntscRamp.ramp_s = 0.080;
+  const Run slowNtsc = run(ntscRamp);
+  const auto &ntscMetric = slowNtsc.s.first_pixel.latest;
+  const bool ntscSlowOk = slowNtsc.accepted && ntscMetric.valid &&
+                          ntscMetric.departure_ms > 0 && ntscMetric.settled_ms > ntscMetric.departure_ms &&
+                          ntscMetric.slow_ramp;
   Scene noisy;
   noisy.dark = 100;
   noisy.light = 108;
@@ -106,9 +116,9 @@ bool characterizes_transitions() {
   const bool flicker_ok = flick.accepted && flick.s.first_pixel.latest.valid &&
                           flick.s.first_pixel.latest.departure_ms > 0 &&
                           flick.s.first_pixel.latest.unstable_plateau;
-  std::cout << ((slow_ok && low_ok && flicker_ok) ? "ok   " : "FAIL ")
-            << "slow-ramp departure/settled, low-SNR warning and flicker tolerance\\n";
-  return slow_ok && low_ok && flicker_ok;
+  std::cout << ((slow_ok && ntscSlowOk && low_ok && flicker_ok) ? "ok   " : "FAIL ")
+            << "PAL/NTSC slow-ramp departure/settled, low-SNR warning and flicker tolerance\\n";
+  return slow_ok && ntscSlowOk && low_ok && flicker_ok;
 }
 
 bool rejects(const char *name, const Scene &sc) {
