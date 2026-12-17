@@ -1488,15 +1488,19 @@ void Radio::fusion_loop() {
   };
   while (!_stop) {
     const bool diagnostic_active_now = _diagnostic_active.load(std::memory_order_acquire);
-    if (current && diagnostic_active_now && !diagnostic_was_active) {
-      current->runtime.reset_diagnostics();
-      current->assembler.reset_diagnostics();
+    if (diagnostic_active_now && !diagnostic_was_active) {
       _gate.reset_diagnostics();
       _gate.set_diagnostics_enabled(true);
-    } else if (current && !diagnostic_active_now && diagnostic_was_active) {
-      current->runtime.set_diagnostics_enabled(false);
-      current->assembler.set_diagnostics_enabled(false);
+      if (current) {
+        current->runtime.reset_diagnostics();
+        current->assembler.reset_diagnostics();
+      }
+    } else if (!diagnostic_active_now && diagnostic_was_active) {
       _gate.set_diagnostics_enabled(false);
+      if (current) {
+        current->runtime.set_diagnostics_enabled(false);
+        current->assembler.set_diagnostics_enabled(false);
+      }
     }
     diagnostic_was_active = diagnostic_active_now;
     FusionWork work;
@@ -1510,6 +1514,11 @@ void Radio::fusion_loop() {
     if (work.context != current) {
       if (current) current->assembler.reset();
       current = work.context;
+      if (current) {
+        const bool capture_active = _diagnostic_active.load(std::memory_order_acquire);
+        current->runtime.set_diagnostics_enabled(capture_active);
+        current->assembler.set_diagnostics_enabled(capture_active);
+      }
     }
     if (current && current->active.load(std::memory_order_acquire)) {
       if (work.gap) _gate.gap(now_ms());
