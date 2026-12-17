@@ -2,33 +2,75 @@
 
 This specification extends the merged bounded telemetry export from PR #171. It does not replace the existing ten-second status-history capture.
 
+## Telemetry modes and separation
+
+Fusion has two distinct telemetry surfaces. They must not share an always-on comprehensive instrumentation path.
+
+### Live Fusion menu (normal operation)
+
+The Fusion menu is an operational dashboard and must report only lightweight, actionable telemetry:
+
+- Source quality A and source quality B.
+- Actual A/B contribution or selected-share percentages.
+- Percentage of time both sources are usable.
+- Fusion quality gain relative to the best individual source.
+- Clock correlation/lock state.
+- Current clock skew and clock uncertainty.
+- Registration validity and confidence.
+
+Use short rolling aggregates (approximately one-second windows) and update the UI at approximately 2 Hz. Keep values stable and readable. Do not expose diagnostic counters, lifetime statistics, per-frame/per-line measurements, queue internals, pipeline stage timings or event histories in this menu.
+
+### Comprehensive 10-second telemetry recording
+
+When the user explicitly starts the 10-second telemetry recording, save the comprehensive diagnostic dataset described below. The recording must include detailed temporal data, not only summary averages.
+
+When comprehensive recording is inactive, its instrumentation must impose effectively zero processing overhead:
+
+- Do not continuously collect or snapshot comprehensive diagnostic measurements.
+- Do not run per-frame/per-line diagnostic instrumentation solely for a future recording.
+- Do not allocate diagnostic buffers or perform diagnostic serialization while inactive.
+- Do not add locks, waits, blocking synchronization or extra work to USB, DSP, decoder, fusion or rendering critical paths.
+- Do not continuously calculate diagnostic-only averages, percentiles, maxima, timestamps or lifetime counters.
+- Allocate/prepare bounded recording storage and enable detailed measurement only for the active recording interval; stop immediately when the interval ends.
+- The ordinary live menu may continue to update its small set of lightweight operational metrics.
+
+Recording may use bounded, allocation-free event writes to preallocated storage and asynchronous draining. It must not block video processing.
+
 ## Goals
 
 A single diagnostic package must make it possible to distinguish decoder overload, queue starvation/overflow, fusion rejection and frame-output problems, while preserving enough original input data for deterministic offline replay.
 
-## Telemetry (highest priority first)
+## Comprehensive telemetry (highest priority first)
 
 ### 1. Per-stage processing time
 
-Capture decoder A, decoder B, fusion and frame-output durations independently. For each stage report sample count, average, worst case and P95 over the diagnostic interval. Use a monotonic clock. Instrumentation must be bounded, allocation-free on latency-critical paths, and must not introduce blocking locks. Keep DSP/demodulation separate from these stages rather than folding everything into a single decode-load value.
+Capture decoder A, decoder B, fusion and the entire frame-output pipeline independently. For each stage report sample count, average, worst case and P95 over the diagnostic interval. Include per-frame/per-line measurements where useful. Use a monotonic clock. Instrumentation must be bounded, allocation-free on latency-critical paths, and must not introduce blocking locks. Keep DSP/demodulation separate from these stages rather than folding everything into a single decode-load value.
 
 ### 2. Queue state and drops
 
-Record current/average/maximum queue depth and capacity for relevant queues. Split dropped input blocks by decoder A and decoder B, and distinguish overflow from stale-generation or shutdown rejection where available.
+Record current/average/maximum queue depth, high-water marks and capacity for all relevant queues. Split dropped input blocks by decoder A and decoder B. Include overflow, rejection, stale-generation, shutdown and other drop counters where available, with the reason distinguished rather than combined.
 
-### 3. CPU placement and thermal state
+### 3. Frame, row and contribution accounting
+
+Record input/output frame totals, row totals, fused/fallback/held/lost row totals, and actual A/B contribution totals. Include per-frame and per-line measurements where available.
+
+### 4. Event timestamps and lifetime statistics
+
+Record last-event timestamps for relevant state transitions, drops, overflows, rejections, clock updates and output events. Include relevant lifetime counters/statistics and their interval deltas. Keep event history bounded and report any telemetry-buffer overflow explicitly.
+
+### 5. CPU placement and thermal state
 
 Record thread name, actual CPU/core observations and configured affinity where supported; per-core frequency; device temperature; and thermal-throttling status/severity. Mark unsupported or unavailable fields explicitly rather than substituting zero.
 
-### 4. Build and runtime configuration
+### 6. Build and runtime configuration
 
 Include Git commit SHA, dirty/build identifier when available, app version, build type, and all processing settings that can affect output. At minimum include `strips`, `smooth_lines`, fusion/diversity mode, decoder settings, video standard, sample rate and relevant display/vsync settings. Preserve the exact effective values, not just UI labels.
 
-### 5. Field event history
+### 7. Field event history
 
-For each aborted/rejected/incomplete field, record monotonic timestamp, field sequence/generation, reason, row index and source (A, B or fused). Include corresponding completion/acceptance events where useful. Keep the event log bounded and make overflow explicit. Correlate events with stage and queue metrics using the same clock domain.
+For each aborted/rejected/incomplete field, record monotonic timestamp, field sequence/generation, reason, row index and source (A, B or fused). Include corresponding completion/acceptance events where useful. Correlate events with stage and queue metrics using the same clock domain.
 
-### 6. Output frame samples
+### 8. Output frame samples
 
 Capture a small configurable number of consecutive output frames/fields (default at least five) with sequence IDs and monotonic timestamps. Capture must not block or copy synchronously on the rendering critical path. Clearly label whether samples are pre- or post-frame-gate and whether they are decoded fields or presented frames.
 
@@ -52,13 +94,17 @@ Keep the existing JSON telemetry export compatible where practical. Add a versio
 
 - No artificial cap on the application's worker-thread count.
 - No synchronous file I/O, unbounded allocations or contended global locks on real-time processing paths.
-- Diagnostic capture must be opt-in or event-triggered with explicit user-visible state and storage-space checks.
+- Comprehensive diagnostic capture must be opt-in or event-triggered with explicit user-visible state and storage-space checks.
+- When comprehensive recording is inactive, its instrumentation must be absent from the hot path or reduced to a branch with no diagnostic work.
 - If capture cannot sustain the required input rate, report an incomplete capture rather than silently dropping data.
 
 ## Acceptance criteria
 
+- The live Fusion menu contains only the lightweight operational metrics listed above and does not expose the comprehensive diagnostic dataset.
+- Tests verify comprehensive instrumentation is inactive by default and does not collect detailed samples or allocate/serialize diagnostic data outside a recording.
+- Tests verify enabling and stopping the 10-second recording gates detailed instrumentation correctly.
 - Tests verify exact ten-second sample accounting, A/B path separation, ring-buffer wraparound, trigger freeze, clock monotonicity, and explicit gap/drop reporting.
-- Tests verify stage timing aggregation and field-event correlation.
+- Tests verify stage timing aggregation, queue high-water marks, frame/row/contribution accounting, lifetime statistics and field-event correlation.
 - Tests verify manifest settings/build fingerprint and unavailable-field semantics.
 - Tests verify frame capture ordering and that capture does not block the render path.
 - Native tests, Android tests and replay validation pass on the final PR head.
@@ -66,4 +112,4 @@ Keep the existing JSON telemetry export compatible where practical. Add a versio
 
 ## Scope note
 
-This is a requirements/specification PR. It deliberately does not claim that diagnostics v2 or the ten-second lossless ring buffer has been implemented.
+This is a requirements/specification PR. It deliberately does not claim that diagnostics v2 or the ten-second lossless raw ring buffer has been implemented.
