@@ -659,9 +659,11 @@ FusionRuntimeResult FusionLineRuntime::process(double now, std::span<uint32_t> o
     return none;
   }
 
-  if (status == FusionPairStatus::DroppedMismatch) if (_diagnostics_enabled) ++_diagnostics.mismatch_rejections;
-  else if (status == FusionPairStatus::DroppedSkew) if (_diagnostics_enabled) ++_diagnostics.skew_rejections;
-  else if (status == FusionPairStatus::InvalidClock) if (_diagnostics_enabled) ++_diagnostics.invalid_clock_rejections;
+  if (_diagnostics_enabled) {
+    if (status == FusionPairStatus::DroppedMismatch) ++_diagnostics.mismatch_rejections;
+    else if (status == FusionPairStatus::DroppedSkew) ++_diagnostics.skew_rejections;
+    else if (status == FusionPairStatus::InvalidClock) ++_diagnostics.invalid_clock_rejections;
+  }
   if (status != FusionPairStatus::NeedMore) if (_diagnostics_enabled) ++_diagnostics.pair_rejections;
   const auto *a_head = _a.front();
   const auto *b_head = _b.front();
