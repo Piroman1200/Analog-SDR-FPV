@@ -253,6 +253,7 @@ public:
   bool diagnostic_start();
   // Stops capture and writes the fully RAM-staged raw stream to path on the caller's (background) thread.
   bool diagnostic_finish(const std::string &path, uint64_t *written_bytes);
+  std::string diagnostic_summary_json() const;
   uint64_t diagnostic_dropped() const { return _diagnostic_dropped.load(std::memory_order_relaxed); }
   uint64_t diagnostic_dropped_bytes() const { return _diagnostic_dropped_bytes.load(std::memory_order_relaxed); }
   uint64_t diagnostic_sequence_gaps() const { return _diagnostic_sequence_gaps.load(std::memory_order_relaxed); }
@@ -394,6 +395,8 @@ private:
       kDiagnosticMaxBanks * kDiagnosticHeaderBytes + 32ULL * 1024ULL * 1024ULL);
   std::vector<uint8_t> _diagnostic_bytes;  // fully sized/touched before trigger; no writer during capture
   size_t _diagnostic_size = 0;
+  uint64_t _diagnostic_payload_bytes = 0, _diagnostic_sample_count = 0;
+  int64_t _diagnostic_first_sample_ns = 0, _diagnostic_last_sample_ns = 0, _diagnostic_last_sample_period_ns = 0;
   std::atomic<uint32_t> _diagnostic_producers{0};
   std::atomic<uint32_t> _diagnostic_timing_producers{0};
   DiagnosticStageTiming _diagnostic_decoder_a, _diagnostic_decoder_b;
