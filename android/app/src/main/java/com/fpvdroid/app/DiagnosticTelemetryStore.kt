@@ -8,7 +8,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-/** Persists the completed ten-second in-memory telemetry snapshot to app-private internal storage. */
+/** Persists the completed five-second in-memory telemetry snapshot to app-private internal storage. */
 internal object DiagnosticTelemetryStore {
     fun save(context: Context, snapshot: DiagnosticsCapture.Snapshot): String {
         val directory = File(context.filesDir, "diagnostics")
