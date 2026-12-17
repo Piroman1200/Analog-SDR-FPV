@@ -315,6 +315,11 @@ std::string Radio::diagnostic_start(int mode) {
   while (_diagnostic_producers.load(std::memory_order_seq_cst) != 0 ||
          _diagnostic_timing_producers.load(std::memory_order_seq_cst) != 0)
     std::this_thread::yield();
+  // A repeated native start discards any unexported previous session before reserving the new mode.
+  std::vector<uint8_t>().swap(_diagnostic_bytes);
+  _diagnostic_size = 0;
+  _diagnostic_payload_bytes = 0;
+  _diagnostic_sample_count = 0;
 
   // Refuse before capture unless the selected mode's complete staging buffer plus a 256 MiB
   // operating margin is available. The 24 MiB mode never reserves the five-second buffer.
