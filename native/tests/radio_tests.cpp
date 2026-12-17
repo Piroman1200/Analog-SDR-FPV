@@ -443,6 +443,31 @@ static void gate_hides_the_strips_of_hidden_frames() {
 
 // During a diversity mode transition the old fusion worker and the new decoder can briefly
 // deliver frames at once. The gate must serialize downstream callbacks as well as gap decisions.
+static void fusion_work_notifications_coalesce_without_crossing_generations() {
+  struct Work { int generation; bool gap; };
+  ThreadQueue<Work> queue(4);
+  const std::atomic<bool> stop{false};
+  auto merge = [](Work &pending, Work &next) {
+    if (pending.generation != next.generation) return false;
+    pending.gap |= next.gap;
+    return true;
+  };
+  auto lost = [](Work &oldest, Work &next) {
+    if (oldest.generation == next.generation) next.gap |= oldest.gap;
+  };
+  queue.push_merging(Work{1, false}, merge, lost);
+  queue.push_merging(Work{1, true}, merge, lost);
+  CHECK(queue.size() == 1);
+  queue.push_merging(Work{2, false}, merge, lost);
+  queue.push_merging(Work{2, false}, merge, lost);
+  CHECK(queue.size() == 2);
+  Work first{}, second{};
+  CHECK(queue.pop(first, 1, stop));
+  CHECK(queue.pop(second, 1, stop));
+  CHECK(first.generation == 1 && first.gap);
+  CHECK(second.generation == 2 && !second.gap);
+}
+
 static void gate_serializes_concurrent_output_workers() {
   std::atomic<int> inside{0};
   std::atomic<int> overlap{0};
@@ -1413,6 +1438,7 @@ int main(int argc, char **argv) {
   gate_switched_off_and_reset();
   gate_hides_the_strips_of_hidden_frames();
   gate_serializes_concurrent_output_workers();
+  fusion_work_notifications_coalesce_without_crossing_generations();
   queue_in_order();
   queue_full_loses_the_oldest_and_keeps_its_gap();
   queue_buffers_go_round();
