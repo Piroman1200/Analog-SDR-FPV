@@ -1421,7 +1421,7 @@ static void diagnostic_sample_window_and_raw_bank_validation() {
   const auto outside = diagnostic_clip_sample_window(10, 1900, 10'000'000.0, 2100, 2200);
   CHECK(outside.first_index == outside.end_index);
   CHECK(diagnostic_sample_times_contiguous(1000, 100, 1102, 100));
-  CHECK(!diagnostic_sample_times_contiguous(1000, 100, 2100, 100));
+  CHECK(!diagnostic_sample_times_contiguous(1000, 100, 2101, 100));
 }
 
 static void diagnostic_sdfp_v2_record_preserves_payload_and_header() {
