@@ -62,6 +62,7 @@ struct PipelineTiming {
   int64_t decode_enqueue_ns = 0;
   int64_t decode_dequeue_ns = 0;
   int64_t decode_start_ns = 0;
+  int64_t line_callback_ns = 0;
 };
 
 // A final decoded field row. pixels is borrowed and valid only during the synchronous LineSink callback.
