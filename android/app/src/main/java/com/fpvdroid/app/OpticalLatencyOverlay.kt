@@ -79,7 +79,7 @@ internal class OpticalLatencyOverlay(
         textSize = 15f
         minWidth = dp(128)
         setTextColor(Color.WHITE)
-        setShadowLayer(dp(2).toFloat(), 0f, 0f, Color.BLACK)
+        setShadowLayer(dp(6).toFloat(), 0f, 0f, Color.BLACK)
         gravity = android.view.Gravity.CENTER
         setPadding(dp(36), dp(24), dp(36), dp(24))
         background = actionButton(Color.GREEN, dp(18f))
