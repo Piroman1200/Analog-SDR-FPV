@@ -24,7 +24,12 @@ Run run(const Scene &sc) {
   std::vector<double> at;
   double t = 10;
   for (int i = 0; i < 64; ++i) {
-    t += sc.stale_opposite ? 0.160 : 0.145 + static_cast<double>(rng() % 200) / 1000;
+    // Keep each transition on the same field parity while varying its interval. A fixed
+    // 160 ms period aliases the 50 Hz field cadence and can make the correlation delay
+    // ambiguous, preventing this test from reaching the full-frame assertion.
+    t += sc.stale_opposite
+             ? static_cast<double>(8 + 2 * (rng() % 6)) * sc.field_s
+             : 0.145 + static_cast<double>(rng() % 200) / 1000;
     at.push_back(t);
     m->record_presented(t, (i & 1) == 0);
   }
