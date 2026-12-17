@@ -250,7 +250,7 @@ uint64_t diagnostic_process_memory_budget_bytes() {
 
   uint64_t address_limit_bytes = UINT64_MAX;
   struct rlimit address_limit {};
-  if (::getrlimit(RLIMIT_AS, &address_limit) == 0 && address_limit.rlim_cur != RLIM_INFINITY)
+  if (have_virtual_bytes && ::getrlimit(RLIMIT_AS, &address_limit) == 0 && address_limit.rlim_cur != RLIM_INFINITY)
     address_limit_bytes = static_cast<uint64_t>(address_limit.rlim_cur);
 
   uint64_t cgroup_limit_bytes = UINT64_MAX;
@@ -573,7 +573,7 @@ void Radio::on_bank(const uint8_t *b, size_t n, const wsdr::BankMeta &m) {
     }
   }
 
-  // During the explicit ten-second session, append directly into the fully preallocated RAM
+  // During the explicit five-second session, append directly into the fully preallocated RAM
   // staging vector. No worker thread drains it and no disk operation occurs until diagnostic_finish().
   if (_diagnostic_active.load(std::memory_order_seq_cst)) {
     _diagnostic_producers.fetch_add(1, std::memory_order_seq_cst);
