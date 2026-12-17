@@ -19,7 +19,7 @@ import org.robolectric.annotation.Config
 class ScanResultScenariosTest : MenuScenarioSteps() {
     // ------------------------------------------------------------------------------------------ stale scan results
     @Test
-    fun secondScanThatSeesNothingNewShowsNoChipsSaysSoAndTunesTheNominalFrequency() {
+    fun secondScanThatSeesNothingNewShowsNoChipsAndKeepsTheNominalChannelSelected() {
         plug(adapter(), broadcast = false)
         launch()
         assertEquals(listOf(call("scan", 0.0)), fake.calls("scan"))
@@ -33,7 +33,7 @@ class ScanResultScenariosTest : MenuScenarioSteps() {
         layOut()
         fake.clearCalls()
         click(tile("R4"))
-        assertEquals(listOf(call("watch", 5769.2e6, true)), fake.calls("watch"))
+        assertTrue("analog channel selection is passive", fake.calls("watch").isEmpty())
 
         advance(10_000)   // the pilots age: the radio last saw them 10 s ago
         fake.clearCalls()
@@ -50,7 +50,7 @@ class ScanResultScenariosTest : MenuScenarioSteps() {
         fake.clearCalls()
         layOut()
         click(tile("R4"))
-        assertEquals("the nominal frequency, not the old transmitter's", listOf(call("watch", 5769e6, true)), fake.calls("watch"))
+        assertTrue("selecting a channel does not start a watch", fake.calls("watch").isEmpty())
     }
 
     // ------------------------------------------------------------------------------------------ a scan cut short
