@@ -322,7 +322,8 @@ internal object DiagnosticsSession {
                         val byteBudgetReached = rawSummaryObject.optBoolean("byte_budget_reached", false)
                         if (rawSummaryObject.optLong("framed_bytes", -1L) != rawByteCount ||
                             rawPayloadBytes < 0L || rawPayloadBytes > rawTargetBytes ||
-                            rawSamples < 0L || rawSamples * 8L != rawPayloadBytes ||
+                            rawSamples < 0L || rawSamples > Long.MAX_VALUE / 8L ||
+                            rawSamples * 8L != rawPayloadBytes ||
                             (mode == DiagnosticCaptureMode.TWENTY_FOUR_MIB &&
                                 byteBudgetReached && rawPayloadBytes != rawTargetBytes)) {
                             rawFile.delete()
