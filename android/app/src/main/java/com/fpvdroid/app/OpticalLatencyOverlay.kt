@@ -268,6 +268,7 @@ internal class OpticalLatencyOverlay(
                 if (value.optBoolean("lowSnr")) add("low SNR")
                 if (value.optBoolean("unstablePlateau")) add("unstable post-transition plateau")
                 if (value.optBoolean("multipleCrossings")) add("repeated midpoint crossings / flicker")
+                if (value.optBoolean("slowRamp")) add("slow transition / long settling tail")
                 if (value.optBoolean("ambiguous")) add("ambiguous PRBS correlation")
             }
             val warningText = if (warnings.isEmpty()) "quality checks passed" else "WARNING: " + warnings.joinToString(", ")
