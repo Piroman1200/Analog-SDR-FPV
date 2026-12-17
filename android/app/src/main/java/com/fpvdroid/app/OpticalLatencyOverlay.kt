@@ -24,6 +24,9 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import kotlin.math.min
 
+internal fun latencyFinalizationFailureSummary(error: Throwable): String =
+    "Measurement finalization failed\\nReason: ${error.message ?: error.javaClass.simpleName}"
+
 internal class OpticalCallbackGeneration {
     private var value = 0L
 
@@ -247,7 +250,7 @@ internal class OpticalLatencyOverlay(
         val rawResultJson = try {
             onFinishMeasurement()
         } catch (error: Exception) {
-            captureSummary = "Measurement finalization failed\\nReason: ${error.message ?: error.javaClass.simpleName}"
+            captureSummary = latencyFinalizationFailureSummary(error)
             // Finalization failed, but the run completed: restore the controls and save the failure record.
             showRunResult(captureSummary)
             start.text = "Start"
