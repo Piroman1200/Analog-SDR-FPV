@@ -173,8 +173,11 @@ bool Radio::diagnostic_start() {
   if (diagnostic_available_memory_bytes() < kDiagnosticCapacityBytes + kMemorySafetyMargin) return false;
   try {
     std::vector<uint8_t> fresh;
-    fresh.reserve(kDiagnosticCapacityBytes);
+    // resize value-initializes and touches the complete buffer before the recording trigger. The
+    // USB callback only memcpy()s into already committed storage; it never grows the vector.
+    fresh.resize(kDiagnosticCapacityBytes);
     _diagnostic_bytes.swap(fresh);
+    _diagnostic_size = 0;
   } catch (...) {
     return false;
   }
@@ -195,15 +198,16 @@ bool Radio::diagnostic_finish(const std::string &path, uint64_t *written_bytes) 
   _diagnostic_active.store(false, std::memory_order_seq_cst);
   while (_diagnostic_producers.load(std::memory_order_seq_cst) != 0)
     std::this_thread::yield();
-  if (written_bytes) *written_bytes = _diagnostic_bytes.size();
+  if (written_bytes) *written_bytes = _diagnostic_size;
   if (path.empty()) {
     std::vector<uint8_t>().swap(_diagnostic_bytes);
+    _diagnostic_size = 0;
     return true;  // cancel/stop without exporting a raw file
   }
   const std::string temporary = path + ".tmp";
   FILE *out = std::fopen(temporary.c_str(), "wb");
   if (!out) return false;
-  const size_t expected = _diagnostic_bytes.size();
+  const size_t expected = _diagnostic_size;
   const size_t written = expected == 0 ? 0 : std::fwrite(_diagnostic_bytes.data(), 1, expected, out);
   const bool flushed = std::fflush(out) == 0;
   const bool closed = std::fclose(out) == 0;
@@ -212,6 +216,7 @@ bool Radio::diagnostic_finish(const std::string &path, uint64_t *written_bytes) 
     return false;
   }
   std::vector<uint8_t>().swap(_diagnostic_bytes);
+  _diagnostic_size = 0;
   return true;
 }
 
@@ -408,10 +413,12 @@ void Radio::on_bank(const uint8_t *b, size_t n, const wsdr::BankMeta &m) {
           put(first_kept_ns); put(fs); put(centre_hz); put(shift_hz); put(gain_db); put(flags);
           const size_t record_bytes = sizeof(header) + payload_size;
           if (at == sizeof(header) && record_bytes <= kDiagnosticCapacityBytes -
-              std::min(kDiagnosticCapacityBytes, _diagnostic_bytes.size())) {
-            _diagnostic_bytes.insert(_diagnostic_bytes.end(), header, header + sizeof(header));
+              std::min(kDiagnosticCapacityBytes, _diagnostic_size)) {
+            std::memcpy(_diagnostic_bytes.data() + _diagnostic_size, header, sizeof(header));
+            _diagnostic_size += sizeof(header);
             const uint8_t *payload = b + first_index * kDiagnosticBytesPerSample;
-            _diagnostic_bytes.insert(_diagnostic_bytes.end(), payload, payload + payload_size);
+            std::memcpy(_diagnostic_bytes.data() + _diagnostic_size, payload, payload_size);
+            _diagnostic_size += payload_size;
             _diagnostic_last_saved_seq = m.seq;
             _diagnostic_last_saved_gen = m.gen;
             _diagnostic_have_saved = true;
