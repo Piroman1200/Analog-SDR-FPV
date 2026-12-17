@@ -664,8 +664,9 @@ void Radio::on_bank(const uint8_t *b, size_t n, const wsdr::BankMeta &m) {
         const uint64_t time_window_samples = end_index > first_index ? end_index - first_index : 0;
         const uint64_t remaining_payload = _diagnostic_payload_bytes < payload_limit
             ? payload_limit - _diagnostic_payload_bytes : 0;
-        const uint64_t budget_samples = byte_mode ? remaining_payload / kDiagnosticBytesPerSample
-                                                  : time_window_samples;
+        const uint64_t budget_samples = byte_mode
+            ? diagnostic_budget_sample_count(remaining_payload, time_window_samples, kDiagnosticBytesPerSample)
+            : time_window_samples;
         end_index = std::min<uint64_t>(end_index, first_index + budget_samples);
         const uint64_t kept_samples = end_index > first_index ? end_index - first_index : 0;
         const size_t payload_size = static_cast<size_t>(kept_samples * kDiagnosticBytesPerSample);
