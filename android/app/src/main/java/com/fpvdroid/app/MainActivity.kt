@@ -662,8 +662,8 @@ class MainActivity : Activity(), MenuView.Listener, UsbLink.Events {
                     }
                 }, "latency-zip-export").start()
             },
-        ) { white, frameTimeNs, presentationTimeNs, presentFence ->
-            engine.recordOpticalFrameCommit(white, frameTimeNs, presentationTimeNs, presentFence)
+        ) { white, requestTimeNs, frameTimeNs, presentationTimeNs, presentFence ->
+            engine.recordOpticalFrameCommit(white, requestTimeNs, frameTimeNs, presentationTimeNs, presentFence)
         }
         opticalOverlay = overlay
         root.addView(overlay, FrameLayout.LayoutParams(-1, -1))
