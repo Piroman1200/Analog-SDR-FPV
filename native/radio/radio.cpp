@@ -221,7 +221,7 @@ bool read_cgroup_memory_budget(uint64_t &limit, uint64_t &usage) {
   if (!v2_path.empty() && v2_path.find("..") == std::string::npos) {
     const std::string root = "/sys/fs/cgroup" + v2_path;
     if (read_numeric_file(root + "/memory.max", limit) &&
-        read_numeric_file(root + "/memory.current", usage) && limit > usage) return true;
+        read_numeric_file(root + "/memory.current", usage)) return true;
   }
   // cgroup v1 is mounted at different locations across Android/Linux distributions.
   if (!v1_path.empty() && v1_path.find("..") == std::string::npos) {
@@ -233,7 +233,7 @@ bool read_cgroup_memory_budget(uint64_t &limit, uint64_t &usage) {
       uint64_t candidate_limit = 0, candidate_usage = 0;
       if (read_numeric_file(root + suffix, candidate_limit) &&
           read_numeric_file(root + usage_suffix, candidate_usage) &&
-          candidate_limit > candidate_usage && candidate_limit < (1ULL << 60)) {
+          candidate_limit < (1ULL << 60)) {
         limit = candidate_limit;
         usage = candidate_usage;
         return true;
