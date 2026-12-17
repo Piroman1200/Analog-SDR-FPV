@@ -29,7 +29,7 @@ struct FusionAssemblerDiagnostics {
   int last_gap_previous_output = 0, last_gap_current_output = 0;
   int active_rows = 0;
   bool waiting_for_row_zero = false;
-  int last_reject = 0;  // 0 none, 1 invalid input, 2 field did not start at row zero, 3 row discontinuity
+  int last_reject = 0;  // 0 none, 1 invalid input, 2 waiting for clean row-zero restart, 3 row discontinuity
 };
 
 // Converts selected/fused decoder rows into the FrameSink contract emitted by FrontEnd.
