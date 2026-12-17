@@ -228,8 +228,11 @@ std::string Radio::diagnostic_summary_json() const {
   const uint64_t gaps = _diagnostic_sequence_gaps.load(std::memory_order_relaxed);
   const bool valid_payload = _diagnostic_payload_bytes ==
       _diagnostic_sample_count * kDiagnosticBytesPerSample;
-  const bool valid_framing = _diagnostic_size >= _diagnostic_payload_bytes &&
-      ((_diagnostic_size - _diagnostic_payload_bytes) % kDiagnosticHeaderBytes) == 0;
+  const uint64_t framed_bytes = static_cast<uint64_t>(_diagnostic_size);
+  const bool valid_framing = framed_bytes >= _diagnostic_payload_bytes &&
+      ((framed_bytes - _diagnostic_payload_bytes) % kDiagnosticHeaderBytes) == 0;
+  const uint64_t record_count = valid_framing
+      ? (framed_bytes - _diagnostic_payload_bytes) / kDiagnosticHeaderBytes : 0;
   const bool lossless = _diagnostic_sample_count > 0 && valid_payload && valid_framing &&
       dropped == 0 && dropped_bytes == 0 && gaps == 0 &&
       captured_ns >= std::max<int64_t>(0, (end_ns - start_ns) - 1'000'000LL);
@@ -244,8 +247,7 @@ std::string Radio::diagnostic_summary_json() const {
       << ",\"sample_count\":" << _diagnostic_sample_count
       << ",\"payload_bytes\":" << _diagnostic_payload_bytes
       << ",\"framed_bytes\":" << _diagnostic_size
-      << ",\"record_count\":" << ((_diagnostic_size - std::min(_diagnostic_size, _diagnostic_payload_bytes)) /
-                                           kDiagnosticHeaderBytes)
+      << ",\"record_count\":" << record_count
       << ",\"payload_integrity_valid\":" << (valid_payload ? "true" : "false")
       << ",\"framing_integrity_valid\":" << (valid_framing ? "true" : "false")
       << ",\"dropped_banks\":" << dropped
