@@ -37,7 +37,11 @@ void LatencyMeter::presented(const Present &p) {
   if (_t0 <= 0) _t0 = p.t;
   _presents++;
   _handed.add(p.top_t, p.bottom_t, p.t);
-  if (p.expected > 0) _expected.add(p.top_t, p.bottom_t, p.expected);
+  if (p.expected > 0) {
+    _expected.add(p.top_t, p.bottom_t, p.expected);
+    if (p.top_t > 0 && p.bottom_t > 0)
+      _expected_pair.push_back(ms_between((p.top_t + p.bottom_t) * 0.5, p.expected));
+  }
   if (p.posted > 0) _render.push_back(ms_between(p.posted, p.t));
   if (p.id) _wait.push_back(Waiting{p.id, p.t, p.top_t, p.bottom_t});
   // nobody polls (the display gives no times): keep it from growing
@@ -88,6 +92,8 @@ LatencyStats LatencyMeter::take(double now, float refresh_hz, bool front) {
   s.displayed = _displayed.medians();
   s.displayed_pair_p95_ms = quantile(_displayed_pair, 0.95);
   s.displayed_pair_ms = take_median(_displayed_pair);
+  s.expected_pair_p95_ms = quantile(_expected_pair, 0.95);
+  s.expected_pair_ms = take_median(_expected_pair);
   s.expected = _expected.medians();
   s.to_screen = take_median(_to_screen);
   s.render = take_median(_render);
