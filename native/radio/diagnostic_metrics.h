@@ -20,10 +20,12 @@ namespace kp {
 inline uint64_t diagnostic_remaining_memory_budget(
     uint64_t virtual_bytes, uint64_t address_limit,
     uint64_t cgroup_limit, uint64_t cgroup_usage,
-    uint64_t system_available) noexcept {
+    uint64_t system_available, bool have_virtual_bytes = true) noexcept {
   uint64_t budget = UINT64_MAX;
   if (address_limit != UINT64_MAX) {
-    if (address_limit <= virtual_bytes) return 0;
+    // A finite address-space cap cannot be converted into a remaining budget
+    // without VmSize. Do not mistake missing procfs data for an unlimited cap.
+    if (!have_virtual_bytes || address_limit <= virtual_bytes) return 0;
     budget = std::min(budget, address_limit - virtual_bytes);
   }
   if (cgroup_limit != UINT64_MAX) {
