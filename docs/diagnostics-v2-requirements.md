@@ -44,7 +44,7 @@ A single diagnostic package must make it possible to distinguish decoder overloa
 
 ### 1. Per-stage processing time
 
-Capture decoder A, decoder B, per-line A/B handoff, fusion and frame-output assembly/sink independently. For each stage report sample count, average, worst case and approximate histogram P95 over the diagnostic interval, plus the last observed CPU core. Render submissions, swaps, failures and display latency are recorded separately. Use a monotonic clock. Instrumentation must be bounded, allocation-free on latency-critical paths, and must not introduce blocking locks. Keep DSP/demodulation separate from these stages rather than folding everything into a single decode-load value.
+Capture watch DSP/demod bank handling, decoder A, decoder B, per-line A/B handoff, fusion and frame-output assembly/sink independently. For each stage report sample count, average, worst case and approximate histogram P95 over the diagnostic interval, plus the last observed CPU core. Render submissions, swaps, failures and display latency are recorded separately. Use a monotonic clock. Instrumentation must be bounded, allocation-free on latency-critical paths, and must not introduce blocking locks. Keep DSP/demodulation separate from these stages rather than folding everything into a single decode-load value.
 
 ### 2. Queue state and drops
 
