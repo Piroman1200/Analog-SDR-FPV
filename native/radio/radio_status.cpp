@@ -247,13 +247,32 @@ std::string Radio::diagnostic_summary_json() const {
       ((framed_bytes - _diagnostic_payload_bytes) % kDiagnosticHeaderBytes) == 0;
   const uint64_t record_count = valid_framing
       ? (framed_bytes - _diagnostic_payload_bytes) / kDiagnosticHeaderBytes : 0;
-  const bool lossless = _diagnostic_sample_count > 0 && valid_payload && valid_framing &&
-      dropped == 0 && dropped_bytes == 0 && gaps == 0 && sample_gaps == 0 &&
+  const int mode = _diagnostic_mode.load(std::memory_order_relaxed);
+  const int stop_reason = _diagnostic_stop_reason.load(std::memory_order_relaxed);
+  const uint64_t payload_limit = _diagnostic_payload_limit_bytes.load(std::memory_order_relaxed);
+  const int64_t elapsed_ns = std::max<int64_t>(0, end_ns - start_ns);
+  const bool byte_budget_reached = mode == 1 && stop_reason == 2 &&
+      _diagnostic_payload_bytes == payload_limit;
+  const bool duration_complete = mode == 0 &&
       captured_ns >= std::max<int64_t>(0, (end_ns - start_ns) - 1'000'000LL);
+  const bool complete = mode == 1 ? byte_budget_reached : duration_complete;
+  const bool lossless = _diagnostic_sample_count > 0 && valid_payload && valid_framing && complete &&
+      dropped == 0 && dropped_bytes == 0 && gaps == 0 && sample_gaps == 0;
+  const double throughput = elapsed_ns > 0
+      ? static_cast<double>(_diagnostic_payload_bytes) * 1e9 / static_cast<double>(elapsed_ns) : 0.0;
+  const char *mode_name = mode == 1 ? "24_mib" : "five_seconds";
+  const char *stop_reason_name = stop_reason == 1 ? "time_limit" : stop_reason == 2 ? "byte_budget" :
+      stop_reason == 3 ? "input_stalled" : stop_reason == 4 ? "cancelled" : "unknown";
   std::ostringstream out;
-  out << "{\"capture_start_steady_ns\":" << start_ns
+  out << "{\"mode\":\"" << mode_name << "\",\"stop_reason\":\"" << stop_reason_name
+      << "\",\"complete\":" << (complete ? "true" : "false")
+      << ",\"byte_budget_reached\":" << (byte_budget_reached ? "true" : "false")
+      << ",\"target_payload_bytes\":" << payload_limit
+      << ",\"capture_start_steady_ns\":" << start_ns
       << ",\"capture_end_steady_ns\":" << end_ns
-      << ",\"requested_duration_ns\":" << std::max<int64_t>(0, end_ns - start_ns)
+      << ",\"requested_duration_ns\":" << (mode == 0 ? std::max<int64_t>(0, end_ns - start_ns) : 0)
+      << ",\"actual_duration_ns\":" << elapsed_ns
+      << ",\"effective_payload_bytes_per_second\":" << throughput
       << ",\"first_sample_steady_ns\":" << _diagnostic_first_sample_ns
       << ",\"last_sample_steady_ns\":" << _diagnostic_last_sample_ns
       << ",\"last_sample_period_ns\":" << _diagnostic_last_sample_period_ns
