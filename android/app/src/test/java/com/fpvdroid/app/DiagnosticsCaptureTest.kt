@@ -371,6 +371,7 @@ class DiagnosticsSessionLifecycleTest {
             pollIntervalMillis = 5L,
             publishArchive = { _, rawFile, rawSummary, _, _, _ -> assertEquals(72L, rawFile.length()); assertTrue(rawSummary.contains("sample_count")); publishes.incrementAndGet(); completed.countDown(); "test.zip" },
             elapsedRealtimeNanos = { testClock.getAndAdd(50_000_000L) },
+            environmentSnapshotProvider = { "{}" },
         ))
 
         // Mirrors Activity recreation: the new screen attaches while the process-owned worker keeps running.
@@ -443,6 +444,7 @@ class DiagnosticsSessionLifecycleTest {
                 "incomplete-test.zip"
             },
             elapsedRealtimeNanos = { testClock.getAndAdd(50_000_000L) },
+            environmentSnapshotProvider = { "{}" },
         ))
 
         assertTrue("the byte-budget worker should terminate after native input stall", completed.await(5, TimeUnit.SECONDS))
