@@ -9,11 +9,11 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-/** Saves only the raw native optical-latency result as a plain-text file. */
+/** Saves the concise on-screen optical-latency summary as a plain-text file. */
 internal object LatencyTextExporter {
-    fun export(context: Context, startedAtWallClockMs: Long, rawResultJson: String): String {
+    fun export(context: Context, startedAtWallClockMs: Long, resultText: String): String {
         val stamp = SimpleDateFormat("yyyy-MM-dd_HH-mm-ss", Locale.US).format(Date(startedAtWallClockMs))
-        val filename = "latency-test_${stamp}_raw.txt"
+        val filename = "latency-test_${stamp}.txt"
         val values = ContentValues().apply {
             put(MediaStore.MediaColumns.DISPLAY_NAME, filename)
             put(MediaStore.MediaColumns.MIME_TYPE, "text/plain")
@@ -25,7 +25,7 @@ internal object LatencyTextExporter {
             ?: throw IOException("Downloads provider refused to create the latency results file")
         try {
             resolver.openOutputStream(uri, "w")?.use {
-                it.write(rawResultJson.toByteArray(Charsets.UTF_8))
+                it.write(resultText.trim().toByteArray(Charsets.UTF_8))
                 it.write('\n'.code)
             } ?: throw IOException("Downloads provider returned no output stream")
             val published = ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }
