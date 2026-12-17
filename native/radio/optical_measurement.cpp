@@ -242,7 +242,7 @@ void OpticalMeasurement::analyze(OpticalCorrelationResult &first, OpticalCorrela
       for (int f = lo; f < fields; ++f) {
         const size_t k = cell(f, r);
         if (_start[k] <= 0 || _start[k] < at - 0.025) continue;
-        if (_start[k] > at + 0.10) break;
+        if (_start[k] > at + 0.25) break;
         const double progress = (value[k] - before) * sign;
         if (!found_departure && progress >= departure_threshold) {
           departures.push_back((_start[k] - T) * 1000.0);
