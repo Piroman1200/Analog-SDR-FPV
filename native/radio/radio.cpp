@@ -1160,7 +1160,7 @@ void Radio::decode_loop() {
           result = context->runtime.process(now_s, context->output);
           const uint64_t elapsed_ns = static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(
               std::chrono::steady_clock::now() - stage_start).count());
-          _diagnostic_fusion.record(elapsed_ns);
+          _diagnostic_fusion.record(elapsed_ns, diagnostic_cpu_core());
         } else {
           result = context->runtime.process(now_s, context->output);
         }
@@ -1176,7 +1176,7 @@ void Radio::decode_loop() {
                                             picture.strips, picture.smooth_lines);
           const uint64_t elapsed_ns = static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(
               std::chrono::steady_clock::now() - stage_start).count());
-          _diagnostic_frame_output.record(elapsed_ns);
+          _diagnostic_frame_output.record(elapsed_ns, diagnostic_cpu_core());
         } else {
           pushed = context->assembler.push(result, context->output.data(), context->output_sink,
                                             picture.strips, picture.smooth_lines);
