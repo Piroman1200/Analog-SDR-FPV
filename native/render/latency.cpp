@@ -55,8 +55,14 @@ void LatencyMeter::poll(double now, const std::function<int64_t(uint64_t)> &quer
       if (p.bottom_t > 0) _carry_bottom = p.bottom_t;
       _dropped++;
     } else if (v >= 0) {
-      _displayed.add(p.top_t > 0 ? p.top_t : _carry_top, p.bottom_t > 0 ? p.bottom_t : _carry_bottom,
-                     static_cast<double>(v) * 1e-9);
+      const double shown_s = static_cast<double>(v) * 1e-9;
+      const double shown_top = p.top_t > 0 ? p.top_t : _carry_top;
+      const double shown_bottom = p.bottom_t > 0 ? p.bottom_t : _carry_bottom;
+      _displayed.add(shown_top, shown_bottom, shown_s);
+      // Preserve the pairing: calculate the mean before samples from different presents
+      // are pooled. Never average independent top/bottom medians after the fact.
+      if (shown_top > 0 && shown_bottom > 0)
+        _displayed_pair.push_back(ms_between((shown_top + shown_bottom) * 0.5, shown_s));
       _carry_top = _carry_bottom = 0;
       _shown++;
     } else {
@@ -80,6 +86,8 @@ LatencyStats LatencyMeter::take(double now, float refresh_hz, bool front) {
   s.handed = _handed.medians();
   s.displayed_top_p95 = quantile(_displayed.top, 0.95);
   s.displayed = _displayed.medians();
+  s.displayed_pair_p95_ms = quantile(_displayed_pair, 0.95);
+  s.displayed_pair_ms = take_median(_displayed_pair);
   s.expected = _expected.medians();
   s.to_screen = take_median(_to_screen);
   s.render = take_median(_render);
