@@ -40,7 +40,8 @@ static int g_checks = 0, g_failed = 0;
     g_checks++;                                                                   \
     if (!(c)) {                                                                   \
       g_failed++;                                                                 \
-      std::fprintf(stderr, "%s:%d: CHECK failed: %s\n", __FILE__, __LINE__, #c);  \
+      std::fprintf(stderr, "%s:%d: CHECK failed: %s
+", __FILE__, __LINE__, #c);  \
     }                                                                             \
   } while (0)
 
@@ -689,7 +690,8 @@ static void recording_writes_both_paths_then_its_json() {
   CHECK(file_size(pre + ".cs16") == 39062 * 4 && file_size(pre + "_b.cs16") == 39062 * 4);
   CHECK(file_text(pre + ".json") ==
         "{\"format\":\"cs16\",\"sample_rate\":40000000,\"centre_hz\":5770000000,\"shift_hz\":-1000000,"
-        "\"samples\":39062,\"source\":\"fpvDROID watch\",\"gain_db\":9,\"path_b\":\"watch_b.cs16\"}\n");
+        "\"samples\":39062,\"source\":\"fpvDROID watch\",\"gain_db\":9,\"path_b\":\"watch_b.cs16\"}
+");
   // whole counts (the fraction dropped) << 4
   const std::string ra = file_text(pre + ".cs16"), rb = file_text(pre + "_b.cs16");
   CHECK(cs16_at(ra, 0) == std::make_pair(0, 0) && cs16_at(ra, 5) == std::make_pair(80, -80));
@@ -714,7 +716,8 @@ static void recording_of_path_a_alone() {
   for (int i = 0; i < 4; i++) r.bank(s, p.a, p.path_b);
   CHECK(p.asked_b == 0 && file_size(pre + ".cs16") == 9765 * 4);
   CHECK(file_text(pre + ".json") == "{\"format\":\"cs16\",\"sample_rate\":20000000,\"centre_hz\":5800000000,"
-                                    "\"shift_hz\":0,\"samples\":9765,\"source\":\"fpvDROID watch\",\"gain_db\":15}\n");
+                                    "\"shift_hz\":0,\"samples\":9765,\"source\":\"fpvDROID watch\",\"gain_db\":15}
+");
 }
 
 // A request waits for the recording under way, the last one asked counts and seconds 0 takes one back; one whose
@@ -1355,7 +1358,8 @@ static void time_combiner() {
       }
       best = std::min(best, std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count());
     }
-    std::printf("combiner %-8s %.2f ns a sample (copy included), %.1f %% of a core at 40 MS/s\n",
+    std::printf("combiner %-8s %.2f ns a sample (copy included), %.1f %% of a core at 40 MS/s
+",
                 select ? "select" : "combine", best / t.a.size() * 1e9, best / t.a.size() * 40e6 * 100);
   }
 }
@@ -1417,7 +1421,8 @@ static void diagnostic_memory_preflight_falls_back_to_system_available_memory() 
   CHECK(kp::diagnostic_remaining_memory_budget(2 * gib, unlimited, unlimited, 0, 8 * gib) == 8 * gib);
   CHECK(kp::diagnostic_remaining_memory_budget(2 * gib, 5 * gib, 6 * gib, 4 * gib, 8 * gib) == 2 * gib);
   CHECK(kp::diagnostic_remaining_memory_budget(6 * gib, 5 * gib, unlimited, 0, 8 * gib) == 0);
-  CHECK(kp::diagnostic_remaining_memory_budget(2 * gib, unlimited, unlimited, 0, 3 * gib) == 3 * gib);\n  CHECK(kp::diagnostic_remaining_memory_budget(2 * gib, unlimited, unlimited, 0, 0) == 0);
+  CHECK(kp::diagnostic_remaining_memory_budget(2 * gib, unlimited, unlimited, 0, 3 * gib) == 3 * gib);
+  CHECK(kp::diagnostic_remaining_memory_budget(2 * gib, unlimited, unlimited, 0, 0) == 0);
 }
 
 static void diagnostic_raw_capture_clips_exact_sample_boundaries() {
@@ -1613,6 +1618,7 @@ int main(int argc, char **argv) {
   repair_each_path_by_its_own_stage();
   repair_starts_afresh_with_a_new_stream();
   repair_says_what_it_finds();
-  std::fprintf(stderr, "kp_radio_tests: %d checks, %d failed\n", g_checks, g_failed);
+  std::fprintf(stderr, "kp_radio_tests: %d checks, %d failed
+", g_checks, g_failed);
   return g_failed ? 1 : 0;
 }
