@@ -15,6 +15,14 @@ struct OpticalCorrelationResult {
   double delay_ms = 0;
   double agreement = 0;    // fraction of decoded observations matching the delayed PRBS
   double peak_margin = 0;  // best agreement minus best non-neighbouring delay candidate
+  // Per-run transition characterization, in decoded 8-bit luma units and milliseconds.
+  double baseline_mad = 0;
+  double plateau_mad = 0;
+  double contrast = 0;
+  double departure_ms = 0;  // first statistically significant departure from local baseline
+  double settled_ms = 0;    // first sample reaching 90% of local plateau change
+  bool low_snr = false;
+  bool unstable_plateau = false;
 };
 
 class OpticalSequenceCorrelator {
