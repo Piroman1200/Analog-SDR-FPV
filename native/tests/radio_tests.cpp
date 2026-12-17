@@ -1504,7 +1504,8 @@ int main(int argc, char **argv) {
   diagnostic_sample_window_and_raw_bank_validation();
   diagnostic_sdfp_v2_record_preserves_payload_and_header();
   diagnostic_metrics_emit_embeddable_json();
-  diagnostic_memory_preflight_requires_a_process_scoped_budget();\n  diagnostic_raw_capture_clips_exact_sample_boundaries();
+  diagnostic_memory_preflight_requires_a_process_scoped_budget();
+  diagnostic_raw_capture_clips_exact_sample_boundaries();
   diagnostic_raw_capture_detects_sample_time_gaps();
   diagnostic_raw_capture_reports_sequence_and_generation_gaps();
   diagnostic_sdfp_v2_preserves_packed_sample_words_and_bounds_capacity();
