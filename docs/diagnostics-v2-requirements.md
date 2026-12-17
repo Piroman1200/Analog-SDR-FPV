@@ -108,7 +108,7 @@ Keep the existing JSON telemetry export compatible where practical. Add a versio
 - Tests verify stage timing aggregation, queue depth averages/high-water marks/capacity, split decoder drops, frame/row/contribution accounting and lifetime statistics. Dedicated per-field event history remains a follow-up enhancement.
 - Tests verify manifest settings/build fingerprint and unavailable-field semantics.
 - Tests verify render/frame counters and that diagnostic instrumentation is inactive outside the recording interval.
-- Native tests, Android tests and replay validation pass on the final PR head.
+- Native tests, Android tests and SDFP v2 packed A/B replay through both decoders and the fusion runtime pass on the final PR head.
 - After merge, hardware validation on the integrated `main` revision confirms sustained lossless capture at the maximum supported input rate without introducing measurable decoder/fusion latency or drops. This is post-merge acceptance, not a reason to hold an otherwise software-ready PR open.
 
 ## Scope note
