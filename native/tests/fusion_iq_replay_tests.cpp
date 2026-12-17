@@ -8,6 +8,7 @@
 #include <complex>
 #include <cstdint>
 #include <cstdio>
+#include <cstring>
 #include <memory>
 #include <random>
 #include <vector>
@@ -189,7 +190,7 @@ bool replay_standard(const Tv &tv) {
     const auto source_iq_a = make_iq_block(signal, at, count, path_a);
     const auto source_iq_b = make_iq_block(signal, at, count, path_b);
     const auto record = make_sdfp_v2_block(source_iq_a, source_iq_b, at / block_size,
-                                           static_cast<int64_t>((at + count - 1) * 1e9 / kFs));
+                                           static_cast<int64_t>(at * 1e9 / kFs));
     std::vector<cf> iq_a, iq_b;
     if (record.empty() || !decode_sdfp_v2_block(record, iq_a, iq_b)) {
       std::fprintf(stderr, "SDFP v2 raw block did not replay\n");
