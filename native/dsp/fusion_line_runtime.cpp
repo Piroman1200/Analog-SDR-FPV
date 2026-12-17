@@ -485,6 +485,7 @@ FusionRuntimeResult FusionLineRuntime::process(double now, std::span<uint32_t> o
       _diagnostics.last_clock_drift_ppm = 0;
     }
     _diagnostics.last_clock_uncertainty_s = std::numeric_limits<double>::infinity();
+    _diagnostics.last_clock_uncertainty_valid = false;
     auto result = fallback(now, output, true, process_a_epoch, process_b_epoch);
     if (result.output == FusionRuntimeOutput::None) if (_diagnostics_enabled) ++_diagnostics.idle_need_more_polls;
     return result;
@@ -502,6 +503,7 @@ FusionRuntimeResult FusionLineRuntime::process(double now, std::span<uint32_t> o
       _diagnostics.last_clock_drift_ppm = _a_to_b.drift_ppm;
     }
     _diagnostics.last_clock_uncertainty_s = _a_to_b.uncertainty_s;
+    _diagnostics.last_clock_uncertainty_valid = std::isfinite(_a_to_b.uncertainty_s);
   }
 
   FusionLinePair pair{};
