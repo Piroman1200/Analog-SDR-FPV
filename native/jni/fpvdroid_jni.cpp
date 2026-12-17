@@ -384,6 +384,11 @@ JNIEXPORT jlong JNICALL Java_com_fpvdroid_app_Native_diagnosticFinish(JNIEnv *en
   return static_cast<jlong>(written);
 }
 
+JNIEXPORT jstring JNICALL Java_com_fpvdroid_app_Native_diagnosticSummary(JNIEnv *env, jclass) {
+  const std::string summary = g_radio ? g_radio->diagnostic_summary_json() : std::string("{}");
+  return env->NewStringUTF(summary.c_str());
+}
+
 JNIEXPORT jlong JNICALL Java_com_fpvdroid_app_Native_diagnosticDropped(JNIEnv *, jclass) {
   return g_radio ? static_cast<jlong>(g_radio->diagnostic_dropped()) : 0;
 }
