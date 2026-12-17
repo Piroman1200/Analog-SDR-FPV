@@ -58,8 +58,10 @@ Run run(const Scene &sc) {
 bool recovers(const char *name, const Scene &sc) {
   const Run r = run(sc);
   const double a = r.s.first_pixel.latest.delay_ms, b = r.s.full_frame.latest.delay_ms;
+  const double average = r.s.paired_average.latest.delay_ms;
   const bool ok = r.accepted && r.s.first_pixel.latest.valid && r.s.full_frame.latest.valid &&
-                  a > 145 && a < 165 && b > a && b < 205;
+                  r.s.paired_average.latest.valid && a > 145 && a < 165 && b > a && b < 205 &&
+                  average >= a && average <= b;
   std::cout << (ok ? "ok   " : "FAIL ") << name << ": first " << a << " ms, full " << b << " ms, score "
             << r.s.first_pixel.latest.agreement << '\n';
   return ok;
@@ -71,8 +73,10 @@ bool quantizes(const char *name, Scene sc, double delay_s) {
   const Run r = run(sc);
   const double d = delay_s * 1000, frame = 2000 * sc.field_s;
   const double a = r.s.first_pixel.latest.delay_ms, b = r.s.full_frame.latest.delay_ms;
+  const double average = r.s.paired_average.latest.delay_ms;
   const bool ok = r.s.first_pixel.latest.valid && r.s.full_frame.latest.valid &&
-                  a >= d - 1 && a <= d + 4 && b >= d + frame - 4 && b <= d + frame + 2;
+                  r.s.paired_average.latest.valid && a >= d - 1 && a <= d + 4 &&
+                  b >= d + frame - 4 && b <= d + frame + 2 && average >= a && average <= b;
   std::cout << (ok ? "ok   " : "FAIL ") << name << " " << d << " ms: first " << a << ", full " << b << '\n';
   return ok;
 }
