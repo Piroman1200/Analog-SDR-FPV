@@ -42,6 +42,15 @@ class FusionLineQueue {
   static_assert(Capacity >= 2);
  public:
   void set_diagnostics_enabled(bool enabled) noexcept { _diagnostics_enabled.store(enabled, std::memory_order_relaxed); }
+  void reset_diagnostics() noexcept {
+    _overflow.store(0, std::memory_order_relaxed);
+    _invalid.store(0, std::memory_order_relaxed);
+    _invalid_payload.store(0, std::memory_order_relaxed);
+    _high_watermark.store(0, std::memory_order_relaxed);
+    _last_overflow_time_ns.store(0, std::memory_order_relaxed);
+    _source_time_regressions.store(0, std::memory_order_relaxed);
+    _completion_time_regressions.store(0, std::memory_order_relaxed);
+  }
 
   bool push(const CompletedLine &line, double arrival_time_s = std::numeric_limits<double>::quiet_NaN()) noexcept {
     // Generation is control-plane metadata, not row payload. Observe it before validating the
