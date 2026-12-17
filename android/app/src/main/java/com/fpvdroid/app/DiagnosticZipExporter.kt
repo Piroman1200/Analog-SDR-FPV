@@ -29,11 +29,17 @@ internal object DiagnosticZipExporter {
         val rawSummary = JSONObject(rawSummaryJson)
         val stamp = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US)
             .format(Date(snapshot.startWallClockMs))
-        val filename = "SDR-FPV-diagnostic-$stamp.zip"
+        val modeTag = if (snapshot.mode == DiagnosticCaptureMode.FIVE_SECONDS) "5s" else "24MiB"
+        val filename = "SDR-FPV-diagnostic-$modeTag-$stamp.zip"
         val telemetry = snapshot.telemetryJsonl +
             summaryLine(snapshot, droppedBanks, droppedBytes, sequenceGaps, dongleOutput.length(), rawSummary)
         val telemetryBytes = telemetry.toByteArray(Charsets.UTF_8)
         val readmeBytes = readme.toByteArray(Charsets.UTF_8)
+        val fiveSecondMode = snapshot.mode == DiagnosticCaptureMode.FIVE_SECONDS
+        val rawCapacityBytes = if (fiveSecondMode)
+            40_000_000L * 8L * 5L + 24_415L * 64L + 32L * 1024L * 1024L
+        else 24L * 1024L * 1024L + 385L * 64L
+        val requiredStorageBytes = rawCapacityBytes * 2L + 128L * 1024L * 1024L
         val files = JSONObject()
             .put("telemetry.jsonl", telemetryBytes.size)
             .put("dongle-output.bin", dongleOutput.length())
@@ -58,10 +64,14 @@ internal object DiagnosticZipExporter {
             .put("build_type", if ((context.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0) "debug" else "release")
             .put("git_commit_sha", JSONObject.NULL)
             .put("capture_trigger", "user_button_press")
-            .put("telemetry_buffering", "in-memory for the complete five-second window; persisted to app-private internal storage after capture")
+            .put("capture_mode", snapshot.mode.name.lowercase())
+            .put("capture_stop_reason", snapshot.stopReason)
+            .put("capture_complete", rawSummary.optBoolean("complete", false))
+            .put("capture_target_payload_bytes", if (fiveSecondMode) 1_600_000_000L else 24L * 1024L * 1024L)
+            .put("telemetry_buffering", "in-memory for the selected capture interval; persisted to app-private internal storage after capture")
             .put("internal_telemetry_path", internalTelemetryPath ?: JSONObject.NULL)
             .put("downloads_retention_limit_archives", 10)
-            .put("capture_duration_target_ms", 5_000)
+            .put("capture_duration_target_ms", if (fiveSecondMode) 5_000 else JSONObject.NULL)
             .put("capture_duration_actual_ms",
                 (snapshot.endElapsedRealtimeNs - snapshot.startElapsedRealtimeNs) / 1_000_000L)
             .put("capture_start_elapsed_realtime_ns", snapshot.startElapsedRealtimeNs)
@@ -70,6 +80,7 @@ internal object DiagnosticZipExporter {
             .put("capture_end_wall_clock_ms", snapshot.endWallClockMs)
             .put("telemetry_clock", "Android SystemClock.elapsedRealtimeNanos; monotonic nanoseconds")
             .put("dongle_clock", "C++ std::chrono::steady_clock; monotonic nanoseconds in its own clock domain")
+            .put("telemetry_raw_clock_alignment", "Android elapsed-realtime start is mapped from native steady-clock elapsed time immediately after capture start; end is mapped using the native elapsed duration so both records describe the same capture interval")
             .put("telemetry_schema", "JSONL: one timestamped status/latency sample per line, plus one capture summary event")
             .put("dongle_output_format", "SDFP v2 framed packed Bank.data records; little-endian 64-byte header followed by payload")
             .put("dongle_output_header", JSONObject()
@@ -78,15 +89,19 @@ internal object DiagnosticZipExporter {
                 .put("header_bytes", 64)
                 .put("fields", "magic:u32,version:u16,header_bytes:u16,payload_bytes:u32,generation:u32,sequence:u64,first_sample_steady_ns:i64,sample_rate_hz:f64,hardware_centre_hz:f64,carrier_shift_hz:f64,gain_db:f32,flags:u32")
                 .put("flags", JSONObject().put("bit_0", "generation or sequence discontinuity from previous saved bank")
-                .put("bit_1", "sample-time discontinuity beyond the 1 us timestamp tolerance")))
+                .put("bit_1", "sample-time discontinuity beyond the 1 us timestamp tolerance")
+                .put("bit_2", "final record ends exactly at the 24 MiB raw-payload budget")))
             .put("telemetry_sample_count", snapshot.sampleCount)
             .put("telemetry_dropped_samples", snapshot.droppedSamples)
             .put("dongle_bank_drop_count", droppedBanks)
             .put("dongle_bank_dropped_bytes", droppedBytes)
-            .put("dongle_raw_staging", "complete five-second capture preallocated in native RAM; no disk writes during capture; background dump after capture")
-            .put("dongle_raw_capacity_bytes", 40_000_000L * 8L * 5L + 24_415L * 64L + 32L * 1024L * 1024L)
+            .put("dongle_raw_staging", "selected-mode preallocated native RAM; no disk writes during capture; background dump after capture")
+            .put("dongle_raw_capacity_bytes", rawCapacityBytes)
             .put("dongle_memory_safety_margin_bytes", 256L * 1024L * 1024L)
-            .put("required_storage_bytes_raw_plus_zip", (40_000_000L * 8L * 5L + 24_415L * 64L + 32L * 1024L * 1024L) * 2L + 128L * 1024L * 1024L)
+            .put("required_storage_bytes_raw_plus_zip", requiredStorageBytes)
+            .put("dongle_raw_complete", rawSummary.optBoolean("complete", false))
+            .put("dongle_raw_stop_reason", rawSummary.optString("stop_reason", "unknown"))
+            .put("dongle_raw_effective_payload_bytes_per_second", rawSummary.optDouble("effective_payload_bytes_per_second", 0.0))
             .put("dongle_raw_sha256", sha256(dongleOutput))
             .put("dongle_raw_capture_summary", rawSummary)
             .put("dongle_raw_sample_count", rawSummary.optLong("sample_count"))
@@ -192,6 +207,12 @@ internal object DiagnosticZipExporter {
         rawSummary: JSONObject,
     ): String = JSONObject()
         .put("event", "diagnostic_capture_summary")
+        .put("capture_mode", snapshot.mode.name.lowercase())
+        .put("capture_stop_reason", snapshot.stopReason)
+        .put("capture_duration_actual_ns", snapshot.endElapsedRealtimeNs - snapshot.startElapsedRealtimeNs)
+        .put("dongle_target_payload_bytes", rawSummary.optLong("target_payload_bytes"))
+        .put("dongle_effective_payload_bytes_per_second", rawSummary.optDouble("effective_payload_bytes_per_second"))
+        .put("dongle_capture_complete", rawSummary.optBoolean("complete", false))
         .put("elapsed_realtime_start_ns", snapshot.startElapsedRealtimeNs)
         .put("elapsed_realtime_end_ns", snapshot.endElapsedRealtimeNs)
         .put("telemetry_sample_count", snapshot.sampleCount)
@@ -209,7 +230,7 @@ internal object DiagnosticZipExporter {
         .toString() + "\n"
 
     private val readme = """
-        fpvDROID five-second diagnostic capture
+        fpvDROID diagnostic capture (5-second or 24 MiB mode)
 
         Contents
         - manifest.json: schema, device/build metadata, exact raw sample count and sample-time coverage, payload/framed byte counts, SHA-256, integrity checks and drop counts.
@@ -219,27 +240,31 @@ internal object DiagnosticZipExporter {
         - dongle-output.bin: consecutive SDFP v2 records. Each record starts with a 64-byte little-endian
           header: magic "SDFP", version 2, header length, payload length, stream generation, bank sequence,
           first-retained-sample std::chrono::steady_clock timestamp, sample rate, hardware centre, carrier shift, gain and
-          flags (bit 0 marks a generation/sequence discontinuity; bit 1 marks a sample-time discontinuity). The header is followed by exact packed
+          flags (bit 0 marks a generation/sequence discontinuity; bit 1 marks a sample-time discontinuity; bit 2 marks
+          the final record at the exact 24 MiB payload boundary). The header is followed by exact packed
           Bank.data bytes.
         - README.txt: this document.
 
         The app retains the ten newest diagnostic ZIPs in Downloads and prunes older app-generated captures only after a new archive has been verified and published. Move/share an older archive elsewhere if it must be retained.
-        The complete telemetry JSONL is also buffered in RAM for the entire five-second capture, then atomically saved and read-back verified in app-private internal storage under files/diagnostics/. The ten newest internal telemetry snapshots are retained.
+        The complete telemetry JSONL is buffered in RAM for the selected capture interval, then atomically saved and read-back verified in app-private internal storage under files/diagnostics/. The ten newest internal telemetry snapshots are retained.
 
-        Capture starts at the user's button press; no pre-trigger rolling history is included. The native
-        capture clips sample-aligned bank payloads to the five-second monotonic-time window. The RTL8812BU
-        stream format carries 8 bytes per sample (both spatial receive paths packed into one word), with
-        8192 samples per 64 KiB bank and a maximum 40 MS/s rate. The resulting raw-payload upper bound is
-        1.6 GB for five seconds; framed bank headers and a 32 MiB metadata margin are added to the reserved
-        capacity. Before capture, native code checks MemAvailable and reserves the full capacity plus a
-        256 MiB safety margin. If that cannot be done, capture is rejected before it starts.
+        Capture starts at the user's button press; no pre-trigger rolling history is included. In 5-second mode,
+        sample-aligned bank payloads are clipped to the five-second monotonic-time window and may reach 1.6 GB
+        at 40 MS/s. Native code preflights the full raw staging capacity plus a 256 MiB safety margin.
+        In 24 MiB mode, capture continues for a dynamic duration until exactly 24 MiB of raw payload has been
+        accepted. It reserves only 24 MiB plus bounded 64-byte record headers and the same safety margin;
+        it never allocates the five-second staging buffer. The final record carries flag bit 2 to identify the
+        exact payload-budget boundary. A one-second input stall terminates this mode as incomplete with
+        stop_reason=input_stalled. Both modes perform no disk writes during acquisition and dump from the
+        preallocated native buffer on the diagnostics worker.
         
-        The complete raw capture remains in preallocated RAM throughout the interval. No raw file writes,
-        compression, checksumming or writer-thread draining occur while the receiver is running. After the
-        five-second interval, the diagnostics worker writes the buffer to a temporary file, atomically
-        renames it, hashes it and streams it into the ZIP. There is no fixed raw-byte cap. Bank sequence and
-        generation discontinuities, malformed bank sizes and any capacity overflow are counted; any
-        nonzero loss means the capture is incomplete and must not be labelled lossless.
+        The complete selected-mode raw capture remains in preallocated RAM throughout the interval. No raw
+        file writes, compression, checksumming or writer-thread draining occur while the receiver is running.
+        After the five-second deadline or 24 MiB payload boundary, the diagnostics worker writes the buffer to a
+        temporary file, atomically renames it, hashes it and streams it into the ZIP. The five-second mode has
+        no payload cap; the 24 MiB mode has an exact raw-payload cap, excluding SDFP framing headers. Bank
+        sequence and generation discontinuities, malformed bank sizes and capacity overflow are counted;
+        any nonzero loss means the capture is incomplete and must not be labelled lossless.
 
         This is packed dongle output at the radio stream boundary, not raw USB transfer packets and not the
         legacy unpacked .cs16 IQ format. The raw file SHA-256 is recorded in manifest.json. The status snapshots
