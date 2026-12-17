@@ -337,7 +337,7 @@ class FakeEngine : Engine {
     @Synchronized override fun setPreview(left: Int, top: Int, right: Int, bottom: Int, radius: Float) =
         rec("setPreview", left, top, right, bottom, radius)
     @Synchronized override fun record(seconds: Double, prefix: String) = rec("record", seconds, prefix)
-    @Synchronized override fun diagnosticStart(): String { rec("diagnosticStart"); return "receiver_closed" }
+    @Synchronized override fun diagnosticStart(): Boolean { rec("diagnosticStart"); return false }
     @Synchronized override fun setSurface(surface: Surface?) = rec("setSurface", surface != null)
     @Synchronized override fun redraw() = rec("redraw")
     @Synchronized override fun setDisplayRefresh(hz: Float) = rec("setDisplayRefresh", hz)
