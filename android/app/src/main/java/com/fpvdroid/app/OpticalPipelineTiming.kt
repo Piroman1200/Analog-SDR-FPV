@@ -40,7 +40,9 @@ internal class OpticalPipelineAccumulator(
             decodeEnqueueNs, decodeDequeueNs, decodeStartNs, lineCallbackNs,
         )
         if (boundaries.any { it <= 0L }) return false
-        if (boundaries.zipWithNext().any { (a, b) -> b <= a }) return false
+        for (i in 1 until boundaries.size) {
+            if (boundaries[i] <= boundaries[i - 1]) return false
+        }
 
         val intervals = longArrayOf(
             enqueueNs - callbackNs,
