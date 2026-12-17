@@ -15,6 +15,7 @@ struct Scene {
   double field_s = 0.02, line_s = 64e-6, delay_s = 0.150;
   double ramp_s = 0, flicker = 0;
   int rows = 288;
+  bool decoder_restart = false;
 };
 struct Run { bool accepted; kp::OpticalSessionSummary s; };
 
@@ -38,6 +39,7 @@ Run run(const Scene &sc) {
       const bool white = next && ((next - 1) & 1) == 0;
       kp::OpticalLineSample s;
       s.input_stream_generation = sc.restart && now > at[32] ? 2 : 1;
+      s.decoder_instance_generation = sc.decoder_restart && now > at[32] ? 2 : 1;
       s.field_sequence = field;
       s.picture_row = r;
       s.field_parity = static_cast<int8_t>(field & 1);
@@ -216,6 +218,9 @@ int main() {
   }
   ok = rejects("no target", {80, 80, 5, 0, false}) && ok;
   ok = rejects("source restart", {16, 235, 0, 0, true, true}) && ok;
+  Scene decoderRestart;
+  decoderRestart.decoder_restart = true;
+  ok = rejects("decoder restart", decoderRestart) && ok;
   ok = characterizes_transitions() && ok;
   ok = rejects_invalid_raster_metadata() && ok;
   ok = keeps_state_safe() && ok;
