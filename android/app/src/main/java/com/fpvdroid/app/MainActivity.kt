@@ -1014,6 +1014,13 @@ class MainActivity : Activity(), MenuView.Listener, UsbLink.Events {
             }
             st.fusion?.takeIf { it.active }?.let { f ->
                 append("\nFusion: ${f.clockState}")
+                if (f.qualitySamples > 0L) {
+                    append(" · video quality A ${"%.0f".format(f.sourceQualityA * 100)} / B ${"%.0f".format(f.sourceQualityB * 100)}")
+                    append(" · both usable ${"%.0f".format(f.bothUsablePercent)}%")
+                    append(" · gain ${if (f.qualityGain >= 0f) "+" else ""}${"%.1f".format(f.qualityGain * 100)} pp")
+                } else {
+                    append(" · quality acquiring")
+                }
                 if (f.contributionAPercent != null && f.contributionBPercent != null) {
                     append(" · A ${"%.0f".format(f.contributionAPercent)}% / B ${"%.0f".format(f.contributionBPercent)}%")
                 } else {
