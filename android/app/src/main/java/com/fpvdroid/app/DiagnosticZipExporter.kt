@@ -236,7 +236,7 @@ internal object DiagnosticZipExporter {
         
         The complete raw capture remains in preallocated RAM throughout the interval. No raw file writes,
         compression, checksumming or writer-thread draining occur while the receiver is running. After the
-        ten-second interval, the diagnostics worker writes the buffer to a temporary file, atomically
+        five-second interval, the diagnostics worker writes the buffer to a temporary file, atomically
         renames it, hashes it and streams it into the ZIP. There is no fixed raw-byte cap. Bank sequence and
         generation discontinuities, malformed bank sizes and any capacity overflow are counted; any
         nonzero loss means the capture is incomplete and must not be labelled lossless.
