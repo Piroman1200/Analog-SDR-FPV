@@ -639,7 +639,8 @@ void Radio::dsp_loop() {
       }
       _fe.reset();
       _fe_b.reset();
-      _fusion_context.reset();
+      if (_fusion_context) _fusion_context->active.store(false, std::memory_order_release);
+    _fusion_context.reset();
       _line_identity_b = {};
       _watch_gen = ~0u;
       end_hdz();
@@ -996,9 +997,19 @@ void Radio::watch_from_words(const Bank &b, double at_db, int64_t t_ms) {
 // by the same. A change starts the combiner afresh.
 void Radio::take_diversity(double fs) {
   const Diversity requested = _diversity.load();
-  const Diversity d = requested == Diversity::Fusion && _paths < 2 ? Diversity::Off : requested;
-  if (requested == Diversity::Fusion && _paths < 2)
-    KP_LOGW("radio: fusion diversity unavailable (adapter exposes fewer than two antenna paths)");
+  const unsigned processors = std::thread::hardware_concurrency();
+  Diversity d = requested;
+  // Leave the DSP/USB path headroom: two cores support only one decoded lane,
+  // three support the legacy pre-demodulator combiner, and four are the minimum
+  // for two decoders plus the independent fusion worker.
+  if (processors > 0 && processors <= 2 && d == Diversity::Combine) d = Diversity::Best;
+  if (processors > 0 && processors <= 2 && d == Diversity::Fusion) d = Diversity::Best;
+  else if (processors == 3 && d == Diversity::Fusion) d = Diversity::Combine;
+  if (d == Diversity::Fusion && _paths < 2) d = Diversity::Off;
+  if (d != requested)
+    KP_LOGW("radio: diversity %s reduced to %s for %u logical processors%s",
+            diversity_name(requested), diversity_name(d), processors,
+            _paths < 2 ? " (adapter has one antenna path)" : "");
   if (d == _bank_diversity) return;
   _bank_diversity = d;
   _combiner.reset(fs, d == Diversity::Best);
@@ -1115,7 +1126,7 @@ void Radio::decode_loop(unsigned path) {
     }
     if (blk.gap && !blk.fusion_context) _gate.gap(now_ms());
     current->decode(blk.d, blk.t_sampled);
-    if (antenna_b && blk.fusion_context) {
+    if (antenna_b && blk.fusion_context && blk.fusion_context->active.load(std::memory_order_acquire)) {
       // The two decoder callbacks are independent SPSC producers. Fusion is
       // deliberately not run here: it has its own consumer thread.
       _fusionq.push(FusionWork{blk.fusion_context, blk.gap},
@@ -1163,7 +1174,7 @@ void Radio::fusion_loop() {
       if (current) current->assembler.reset();
       current = work.context;
     }
-    if (current) {
+    if (current && current->active.load(std::memory_order_acquire)) {
       if (work.gap) _gate.gap(now_ms());
       const double now_s = std::chrono::duration<double>(
           std::chrono::steady_clock::now().time_since_epoch()).count();
