@@ -210,7 +210,8 @@ void OpticalMeasurement::analyze(OpticalCorrelationResult &first, OpticalCorrela
   if (rows.size() < 8) return;
 
   // 4. Time each transition: a row has changed when it passes halfway between its levels before and after.
-  std::vector<double> firsts, fulls, paired_averages;\n  std::vector<double> departures, settled, baseline_mads, plateau_mads, contrasts;
+  std::vector<double> firsts, fulls, paired_averages;
+  std::vector<double> departures, settled, baseline_mads, plateau_mads, contrasts;
   for (size_t i = 1; i < _transitions.size(); ++i) {
     const double T = _transitions[i].t, at = T + delay, sign = _transitions[i].white ? 1 : -1;
     int lo = 0;
