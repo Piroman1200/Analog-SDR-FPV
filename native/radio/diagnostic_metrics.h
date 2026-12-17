@@ -49,6 +49,21 @@ inline DiagnosticSampleWindow diagnostic_clip_sample_window(
   return window;
 }
 
+struct DiagnosticSequenceGap {
+  bool discontinuity = false;
+  uint64_t missing = 0;
+};
+
+inline DiagnosticSequenceGap diagnostic_sequence_gap(
+    uint32_t previous_generation, uint64_t previous_sequence,
+    uint32_t next_generation, uint64_t next_sequence) noexcept {
+  if (next_generation != previous_generation) return {true, 1};
+  if (next_sequence == previous_sequence + 1) return {};
+  if (next_sequence > previous_sequence + 1)
+    return {true, next_sequence - previous_sequence - 1};
+  return {true, 1}; // duplicate or regressed sequence
+}
+
 // BankMeta.end_us is quantized by the receiver's 0.2 us hardware timestamp ticks.
 // Use a 1 us tolerance to avoid reporting timestamp quantization as a sample discontinuity.
 inline bool diagnostic_sample_times_contiguous(
