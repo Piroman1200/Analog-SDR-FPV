@@ -480,8 +480,10 @@ FusionRuntimeResult FusionLineRuntime::process(double now, std::span<uint32_t> o
     // transform; fallback() uses host callback arrivals until a new mapping is valid.
     _a_to_b = {};
     _pairer.set_clock_calibration({});
-    _diagnostics.last_clock_offset_s = 0;
-    _diagnostics.last_clock_drift_ppm = 0;
+    if (_diagnostics_enabled) {
+      _diagnostics.last_clock_offset_s = 0;
+      _diagnostics.last_clock_drift_ppm = 0;
+    }
     _diagnostics.last_clock_uncertainty_s = std::numeric_limits<double>::infinity();
     auto result = fallback(now, output, true, process_a_epoch, process_b_epoch);
     if (result.output == FusionRuntimeOutput::None) if (_diagnostics_enabled) ++_diagnostics.idle_need_more_polls;
