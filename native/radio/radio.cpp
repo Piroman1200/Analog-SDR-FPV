@@ -654,6 +654,11 @@ void Radio::dsp_loop() {
       if (!none) {
         b = std::move(_q.front());
         _q.pop_front();
+        if (_diagnostic_active.load(std::memory_order_acquire)) {
+          _diagnostic_timing_producers.fetch_add(1, std::memory_order_seq_cst);
+          if (_diagnostic_active.load(std::memory_order_acquire)) _diagnostic_bank_queue.observe(_q.size());
+          _diagnostic_timing_producers.fetch_sub(1, std::memory_order_seq_cst);
+        }
       }
     }
     if (none) {
