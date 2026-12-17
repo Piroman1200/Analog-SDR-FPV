@@ -2,6 +2,9 @@ package com.fpvdroid.app
 
 import org.json.JSONException
 import org.json.JSONObject
+import org.json.JSONArray
+import android.os.Build
+import android.os.PowerManager
 import java.io.File
 import android.os.Environment
 import android.os.StatFs
@@ -49,7 +52,7 @@ internal class DiagnosticsCapture(
     }
 
     @Synchronized
-    fun record(elapsedRealtimeNanos: Long, statusJson: String, latencyJson: String): Boolean {
+    fun record(elapsedRealtimeNanos: Long, statusJson: String, latencyJson: String, environmentJson: String = "{}"): Boolean {
         val start = startNanos ?: return false
         val end = endNanos ?: return false
         if (elapsedRealtimeNanos < start || elapsedRealtimeNanos > end ||
@@ -62,6 +65,7 @@ internal class DiagnosticsCapture(
                 .put("elapsed_realtime_ns", elapsedRealtimeNanos)
                 .put("status", status)
                 .put("latency", latency)
+                .put("environment", parseTelemetryObject(environmentJson))
                 .toString()
         ).append('\n')
         sampleCount++
@@ -195,6 +199,8 @@ internal object DiagnosticsSession {
                     return@post
                 }
                 notifyUser("Capturing diagnostics for 10 seconds…")
+                var lastEnvironmentSampleNs = Long.MIN_VALUE
+                var environmentJson = "{}"
                 lateinit var poll: Runnable
                 poll = Runnable {
                     val sampleTimestamp = elapsedRealtimeNanos()
@@ -202,7 +208,12 @@ internal object DiagnosticsSession {
                         try {
                             val statusJson = status()
                             val latencyJson = latency()
-                            capture.record(sampleTimestamp, statusJson, latencyJson)
+                            if (lastEnvironmentSampleNs == Long.MIN_VALUE ||
+                                sampleTimestamp - lastEnvironmentSampleNs >= 1_000_000_000L) {
+                                environmentJson = environmentSnapshot(appContext)
+                                lastEnvironmentSampleNs = sampleTimestamp
+                            }
+                            capture.record(sampleTimestamp, statusJson, latencyJson, environmentJson)
                         } catch (e: Exception) {
                             capture.recordFailure(sampleTimestamp, e)
                             log("diagnostics: telemetry sample failed ($e)")
@@ -265,6 +276,53 @@ internal object DiagnosticsSession {
             }
         }
         return true
+    }
+
+    // Slow device-level readings are sampled once per second on this background worker, never
+    // on USB/DSP/decoder/render threads. Unreadable sysfs fields remain null.
+    private fun environmentSnapshot(context: android.content.Context): String {
+        val cpuFrequencies = JSONArray()
+        val cpuRoot = java.io.File("/sys/devices/system/cpu")
+        cpuRoot.listFiles { file -> file.name.matches(Regex("cpu\\d+")) }
+            ?.sortedBy { it.name.removePrefix("cpu").toIntOrNull() ?: Int.MAX_VALUE }
+            ?.forEach { core ->
+                val khz = runCatching {
+                    java.io.File(core, "cpufreq/scaling_cur_freq").readText().trim().toLong()
+                }.getOrNull()
+                cpuFrequencies.put(
+                    JSONObject()
+                        .put("core", core.name.removePrefix("cpu").toIntOrNull() ?: JSONObject.NULL)
+                        .put("current_frequency_khz", khz ?: JSONObject.NULL)
+                )
+            }
+
+        val thermalZones = JSONArray()
+        java.io.File("/sys/class/thermal").listFiles { file -> file.name.startsWith("thermal_zone") }
+            ?.sortedBy { it.name }
+            ?.forEach { zone ->
+                val type = runCatching { java.io.File(zone, "type").readText().trim() }.getOrNull()
+                val rawTemperature = runCatching {
+                    java.io.File(zone, "temp").readText().trim().toLong()
+                }.getOrNull()
+                thermalZones.put(
+                    JSONObject()
+                        .put("zone", zone.name)
+                        .put("type", type ?: JSONObject.NULL)
+                        .put("temperature_raw", rawTemperature ?: JSONObject.NULL)
+                        .put("temperature_unit", "driver_defined_raw")
+                )
+            }
+
+        val power = context.getSystemService(android.content.Context.POWER_SERVICE) as? PowerManager
+        val thermalStatus = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && power != null) {
+            runCatching { power.currentThermalStatus }.getOrNull()
+        } else null
+        return JSONObject()
+            .put("cpu_core_frequencies", cpuFrequencies)
+            .put("thermal_status", thermalStatus ?: JSONObject.NULL)
+            .put("thermal_status_api", if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) "PowerManager.currentThermalStatus" else JSONObject.NULL)
+            .put("thermal_zones", thermalZones)
+            .toString()
     }
 
     private fun notifyUser(message: String) {
