@@ -1002,13 +1002,15 @@ void Radio::watch_from_words(const Bank &b, double at_db, int64_t t_ms) {
 // by the same. A change starts the combiner afresh.
 void Radio::take_diversity(double fs) {
   const Diversity requested = _diversity.load();
-  const unsigned processors = std::thread::hardware_concurrency();
+  const unsigned reported_processors = std::thread::hardware_concurrency();
+  // Unknown capacity must use the conservative single-core policy, not silently enable Fusion.
+  const unsigned processors = reported_processors == 0 ? 1 : reported_processors;
   Diversity d = requested;
   // Leave the DSP/USB path headroom: two cores support only one decoded lane,
   // three support the legacy pre-demodulator combiner, and four are the minimum
   // for two decoders plus the independent fusion worker.
-  if (processors > 0 && processors <= 2 && d == Diversity::Combine) d = Diversity::Best;
-  if (processors > 0 && processors <= 2 && d == Diversity::Fusion) d = Diversity::Best;
+  if (processors <= 2 && d == Diversity::Combine) d = Diversity::Best;
+  if (processors <= 2 && d == Diversity::Fusion) d = Diversity::Best;
   else if (processors == 3 && d == Diversity::Fusion) d = Diversity::Combine;
   if (d == Diversity::Fusion && _paths < 2) d = Diversity::Off;
   if (d != requested)
