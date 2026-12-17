@@ -57,6 +57,7 @@ struct PipelineTiming {
   uint64_t bank_sample_count = 0;
   double sample_rate_hz = 0;
   double adapter_end_us = 0;  // raw BankMeta::end_us; relative chip interval, not a host timestamp
+  int64_t bank_sample_time_estimate_ns = 0;  // callback-derived t_sampled used by the decoder; not calibrated acquisition time
   int64_t bank_callback_ns = 0;
   int64_t bank_enqueue_ns = 0;
   int64_t dsp_dequeue_ns = 0;
