@@ -256,12 +256,13 @@ internal object DiagnosticZipExporter {
         stop_reason=input_stalled. Both modes perform no disk writes during acquisition and dump from the
         preallocated native buffer on the diagnostics worker.
         
-        The complete raw capture remains in preallocated RAM throughout the interval. No raw file writes,
-        compression, checksumming or writer-thread draining occur while the receiver is running. After the
-        five-second interval, the diagnostics worker writes the buffer to a temporary file, atomically
-        renames it, hashes it and streams it into the ZIP. There is no fixed raw-byte cap. Bank sequence and
-        generation discontinuities, malformed bank sizes and any capacity overflow are counted; any
-        nonzero loss means the capture is incomplete and must not be labelled lossless.
+        The complete selected-mode raw capture remains in preallocated RAM throughout the interval. No raw
+        file writes, compression, checksumming or writer-thread draining occur while the receiver is running.
+        After the five-second deadline or 24 MiB payload boundary, the diagnostics worker writes the buffer to a
+        temporary file, atomically renames it, hashes it and streams it into the ZIP. The five-second mode has
+        no payload cap; the 24 MiB mode has an exact raw-payload cap, excluding SDFP framing headers. Bank
+        sequence and generation discontinuities, malformed bank sizes and capacity overflow are counted;
+        any nonzero loss means the capture is incomplete and must not be labelled lossless.
 
         This is packed dongle output at the radio stream boundary, not raw USB transfer packets and not the
         legacy unpacked .cs16 IQ format. The raw file SHA-256 is recorded in manifest.json. The status snapshots
