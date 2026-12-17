@@ -247,24 +247,15 @@ uint64_t diagnostic_process_memory_budget_bytes() {
   uint64_t virtual_bytes = 0;
   if (!read_proc_kib_value("VmSize: %llu kB", virtual_bytes)) return 0;
 
-  uint64_t budget = UINT64_MAX;
-  bool has_process_limit = false;
+  uint64_t address_limit_bytes = UINT64_MAX;
   struct rlimit address_limit {};
-  if (::getrlimit(RLIMIT_AS, &address_limit) == 0 && address_limit.rlim_cur != RLIM_INFINITY) {
-    const uint64_t limit = static_cast<uint64_t>(address_limit.rlim_cur);
-    if (limit <= virtual_bytes) return 0;
-    budget = std::min(budget, limit - virtual_bytes);
-    has_process_limit = true;
-  }
+  if (::getrlimit(RLIMIT_AS, &address_limit) == 0 && address_limit.rlim_cur != RLIM_INFINITY)
+    address_limit_bytes = static_cast<uint64_t>(address_limit.rlim_cur);
 
-  uint64_t cgroup_limit = 0, cgroup_usage = 0;
-  if (read_cgroup_memory_budget(cgroup_limit, cgroup_usage)) {
-    budget = std::min(budget, cgroup_limit - cgroup_usage);
-    has_process_limit = true;
-  }
-  // Fail closed when the OS exposes no finite per-process/cgroup budget. System-wide
-  // MemAvailable alone cannot establish that this app may commit another multi-GB buffer.
-  if (!has_process_limit) return 0;
+  uint64_t cgroup_limit_bytes = UINT64_MAX;
+  uint64_t cgroup_usage_bytes = 0;
+  if (!read_cgroup_memory_budget(cgroup_limit_bytes, cgroup_usage_bytes))
+    cgroup_limit_bytes = UINT64_MAX;
 
   FILE *meminfo = std::fopen("/proc/meminfo", "r");
   if (!meminfo) return 0;
@@ -275,7 +266,9 @@ uint64_t diagnostic_process_memory_budget_bytes() {
   }
   std::fclose(meminfo);
   if (available_kib == 0) return 0;
-  return std::min(budget, static_cast<uint64_t>(available_kib) * 1024ULL);
+  return diagnostic_remaining_memory_budget(
+      virtual_bytes, address_limit_bytes, cgroup_limit_bytes, cgroup_usage_bytes,
+      static_cast<uint64_t>(available_kib) * 1024ULL);
 }
 #endif  // defined(__linux__)
 }  // namespace
