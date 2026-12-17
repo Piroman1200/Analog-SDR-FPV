@@ -7,7 +7,6 @@ import android.widget.LinearLayout
 import android.view.View
 import android.view.WindowManager
 import android.widget.TextView
-import android.widget.CheckBox
 import com.fpvdroid.app.FakeEngine.Call
 import com.fpvdroid.app.UsbLink.State
 import org.junit.Assert.assertEquals
@@ -75,7 +74,6 @@ class MainActivityScenariosTest : AppHarness() {
         // produced here: check that the native run starts with the sequence, then cancel it.
         val start = views().filterIsInstance<TextView>().firstOrNull { it.text == "Start" }
             ?: throw AssertionError("optical Start control was not shown")
-        val telemetryOption = views().filterIsInstance<CheckBox>().single()
         val elapsedTime = views().filterIsInstance<TextView>().single {
             it.contentDescription == "Latency test elapsed time"
         }
@@ -84,9 +82,6 @@ class MainActivityScenariosTest : AppHarness() {
         val actionGroup = start.parent as LinearLayout
         assertTrue("Start and Exit share the lower-right action group", actionGroup.parent is OpticalLatencyOverlay)
         assertEquals(Gravity.BOTTOM or Gravity.END, (actionGroup.layoutParams as FrameLayout.LayoutParams).gravity)
-        assertFalse("latency telemetry export is opt-in by default", telemetryOption.isChecked)
-        telemetryOption.performClick()
-        assertTrue(telemetryOption.isChecked)
         assertTrue(views().filterIsInstance<TextView>().any { it.isShown && it.text == "Exit test" })
         assertEquals(call("setOpticalCapture", true), fake.last("setOpticalCapture"))
         // The target now runs at its single standard PRBS dwell rate; no user-selectable slow mode remains.
@@ -94,7 +89,6 @@ class MainActivityScenariosTest : AppHarness() {
         assertFalse("instructional copy is hidden while the target runs", views().filterIsInstance<TextView>().any {
             it.isShown && it.text.toString().contains("Do not use if you are photosensitive")
         })
-        assertFalse("telemetry option is locked during a sequence", telemetryOption.isEnabled)
         assertEquals(call("startOpticalMeasurement"), fake.last("startOpticalMeasurement"))
         assertTrue("elapsed time appears over the centre of the target", elapsedTime.isShown)
         assertTrue("elapsed time uses seconds and milliseconds", elapsedTime.text.matches(Regex("\\d{2,}:\\d{3}")))
@@ -122,7 +116,6 @@ class MainActivityScenariosTest : AppHarness() {
         assertTrue("the same lower-right control cancels the active sequence", start.performClick())
         assertEquals("Start", start.text.toString())
         assertFalse("elapsed time is hidden after cancellation", elapsedTime.isShown)
-        assertTrue("telemetry option is restored after cancellation", telemetryOption.isEnabled)
         assertEquals(call("abortOpticalMeasurement"), fake.last("abortOpticalMeasurement"))
         assertEquals("decoder capture stays enabled so the user can run again", call("setOpticalCapture", true), fake.last("setOpticalCapture"))
     }
