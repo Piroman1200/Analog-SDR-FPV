@@ -634,7 +634,7 @@ class MainActivity : Activity(), MenuView.Listener, UsbLink.Events {
             if (opticalWasMenuOpen) menu.open()
             return
         }
-        val insetW = minOf((w * 0.30f).toInt(), (h * 0.46f).toInt())
+        val insetW = minOf((w * 0.375f).toInt(), (h * 0.575f).toInt())
         val insetH = (insetW * 9f / 16f).toInt()
         val margin = (16f * density + 0.5f).toInt()
         engine.setPreview(margin, h - margin - insetH, margin + insetW, h - margin, 8f * density)

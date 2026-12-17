@@ -20,6 +20,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowSystemClock
 import java.time.Duration
 import kotlin.math.abs
 
@@ -52,12 +53,34 @@ class MainActivityScenariosTest : AppHarness() {
         showTab("Signal")
         layOut()
         click(control("Open optical latency test"))
+        // The overlay is attached by the click; perform a fresh layout pass before inspecting its measured bounds.
+        layOut()
+
+        // MainActivity computes the native rectangle from root's content-area dimensions.
+        // Assert against that same coordinate space: the decor view may include system-bar insets,
+        // and a newly-added overlay need not have identical measured bounds during this callback.
+        val aperture = views().filterIsInstance<OpticalLatencyOverlay>().single()
+        assertTrue("optical overlay has been laid out", aperture.width > 0 && aperture.height > 0)
+        val insetWidth = minOf((root.width * 0.375f).toInt(), (root.height * 0.575f).toInt())
+        val insetHeight = (insetWidth * 9f / 16f).toInt()
+        val margin = (16f * root.resources.displayMetrics.density + 0.5f).toInt()
+        val expectedPreviewRect = listOf(margin, root.height - margin - insetHeight,
+            margin + insetWidth, root.height - margin)
+        val previewRect = fake.last("setPreview")!!.args
+        assertEquals("native preview must match the enlarged 16:9 aperture; root=" + root.width + "x" +
+            root.height + ", overlay=" + aperture.width + "x" + aperture.height,
+            expectedPreviewRect, previewRect.take(4))
 
         // Robolectric gives no hardware-accelerated frame-commit callback, so no result can be
         // produced here: check that the native run starts with the sequence, then cancel it.
         val start = views().filterIsInstance<TextView>().firstOrNull { it.text == "Start" }
             ?: throw AssertionError("optical Start control was not shown")
         val telemetryOption = views().filterIsInstance<CheckBox>().single()
+        val elapsedTime = views().filterIsInstance<TextView>().single {
+            it.contentDescription == "Latency test elapsed time"
+        }
+        assertEquals(View.GONE, elapsedTime.visibility)
+        assertEquals(Gravity.CENTER, (elapsedTime.layoutParams as FrameLayout.LayoutParams).gravity)
         val actionGroup = start.parent as LinearLayout
         assertTrue("Start and Exit share the lower-right action group", actionGroup.parent is OpticalLatencyOverlay)
         assertEquals(Gravity.BOTTOM or Gravity.END, (actionGroup.layoutParams as FrameLayout.LayoutParams).gravity)
@@ -73,10 +96,24 @@ class MainActivityScenariosTest : AppHarness() {
         })
         assertFalse("telemetry option is locked during a sequence", telemetryOption.isEnabled)
         assertEquals(call("startOpticalMeasurement"), fake.last("startOpticalMeasurement"))
+        assertTrue("elapsed time appears over the centre of the target", elapsedTime.isShown)
+        assertTrue("elapsed time uses seconds and milliseconds", elapsedTime.text.matches(Regex("\\d{2,}:\\d{3}")))
+        val initialElapsedText = elapsedTime.text.toString()
         // The closing menu must not move the video out from under the test's transparent window.
         val preview = fake.last("setPreview")
-        advance(500)
         assertEquals(preview, fake.last("setPreview"))
+        // Exercise the elapsed-time formatter without advancing Robolectric's global clock:
+        // doing so would also fire the PRBS sequence's Handler callbacks and complete the run.
+        val overlay = actionGroup.parent as OpticalLatencyOverlay
+        OpticalLatencyOverlay::class.java.getDeclaredField("runStartedElapsedRealtimeMs")
+            .apply { isAccessible = true }
+            .setLong(overlay, android.os.SystemClock.elapsedRealtime() - 500L)
+        val timerCallback = OpticalLatencyOverlay::class.java
+            .getDeclaredField("elapsedTimerFrameCallback").apply { isAccessible = true }
+            .get(overlay) as android.view.Choreographer.FrameCallback
+        timerCallback.doFrame(android.os.SystemClock.elapsedRealtimeNanos())
+        assertNotEquals("elapsed timer refreshes on a display frame between target transitions",
+            initialElapsedText, elapsedTime.text.toString())
 
         assertEquals("Cancel", start.text.toString())
         assertTrue("Exit remains available while a run is active", views().filterIsInstance<TextView>().any {
@@ -84,6 +121,7 @@ class MainActivityScenariosTest : AppHarness() {
         })
         assertTrue("the same lower-right control cancels the active sequence", start.performClick())
         assertEquals("Start", start.text.toString())
+        assertFalse("elapsed time is hidden after cancellation", elapsedTime.isShown)
         assertTrue("telemetry option is restored after cancellation", telemetryOption.isEnabled)
         assertEquals(call("abortOpticalMeasurement"), fake.last("abortOpticalMeasurement"))
         assertEquals("decoder capture stays enabled so the user can run again", call("setOpticalCapture", true), fake.last("setOpticalCapture"))
@@ -99,7 +137,11 @@ class MainActivityScenariosTest : AppHarness() {
         layOut()
         click(control("Open optical latency test"))
         val start = views().filterIsInstance<TextView>().first { it.text == "Start" }
+        val elapsedTime = views().filterIsInstance<TextView>().single {
+            it.contentDescription == "Latency test elapsed time"
+        }
         assertTrue(start.performClick())
+        assertTrue("elapsed timer is visible while the measurement runs", elapsedTime.isShown)
 
         // Robolectric may report a hardware-accelerated View while not dispatching the
         // renderer's frame callbacks. Both conditions must fail closed within a bounded time.
@@ -114,6 +156,7 @@ class MainActivityScenariosTest : AppHarness() {
         })
         assertEquals(call("abortOpticalMeasurement"), fake.last("abortOpticalMeasurement"))
         assertTrue(start.isEnabled)
+        assertFalse("elapsed timer is hidden after presentation failure", elapsedTime.isShown)
     }
 
     @Test

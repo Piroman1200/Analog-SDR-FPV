@@ -15,6 +15,7 @@ import android.graphics.drawable.LayerDrawable
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import org.json.JSONObject
 import android.view.SurfaceControl
 import android.view.View
@@ -65,6 +66,7 @@ internal class OpticalLatencyOverlay(
     @Volatile private var resultDisplayed = false
     private var lastResultUsedPresentFence: Boolean? = null
     private var runStartedWallClockMs = 0L
+    private var runStartedElapsedRealtimeMs = 0L
     @Volatile private var saveTelemetry = false
     private val latencyTelemetry = ArrayList<String>(1024)
     private var latencyTelemetryBytes = 0
@@ -98,6 +100,7 @@ internal class OpticalLatencyOverlay(
                 latencyTelemetryBytes = 0
             }
             runStartedWallClockMs = System.currentTimeMillis()
+            runStartedElapsedRealtimeMs = SystemClock.elapsedRealtime()
             if (!onStartMeasurement()) {
                 captureSummary = "The native measurement could not start."
                 status.text = "$instructions\n\n$captureSummary"
@@ -107,6 +110,7 @@ internal class OpticalLatencyOverlay(
             telemetryOption.isEnabled = false
             updateActionTextContrast(false)
             target.startSequence()
+            startElapsedTimer()
         }
     }
     private val exit = TextView(context).apply {
@@ -121,6 +125,7 @@ internal class OpticalLatencyOverlay(
         isFocusable = true
         setOnClickListener {
             if (target.isRunning) {
+                stopElapsedTimer()
                 target.stopSequence()
                 updateActionTextContrast(false)
                 onAbortMeasurement()
@@ -138,6 +143,17 @@ internal class OpticalLatencyOverlay(
         background = outlinedButton(dp(10f))
         setShadowLayer(dp(2).toFloat(), 0f, 0f, Color.BLACK)
     }
+    private val elapsedTime = TextView(context).apply {
+        contentDescription = "Latency test elapsed time"
+        text = "00:000"
+        textSize = 30f
+        typeface = android.graphics.Typeface.MONOSPACE
+        setTextColor(Color.WHITE)
+        setShadowLayer(dp(2).toFloat(), 0f, 0f, Color.BLACK)
+        gravity = android.view.Gravity.CENTER
+        visibility = GONE
+        includeFontPadding = false
+    }
     private val controls = LinearLayout(context).apply {
         orientation = LinearLayout.HORIZONTAL
         gravity = android.view.Gravity.CENTER_VERTICAL
@@ -149,11 +165,38 @@ internal class OpticalLatencyOverlay(
     init {
         isClickable = true
         addView(target, LayoutParams(-1, -1))
+        addView(elapsedTime, LayoutParams(-2, -2, android.view.Gravity.CENTER))
         addView(status, LayoutParams(-1, -2, android.view.Gravity.TOP))
         addView(controls, LayoutParams(-2, -2, android.view.Gravity.BOTTOM or android.view.Gravity.END)
             .apply { rightMargin = dp(16); bottomMargin = dp(18) })
         addView(telemetryOption, LayoutParams(-2, -2, android.view.Gravity.BOTTOM or android.view.Gravity.END)
             .apply { rightMargin = dp(16); bottomMargin = controlsMinimumHeight() + dp(26) + dp(48) })
+    }
+
+    // Choreographer schedules one update per display vsync, matching the display refresh rate.
+    private val elapsedTimerFrameCallback: Choreographer.FrameCallback = Choreographer.FrameCallback {
+        if (!target.isRunning || elapsedTime.visibility != VISIBLE) return@FrameCallback
+        updateElapsedTimeText()
+        Choreographer.getInstance().postFrameCallback(elapsedTimerFrameCallback)
+    }
+
+    private fun updateElapsedTimeText() {
+        val elapsedMs = (SystemClock.elapsedRealtime() - runStartedElapsedRealtimeMs).coerceAtLeast(0L)
+        val seconds = elapsedMs / 1_000L
+        val milliseconds = elapsedMs % 1_000L
+        elapsedTime.text = String.format(java.util.Locale.US, "%02d:%03d", seconds, milliseconds)
+    }
+
+    private fun startElapsedTimer() {
+        Choreographer.getInstance().removeFrameCallback(elapsedTimerFrameCallback)
+        elapsedTime.visibility = VISIBLE
+        updateElapsedTimeText()
+        Choreographer.getInstance().postFrameCallback(elapsedTimerFrameCallback)
+    }
+
+    private fun stopElapsedTimer() {
+        Choreographer.getInstance().removeFrameCallback(elapsedTimerFrameCallback)
+        elapsedTime.visibility = GONE
     }
 
     private fun updateActionTextContrast(targetIsWhite: Boolean) {
@@ -163,6 +206,8 @@ internal class OpticalLatencyOverlay(
         exit.setTextColor(textColor)
         start.setShadowLayer(0f, 0f, 0f, Color.TRANSPARENT)
         exit.setShadowLayer(0f, 0f, 0f, Color.TRANSPARENT)
+        if (!target.isRunning) stopElapsedTimer()
+        else if (elapsedTime.visibility != VISIBLE) startElapsedTimer()
     }
 
     private fun setRunUi(active: Boolean) {
@@ -201,6 +246,7 @@ internal class OpticalLatencyOverlay(
     private fun controlsMinimumHeight(): Int = dp(54)
 
     private fun cancelCurrentRun() {
+        stopElapsedTimer()
         target.stopSequence()
         onAbortMeasurement()
         resultDisplayed = true
@@ -219,6 +265,7 @@ internal class OpticalLatencyOverlay(
     }
 
     private fun handleRunError(message: String) {
+        stopElapsedTimer()
         resultDisplayed = true // keep telemetry refreshes from overwriting the actionable failure
         // Discard any partial native run so retries cannot inherit stale transitions or ROI data.
         onAbortMeasurement()
@@ -238,6 +285,7 @@ internal class OpticalLatencyOverlay(
     }
 
     private fun completeRun(usedPresentFence: Boolean) {
+        stopElapsedTimer()
         resultDisplayed = true
         lastResultUsedPresentFence = usedPresentFence
         val result = try { JSONObject(onFinishMeasurement()) } catch (_: Exception) { JSONObject() }
@@ -372,7 +420,10 @@ internal class OpticalLatencyOverlay(
         status.post { if (isAttachedToWindow && !target.isRunning) showRunResult("Decoder error\n\n$captureSummary") }
     }
 
-    fun stopSequence() { target.stopSequence() }
+    fun stopSequence() {
+        stopElapsedTimer()
+        target.stopSequence()
+    }
 
     private fun dp(value: Int) = (value * resources.displayMetrics.density + 0.5f).toInt()
 
@@ -597,8 +648,12 @@ internal class OpticalLatencyOverlay(
             // Isolate CLEAR to this view's layer so the native SurfaceView remains visible through the inset.
             val layer = canvas.saveLayer(0f, 0f, w, h, null)
             canvas.drawColor(if (white) Color.WHITE else Color.BLACK)
-            val iw = min(w * 0.30f, h * 0.46f)
-            val ih = iw * 9f / 16f
+            // Increase both limiting dimensions by 25% while preserving the 16:9 feed aspect ratio.
+            // Use the same integer geometry as MainActivity.setPreview: the native preview API
+            // accepts pixel coordinates, while Canvas accepts floats. Matching the truncation
+            // here keeps the transparent aperture and SurfaceView bounds pixel-aligned.
+            val iw = min(w * 0.375f, h * 0.575f).toInt().toFloat()
+            val ih = (iw * 9f / 16f).toInt().toFloat()
             val margin = dp(16)
             inset.set(margin.toFloat(), h - margin - ih, margin + iw, h - margin)
             canvas.drawRoundRect(inset, dp(8).toFloat(), dp(8).toFloat(), clear)
