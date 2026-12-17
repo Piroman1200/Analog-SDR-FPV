@@ -781,11 +781,17 @@ void Radio::new_front_end(const Bank &b) {
     const FrameSink unused_frames = [](const Frame &) {};
     _fe = std::make_shared<FrontEnd>(b.fs, b.shift_hz, unused_frames, o, _picture.load(),
         [this, quality_stats, context](const CompletedLine &line) {
+          const bool capture = _line_capture_enabled.load(std::memory_order_acquire) && static_cast<bool>(_line_sink);
+          const int64_t callback_ns = capture ? steady_now_ns() : 0;
           observe_video_line(line, quality_stats);
           const double arrival = std::chrono::duration<double>(
               std::chrono::steady_clock::now().time_since_epoch()).count();
           context->runtime.push_a(line, arrival);
-          if (_line_capture_enabled.load(std::memory_order_acquire) && _line_sink) _line_sink(line);
+          if (capture) {
+            CompletedLine traced = line;
+            traced.pipeline_timing.line_callback_ns = callback_ns;
+            _line_sink(traced);
+          }
         }, _line_identity);
     if (++_decoder_instance_generation == 0) ++_decoder_instance_generation;
     _line_identity_b = {static_cast<uint64_t>(b.gen), _decoder_instance_generation, true};
@@ -801,8 +807,14 @@ void Radio::new_front_end(const Bank &b) {
     _line_identity_b = {};
     _fe = std::make_shared<FrontEnd>(b.fs, b.shift_hz, _gate.sink(), o, _picture.load(),
         [this, quality_stats](const CompletedLine &line) {
+          const bool capture = _line_capture_enabled.load(std::memory_order_acquire) && static_cast<bool>(_line_sink);
+          const int64_t callback_ns = capture ? steady_now_ns() : 0;
           observe_video_line(line, quality_stats);
-          if (_line_capture_enabled.load(std::memory_order_acquire) && _line_sink) _line_sink(line);
+          if (capture) {
+            CompletedLine traced = line;
+            traced.pipeline_timing.line_callback_ns = callback_ns;
+            _line_sink(traced);
+          }
         }, _line_identity);
   }
   _fe_fs = b.fs;
