@@ -369,7 +369,9 @@ private:
   size_t _diagnostic_size = 0;
   std::atomic<uint32_t> _diagnostic_producers{0};
   std::atomic<uint32_t> _diagnostic_timing_producers{0};
-  DiagnosticStageTiming _diagnostic_decoder_a, _diagnostic_decoder_b, _diagnostic_fusion, _diagnostic_frame_output;
+  DiagnosticStageTiming _diagnostic_decoder_a, _diagnostic_decoder_b;
+  DiagnosticStageTiming _diagnostic_decoder_line_a, _diagnostic_decoder_line_b;
+  DiagnosticStageTiming _diagnostic_fusion, _diagnostic_frame_output;
   std::atomic<bool> _diagnostic_active{false};
   std::atomic<int64_t> _diagnostic_start_ns{0};
   std::atomic<int64_t> _diagnostic_end_ns{0};
