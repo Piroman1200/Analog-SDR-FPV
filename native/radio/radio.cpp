@@ -157,7 +157,9 @@ FallbackPolicy::Stopped stopped_of(wsdr::RxGaveUp g) {
 }
 }  // namespace
 
-Radio::Radio(FrameSink frames, LineSink lines) : _gate(std::move(frames)), _line_sink(std::move(lines)) {}
+Radio::Radio(FrameSink frames, LineSink lines) : _gate(std::move(frames)), _line_sink(std::move(lines)) {
+  _gate.set_diagnostics_enabled(false);
+}
 
 Radio::~Radio() {
   diagnostic_finish("", nullptr);
@@ -964,6 +966,7 @@ void Radio::new_front_end(const Bank &b) {
     // The A/B antenna lanes share one RF tune but are decoded independently. Each FrontEnd owns
     // its own sync/flywheel/decoder; only completed RGB rows cross into the fusion queues.
     _fusion_context = std::make_shared<FusionDecodeContext>(_gate.sink());
+    _fusion_context->runtime.set_diagnostics_enabled(_diagnostic_active.load(std::memory_order_acquire));
     const auto context = _fusion_context;
     const FrameSink unused_frames = [](const Frame &) {};
     _fe = std::make_shared<FrontEnd>(b.fs, b.shift_hz, unused_frames, o, _picture.load(),
