@@ -21,7 +21,6 @@ import android.view.SurfaceControl
 import android.view.View
 import android.widget.FrameLayout
 import android.widget.LinearLayout
-import android.widget.CheckBox
 import android.widget.TextView
 import kotlin.math.min
 
@@ -47,7 +46,7 @@ internal class OpticalLatencyOverlay(
     private val onAbortMeasurement: () -> Unit,
     private val onFinishMeasurement: () -> String,
     private val onExit: () -> Unit,
-    private val onExportText: (startedAtWallClockMs: Long, rawResultJson: String) -> Unit,
+    private val onExportText: (startedAtWallClockMs: Long, resultText: String) -> Unit,
     private val onFrameCommit: (white: Boolean, frameTimeNs: Long, presentationTimeNs: Long, presentFence: Boolean) -> Unit,
 ) : FrameLayout(context) {
     private var targetWhite = false
@@ -208,8 +207,6 @@ internal class OpticalLatencyOverlay(
             setStroke(dp(2), color)
         }
 
-    private fun controlsMinimumHeight(): Int = dp(54)
-
     private fun cancelCurrentRun() {
         stopElapsedTimer()
         target.stopSequence()
@@ -305,7 +302,7 @@ internal class OpticalLatencyOverlay(
         start.isEnabled = true
         start.alpha = 1f
         runCatching {
-            onExportText(runStartedWallClockMs, rawResultJson)
+            onExportText(runStartedWallClockMs, captureSummary)
         }.onFailure { captureSummary += "\nTXT export failed: ${it.message}" }
     }
 
