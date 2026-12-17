@@ -194,6 +194,28 @@ void FusionLineRuntime::record_quality(double now_seconds, const FusionLineProce
   ++_diagnostics.window_both_usable_samples;
 }
 
+void FusionLineRuntime::reset_diagnostics() noexcept {
+  const auto live = _diagnostics;
+  _diagnostics = FusionRuntimeDiagnostics{};
+  _diagnostics.window_a_pixels = live.window_a_pixels;
+  _diagnostics.window_b_pixels = live.window_b_pixels;
+  _diagnostics.window_quality_a_sum = live.window_quality_a_sum;
+  _diagnostics.window_quality_b_sum = live.window_quality_b_sum;
+  _diagnostics.window_quality_gain_sum = live.window_quality_gain_sum;
+  _diagnostics.window_quality_a_samples = live.window_quality_a_samples;
+  _diagnostics.window_quality_b_samples = live.window_quality_b_samples;
+  _diagnostics.window_quality_gain_samples = live.window_quality_gain_samples;
+  _diagnostics.window_both_usable_percent_sum = live.window_both_usable_percent_sum;
+  _diagnostics.window_both_usable_samples = live.window_both_usable_samples;
+  _diagnostics.last_pair_skew_s = live.last_pair_skew_s;
+  _diagnostics.last_clock_uncertainty_s = live.last_clock_uncertainty_s;
+  _diagnostics.last_clock_uncertainty_valid = live.last_clock_uncertainty_valid;
+  _diagnostics.last_registration_valid = live.last_registration_valid;
+  _diagnostics.last_registration_confidence = live.last_registration_confidence;
+  _a.reset_diagnostics();
+  _b.reset_diagnostics();
+}
+
 FusionRuntimeResult FusionLineRuntime::fallback(double now, std::span<uint32_t> output,
                                                 bool force, uint64_t expected_a_epoch,
                                                 uint64_t expected_b_epoch) noexcept {
