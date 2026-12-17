@@ -202,6 +202,8 @@ bool Radio::diagnostic_start() {
   _diagnostic_decoder_b.reset();
   _diagnostic_bank_queue.reset();
   _diagnostic_decode_queue.reset();
+  _diagnostic_fusion_queue_a.reset();
+  _diagnostic_fusion_queue_b.reset();
   _diagnostic_bank_dropped.store(0, std::memory_order_relaxed);
   _diagnostic_decode_dropped_a.store(0, std::memory_order_relaxed);
   _diagnostic_decode_dropped_b.store(0, std::memory_order_relaxed);
@@ -1213,6 +1215,8 @@ void Radio::decode_loop() {
         if (time_fusion && _diagnostic_active.load(std::memory_order_acquire)) {
           const auto stage_start = std::chrono::steady_clock::now();
           result = context->runtime.process(now_s, context->output);
+          _diagnostic_fusion_queue_a.observe(context->runtime.queue_depth_a());
+          _diagnostic_fusion_queue_b.observe(context->runtime.queue_depth_b());
           const uint64_t elapsed_ns = static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(
               std::chrono::steady_clock::now() - stage_start).count());
           _diagnostic_fusion.record(elapsed_ns, diagnostic_cpu_core());
