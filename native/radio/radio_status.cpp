@@ -116,7 +116,7 @@ std::string Radio::status_json() {
     << ",\"window_b_pixels\":" << fd.window_b_pixels
     << ",\"contribution_window_ms\":1000"
     << ",\"pair_skew_us\":" << num(fd.last_pair_skew_s * 1e6)
-    << ",\"clock_uncertainty_valid\":" << (fd.clock_observations > 0 && std::isfinite(fd.last_clock_uncertainty_s) ? "true" : "false")
+    << ",\"clock_uncertainty_valid\":" << (std::isfinite(fd.last_clock_uncertainty_s) ? "true" : "false")
     << ",\"clock_uncertainty_us\":" << num(fd.last_clock_uncertainty_s * 1e6)
     << ",\"registration_valid\":" << (fd.last_registration_valid ? "true" : "false")
     << ",\"registration_confidence\":" << num(fd.last_registration_confidence)
