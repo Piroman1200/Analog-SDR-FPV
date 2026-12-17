@@ -79,7 +79,7 @@ class MainActivityScenariosTest : AppHarness() {
         assertFalse("telemetry option is locked during a sequence", telemetryOption.isEnabled)
         assertEquals(call("startOpticalMeasurement"), fake.last("startOpticalMeasurement"))
         assertTrue("elapsed time appears over the centre of the target", elapsedTime.isShown)
-        assertTrue("elapsed time includes millisecond precision", elapsedTime.text.matches(Regex("\\d{2}:\\d{2}\\.\\d{3}")))
+        assertTrue("elapsed time uses seconds and milliseconds", elapsedTime.text.matches(Regex("\\d{2,}:\\d{3}")))
         val initialElapsedText = elapsedTime.text.toString()
         // The closing menu must not move the video out from under the test's transparent window.
         val preview = fake.last("setPreview")
