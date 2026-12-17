@@ -253,7 +253,11 @@ bool Radio::diagnostic_finish(const std::string &path, uint64_t *written_bytes) 
   }
   const std::string temporary = path + ".tmp";
   FILE *out = std::fopen(temporary.c_str(), "wb");
-  if (!out) return false;
+  if (!out) {
+    std::remove(temporary.c_str());
+    std::vector<uint8_t>().swap(_diagnostic_bytes);
+    return false;
+  }
   const size_t expected = _diagnostic_size;
   const size_t written = expected == 0 ? 0 : std::fwrite(_diagnostic_bytes.data(), 1, expected, out);
   const bool flushed = std::fflush(out) == 0;
@@ -265,6 +269,7 @@ bool Radio::diagnostic_finish(const std::string &path, uint64_t *written_bytes) 
   const bool closed = std::fclose(out) == 0;
   if (written != expected || !flushed || !synced || !closed || std::rename(temporary.c_str(), path.c_str()) != 0) {
     std::remove(temporary.c_str());
+    std::vector<uint8_t>().swap(_diagnostic_bytes);
     return false;
   }
   std::vector<uint8_t>().swap(_diagnostic_bytes);
