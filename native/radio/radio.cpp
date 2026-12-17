@@ -188,7 +188,7 @@ bool Radio::diagnostic_start() {
 
   // Refuse before capture unless the complete ten-second maximum-rate buffer plus a 64 MiB
   // operating margin is available. The capture itself never grows or reallocates this vector.
-  constexpr uint64_t kMemorySafetyMargin = 64ULL * 1024ULL * 1024ULL;
+  constexpr uint64_t kMemorySafetyMargin = 256ULL * 1024ULL * 1024ULL;
   if (diagnostic_available_memory_bytes() < kDiagnosticCapacityBytes + kMemorySafetyMargin) return false;
   try {
     std::vector<uint8_t> fresh;
