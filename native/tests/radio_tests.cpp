@@ -1408,15 +1408,15 @@ static void decoder_helps_not_by_other_names() {
   }
 }
 
-static void diagnostic_memory_preflight_requires_a_process_scoped_budget() {
+static void diagnostic_memory_preflight_falls_back_to_system_available_memory() {
   constexpr uint64_t unlimited = UINT64_MAX;
   constexpr uint64_t gib = 1024ULL * 1024ULL * 1024ULL;
   CHECK(kp::diagnostic_remaining_memory_budget(2 * gib, unlimited, 6 * gib, 2 * gib, 8 * gib) == 4 * gib);
   CHECK(kp::diagnostic_remaining_memory_budget(2 * gib, 5 * gib, unlimited, 0, 8 * gib) == 3 * gib);
   CHECK(kp::diagnostic_remaining_memory_budget(2 * gib, unlimited, 3 * gib, 3 * gib, 8 * gib) == 0);
-  CHECK(kp::diagnostic_remaining_memory_budget(2 * gib, unlimited, unlimited, 0, 8 * gib) == 0);
+  CHECK(kp::diagnostic_remaining_memory_budget(2 * gib, unlimited, unlimited, 0, 8 * gib) == 8 * gib);
   CHECK(kp::diagnostic_remaining_memory_budget(2 * gib, 5 * gib, 6 * gib, 4 * gib, 8 * gib) == 2 * gib);
-  CHECK(kp::diagnostic_remaining_memory_budget(6 * gib, 5 * gib, unlimited, 0, 8 * gib) == 0);
+  CHECK(kp::diagnostic_remaining_memory_budget(6 * gib, 5 * gib, unlimited, 0, 8 * gib) == 0);\n  CHECK(kp::diagnostic_remaining_memory_budget(2 * gib, unlimited, unlimited, 0, 3 * gib) == 3 * gib);\n  CHECK(kp::diagnostic_remaining_memory_budget(2 * gib, unlimited, unlimited, 0, 0) == 0);
 }
 
 static void diagnostic_raw_capture_clips_exact_sample_boundaries() {
