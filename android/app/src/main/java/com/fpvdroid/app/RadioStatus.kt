@@ -124,6 +124,8 @@ class RadioStatus private constructor(s: JSONObject) {
         val registrationValid = o.optBoolean("registration_valid")
         val registrationConfidence = o.num("registration_confidence").toFloat().coerceIn(0f, 1f)
         // Heuristic decoded-video quality estimates averaged over the rolling one-second window.
+        val sourceQualityAValid = o.optBoolean("source_quality_a_valid")
+        val sourceQualityBValid = o.optBoolean("source_quality_b_valid")
         val sourceQualityA = o.num("source_quality_a").toFloat().coerceIn(0f, 1f)
         val sourceQualityB = o.num("source_quality_b").toFloat().coerceIn(0f, 1f)
         val qualityGain = o.num("quality_gain").toFloat().coerceIn(-1f, 1f)
