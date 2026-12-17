@@ -43,14 +43,14 @@ inline DiagnosticSampleWindow diagnostic_clip_sample_window(
   return window;
 }
 
-// Timestamps are integer nanoseconds. Allow at most a quarter sample period of rounding
-// tolerance; a full missing or duplicated sample is therefore always a discontinuity.
+// BankMeta.end_us is quantized by the receiver's 0.2 us hardware timestamp ticks.
+// Use a 1 us tolerance to avoid reporting timestamp quantization as a sample discontinuity.
 inline bool diagnostic_sample_times_contiguous(
     int64_t previous_last_ns, int64_t previous_period_ns,
     int64_t next_first_ns, int64_t next_period_ns) noexcept {
   if (previous_period_ns <= 0 || next_period_ns <= 0) return false;
   const int64_t expected = previous_last_ns + previous_period_ns;
-  const int64_t tolerance = std::max<int64_t>(1, std::min(previous_period_ns, next_period_ns) / 4);
+  constexpr int64_t tolerance = 1'000;
   const int64_t delta = next_first_ns >= expected ? next_first_ns - expected : expected - next_first_ns;
   return delta <= tolerance;
 }
