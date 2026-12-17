@@ -73,7 +73,6 @@ internal object DiagnosticZipExporter {
             .put("telemetry_dropped_samples", snapshot.droppedSamples)
             .put("dongle_bank_drop_count", droppedBanks)
             .put("dongle_bank_dropped_bytes", droppedBytes)
-            .put("dongle_raw_output_limit_bytes", JSONObject.NULL)
             .put("dongle_raw_staging", "complete ten-second capture preallocated in native RAM; no disk writes during capture; background dump after capture")
             .put("dongle_raw_capacity_bytes", 40_000_000L * 8L * 10L + 48_829L * 64L + 32L * 1024L * 1024L)
             .put("dongle_raw_sha256", sha256(dongleOutput))
@@ -191,16 +190,25 @@ internal object DiagnosticZipExporter {
         The complete telemetry JSONL is also buffered in RAM for the entire ten-second capture, then atomically saved and read-back verified in app-private internal storage under files/diagnostics/. The ten newest internal telemetry snapshots are retained.
 
         Capture starts at the user's button press; no pre-trigger rolling history is included. The native
-        capture compares each bank's sampled timestamp with the trigger timestamp to exclude in-flight
-        pre-trigger data. Telemetry continues for ten seconds. The native producer uses 16 preallocated
-        512 KiB SPSC slots; a dedicated writer drains them into an 8 MiB bounded output. Whole banks that
-        do not fit are omitted and counted in manifest.json and the final JSONL summary. Sequence and
-        generation fields allow consumers to detect discontinuities.
+        capture clips sample-aligned bank payloads to the ten-second monotonic-time window. The RTL8812BU
+        stream format carries 8 bytes per sample (both spatial receive paths packed into one word), with
+        8192 samples per 64 KiB bank and a maximum 40 MS/s rate. The resulting raw-payload upper bound is
+        3.2 GB for ten seconds; framed bank headers and a 32 MiB metadata margin are added to the reserved
+        capacity. Before capture, native code checks MemAvailable and reserves the full capacity plus a
+        64 MiB safety margin. If that cannot be done, capture is rejected before it starts.
+        
+        The complete raw capture remains in preallocated RAM throughout the interval. No raw file writes,
+        compression, checksumming or writer-thread draining occur while the receiver is running. After the
+        ten-second interval, the diagnostics worker writes the buffer to a temporary file, atomically
+        renames it, hashes it and streams it into the ZIP. There is no fixed 8 MiB cap. Bank sequence and
+        generation discontinuities, malformed bank sizes and any capacity overflow are counted; any
+        nonzero loss means the capture is incomplete and must not be labelled lossless.
 
         This is packed dongle output at the radio stream boundary, not raw USB transfer packets and not the
-        legacy unpacked .cs16 IQ format. USB/DSP/fusion/render counters are included where available in
-        status telemetry. Android elapsedRealtimeNanos and native steady_clock are distinct clock domains.
-        Internal capture-to-display timing is not end-to-end optical latency.
+        legacy unpacked .cs16 IQ format. The raw file SHA-256 is recorded in manifest.json. USB/DSP/fusion/
+        render counters are included where available in status telemetry. Android elapsedRealtimeNanos and
+        native steady_clock are distinct clock domains. Internal capture-to-display timing is not end-to-end
+        optical latency.
     """.trimIndent() + "\n"
 
 }
