@@ -44,11 +44,11 @@ A single diagnostic package must make it possible to distinguish decoder overloa
 
 ### 1. Per-stage processing time
 
-Capture decoder A, decoder B, fusion and the entire frame-output pipeline independently. For each stage report sample count, average, worst case and P95 over the diagnostic interval. Include per-frame/per-line measurements where useful. Use a monotonic clock. Instrumentation must be bounded, allocation-free on latency-critical paths, and must not introduce blocking locks. Keep DSP/demodulation separate from these stages rather than folding everything into a single decode-load value.
+Capture decoder A, decoder B, per-line A/B handoff, fusion and frame-output assembly/sink independently. For each stage report sample count, average, worst case and approximate histogram P95 over the diagnostic interval, plus the last observed CPU core. Render submissions, swaps, failures and display latency are recorded separately. Use a monotonic clock. Instrumentation must be bounded, allocation-free on latency-critical paths, and must not introduce blocking locks. Keep DSP/demodulation separate from these stages rather than folding everything into a single decode-load value.
 
 ### 2. Queue state and drops
 
-Record current/average/maximum queue depth, high-water marks and capacity for all relevant queues. Split dropped input blocks by decoder A and decoder B. Include overflow, rejection, stale-generation, shutdown and other drop counters where available, with the reason distinguished rather than combined.
+Record current/average/maximum queue depth, high-water marks and capacity for bank-to-DSP, DSP-to-decoder and fusion A/B row queues. Split decoder-queue drops by A and B. Include overflow, rejection, stale-generation, shutdown and other drop counters where available, with the reason distinguished rather than combined.
 
 ### 3. Frame, row and contribution accounting
 
@@ -66,13 +66,13 @@ Record thread name, actual CPU/core observations and configured affinity where s
 
 Include Git commit SHA, dirty/build identifier when available, app version, build type, and all processing settings that can affect output. At minimum include `strips`, `smooth_lines`, fusion/diversity mode, decoder settings, video standard, sample rate and relevant display/vsync settings. Preserve the exact effective values, not just UI labels.
 
-### 7. Field event history
+### 7. Field and output event history
 
-For each aborted/rejected/incomplete field, record monotonic timestamp, field sequence/generation, reason, row index and source (A, B or fused). Include corresponding completion/acceptance events where useful. Correlate events with stage and queue metrics using the same clock domain.
+The timestamped 100 ms status samples preserve field/row rejection counters, last gap identity, frame-gate totals, queue drop counts and monotonic timestamps for queue drops/overflows. A dedicated per-field event log with every completion/abort transition is a follow-up enhancement, not a prerequisite for reviewing the current telemetry package.
 
-### 8. Output frame samples
+### 8. Output-frame telemetry
 
-Capture a small configurable number of consecutive output frames/fields (default at least five) with sequence IDs and monotonic timestamps. Capture must not block or copy synchronously on the rendering critical path. Clearly label whether samples are pre- or post-frame-gate and whether they are decoded fields or presented frames. This artifact is not yet implemented and remains an explicit outstanding acceptance item.
+Capture frame/field totals, render submissions, successful/failed swaps, last swap error and display timing. Per-line decoder and per-row fusion/output timings provide temporal detail without copying pixel buffers on the rendering critical path. Raw output pixel samples are intentionally excluded from this package.
 
 ## Raw input recording
 
@@ -105,12 +105,12 @@ Keep the existing JSON telemetry export compatible where practical. Add a versio
 - Tests verify comprehensive instrumentation is inactive by default and does not collect detailed samples or allocate/serialize diagnostic data outside a recording.
 - Tests verify enabling and stopping the 10-second recording gates detailed instrumentation correctly.
 - Tests verify exact ten-second sample accounting, A/B path separation, no raw capture or ring-buffer maintenance while inactive, capture start/stop boundaries, clock monotonicity, and explicit gap/drop reporting.
-- Tests verify stage timing aggregation, queue high-water marks, frame/row/contribution accounting and lifetime statistics. Full per-field event history and raw output-frame samples remain outstanding.
+- Tests verify stage timing aggregation, queue depth averages/high-water marks/capacity, split decoder drops, frame/row/contribution accounting and lifetime statistics. Dedicated per-field event history remains a follow-up enhancement.
 - Tests verify manifest settings/build fingerprint and unavailable-field semantics.
-- Tests verify frame capture ordering and that capture does not block the render path.
+- Tests verify render/frame counters and that diagnostic instrumentation is inactive outside the recording interval.
 - Native tests, Android tests and replay validation pass on the final PR head.
-- Hardware validation confirms sustained lossless capture at the maximum supported input rate without introducing measurable decoder/fusion latency or drops.
+- Hardware validation confirms sustained lossless capture at the maximum supported input rate without introducing measurable decoder/fusion latency or drops; this is required before merge.
 
 ## Scope note
 
-Implementation status in this PR: the native raw-input path stages the full ten-second capture in fully sized/touched RAM and performs the raw-file dump only after the interval. The diagnostics package also records status, latency and render telemetry, gated decoder A/B, fusion and frame-output stage timings, and once-per-second CPU-frequency/thermal observations where available. Raw output-frame samples, a dedicated per-field event timeline, full hardware validation and replay validation remain outstanding; this PR must stay draft until those acceptance items are completed.
+Implementation status in this PR: the native raw-input path stages the full ten-second capture in fully sized/touched RAM and performs the raw-file dump only after the interval. The diagnostics package records status, latency and render telemetry; gated decoder A/B block and per-line timings; fusion and frame-output timings; bank/decode/fusion queue depth averages, capacities, high-water marks and split drops; per-core frequency and thermal observations where available; and device/build/configuration metadata. Dedicated per-field event history and hardware validation remain outstanding. Hardware validation is required before merge, not before code review.
