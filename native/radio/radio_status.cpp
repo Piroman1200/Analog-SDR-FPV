@@ -1,5 +1,6 @@
 // fpvDROID radio: what the Radio says of itself: its status and the band picture for the app (polled), and the watch
 // that is on in a line of the log.
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <sstream>
