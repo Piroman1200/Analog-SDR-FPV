@@ -1343,11 +1343,30 @@ static void decoder_helps_not_by_other_names() {
   }
 }
 
+static void diagnostic_metrics_emit_embeddable_json() {
+  kp::DiagnosticStageTiming timing;
+  const std::string empty = timing.json();
+  CHECK(!empty.empty() && empty.front() == '{' && empty.back() == '}');
+  CHECK(empty.find("\\\"") == std::string::npos);
+  CHECK(empty.find("\"count\":0") != std::string::npos);
+  timing.record(12500, 3);
+  const std::string populated = timing.json();
+  CHECK(populated.find("\"count\":1") != std::string::npos);
+  CHECK(populated.find("\"last_cpu_core\":3") != std::string::npos);
+  CHECK(populated.find("\\\"") == std::string::npos);
+
+  kp::DiagnosticQueueStats queue;
+  const std::string queue_json = queue.json(16);
+  CHECK(queue_json.find("\"capacity\":16") != std::string::npos);
+  CHECK(queue_json.find("\\\"") == std::string::npos);
+}
+
 int main(int argc, char **argv) {
   if (argc > 1 && std::strcmp(argv[1], "--time") == 0) {
     time_combiner();
     return 0;
   }
+  diagnostic_metrics_emit_embeddable_json();
   hdz_gain_follows_the_level();
   gain_of_an_hdzero_watch();
   decoder_helps_one_row_each();
