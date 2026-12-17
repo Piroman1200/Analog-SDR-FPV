@@ -318,7 +318,8 @@ private:
   static constexpr size_t kDiagnosticCapacityBytes = static_cast<size_t>(
       kDiagnosticMaxSampleRate * kDiagnosticBytesPerSample * 10ULL +
       kDiagnosticMaxBanks * kDiagnosticHeaderBytes + 32ULL * 1024ULL * 1024ULL);
-  std::vector<uint8_t> _diagnostic_bytes;  // entire capture, reserved before the trigger; no writer during capture
+  std::vector<uint8_t> _diagnostic_bytes;  // fully sized/touched before trigger; no writer during capture
+  size_t _diagnostic_size = 0;
   std::atomic<uint32_t> _diagnostic_producers{0};
   std::atomic<bool> _diagnostic_active{false};
   std::atomic<int64_t> _diagnostic_start_ns{0};
