@@ -199,6 +199,8 @@ bool Radio::diagnostic_start() {
   _diagnostic_dropped_bytes.store(0, std::memory_order_relaxed);
   _diagnostic_decoder_a.reset();
   _diagnostic_decoder_b.reset();
+  _diagnostic_decoder_line_a.reset();
+  _diagnostic_decoder_line_b.reset();
   _diagnostic_fusion.reset();
   _diagnostic_frame_output.reset();
   _diagnostic_sequence_gaps.store(0, std::memory_order_relaxed);
@@ -788,19 +790,47 @@ void Radio::new_front_end(const Bank &b) {
     const FrameSink unused_frames = [](const Frame &) {};
     _fe = std::make_shared<FrontEnd>(b.fs, b.shift_hz, unused_frames, o, _picture.load(),
         [this, quality_stats, context](const CompletedLine &line) {
-          observe_video_line(line, quality_stats);
-          const double arrival = std::chrono::duration<double>(
-              std::chrono::steady_clock::now().time_since_epoch()).count();
-          context->runtime.push_a(line, arrival);
-          if (_line_capture_enabled.load(std::memory_order_acquire) && _line_sink) _line_sink(line);
+          const bool time_line = _diagnostic_active.load(std::memory_order_acquire);
+          if (time_line) _diagnostic_timing_producers.fetch_add(1, std::memory_order_seq_cst);
+          if (time_line && _diagnostic_active.load(std::memory_order_acquire)) {
+            const auto stage_start = std::chrono::steady_clock::now();
+            observe_video_line(line, quality_stats);
+            const double arrival = std::chrono::duration<double>(
+                std::chrono::steady_clock::now().time_since_epoch()).count();
+            context->runtime.push_a(line, arrival);
+            if (_line_capture_enabled.load(std::memory_order_acquire) && _line_sink) _line_sink(line);
+            const uint64_t elapsed_ns = static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(
+                std::chrono::steady_clock::now() - stage_start).count());
+            _diagnostic_decoder_line_a.record(elapsed_ns, diagnostic_cpu_core());
+          } else {
+            observe_video_line(line, quality_stats);
+            const double arrival = std::chrono::duration<double>(
+                std::chrono::steady_clock::now().time_since_epoch()).count();
+            context->runtime.push_a(line, arrival);
+            if (_line_capture_enabled.load(std::memory_order_acquire) && _line_sink) _line_sink(line);
+          }
+          if (time_line) _diagnostic_timing_producers.fetch_sub(1, std::memory_order_seq_cst);
         }, _line_identity);
     if (++_decoder_instance_generation == 0) ++_decoder_instance_generation;
     _line_identity_b = {static_cast<uint64_t>(b.gen), _decoder_instance_generation, true};
     _fe_b = std::make_shared<FrontEnd>(b.fs, b.shift_hz, unused_frames, o, _picture.load(),
-        [context](const CompletedLine &line) {
-          const double arrival = std::chrono::duration<double>(
-              std::chrono::steady_clock::now().time_since_epoch()).count();
-          context->runtime.push_b(line, arrival);
+        [this, context](const CompletedLine &line) {
+          const bool time_line = _diagnostic_active.load(std::memory_order_acquire);
+          if (time_line) _diagnostic_timing_producers.fetch_add(1, std::memory_order_seq_cst);
+          if (time_line && _diagnostic_active.load(std::memory_order_acquire)) {
+            const auto stage_start = std::chrono::steady_clock::now();
+            const double arrival = std::chrono::duration<double>(
+                std::chrono::steady_clock::now().time_since_epoch()).count();
+            context->runtime.push_b(line, arrival);
+            const uint64_t elapsed_ns = static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(
+                std::chrono::steady_clock::now() - stage_start).count());
+            _diagnostic_decoder_line_b.record(elapsed_ns, diagnostic_cpu_core());
+          } else {
+            const double arrival = std::chrono::duration<double>(
+                std::chrono::steady_clock::now().time_since_epoch()).count();
+            context->runtime.push_b(line, arrival);
+          }
+          if (time_line) _diagnostic_timing_producers.fetch_sub(1, std::memory_order_seq_cst);
         }, _line_identity_b);
   } else {
     _fusion_context.reset();
