@@ -64,6 +64,27 @@ class OpticalPipelineTimingTest {
         assertFalse(add(acc, 1, 3, 7_000_000))
     }
 
+    @Test fun acceptsSignedMonotonicClockValuesAndRejectsOverflow() {
+        val acc = OpticalPipelineAccumulator()
+        assertTrue(add(acc, 1, 1, -10_000_000))
+        assertEquals(1, acc.size())
+
+        // The sequence is ordered, but the second subtraction cannot fit in a signed Long.
+        assertFalse(acc.add(
+            bankGeneration = 2,
+            bankSequence = 1,
+            callbackNs = Long.MIN_VALUE,
+            enqueueNs = Long.MIN_VALUE + 1,
+            dspDequeueNs = Long.MAX_VALUE - 3,
+            demodStartNs = Long.MAX_VALUE - 2,
+            demodCompleteNs = Long.MAX_VALUE - 1,
+            decodeEnqueueNs = Long.MAX_VALUE - 0,
+            decodeDequeueNs = Long.MAX_VALUE,
+            decodeStartNs = Long.MAX_VALUE,
+            lineCallbackNs = Long.MAX_VALUE,
+        ))
+    }
+
     @Test fun splitsOnlyOrderedMonotonicPresentationTimestamps() {
         val timing = opticalPresentationIntervals(1_000_000, 3_000_000, 8_000_000)!!
         assertEquals(2.0, timing.requestToVsyncMs, 1e-9)
@@ -73,5 +94,9 @@ class OpticalPipelineTimingTest {
         assertNull(opticalPresentationIntervals(4, 8, 7))
         // Equal monotonic timestamps are valid zero-duration boundaries.
         assertEquals(0.0, opticalPresentationIntervals(4, 4, 4)!!.requestToVsyncMs, 0.0)
+        val signedClock = opticalPresentationIntervals(-10_000_000, -8_000_000, -3_000_000)!!
+        assertEquals(2.0, signedClock.requestToVsyncMs, 1e-9)
+        assertEquals(5.0, signedClock.vsyncToPresentMs, 1e-9)
+        assertNull(opticalPresentationIntervals(Long.MIN_VALUE, Long.MAX_VALUE - 1, Long.MAX_VALUE))
     }
 }
