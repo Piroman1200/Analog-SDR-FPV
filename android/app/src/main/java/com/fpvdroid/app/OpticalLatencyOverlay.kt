@@ -96,6 +96,9 @@ internal class OpticalLatencyOverlay(
                 latencyTelemetryBytes = 0
             }
             runStartedWallClockMs = System.currentTimeMillis()
+            pipelineSamples.clear()
+            requestToVsyncMs.clear()
+            vsyncToPresentMs.clear()
             if (!onStartMeasurement()) {
                 captureSummary = "The native measurement could not start."
                 status.text = "$instructions\n\n$captureSummary"
