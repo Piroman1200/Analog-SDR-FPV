@@ -139,7 +139,7 @@ FallbackPolicy::Stopped stopped_of(wsdr::RxGaveUp g) {
 Radio::Radio(FrameSink frames, LineSink lines) : _gate(std::move(frames)), _line_sink(std::move(lines)) {}
 
 Radio::~Radio() {
-  diagnostic_finish();
+  diagnostic_finish("", nullptr);
   close();
 }
 
