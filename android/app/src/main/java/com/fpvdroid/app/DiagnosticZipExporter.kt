@@ -29,7 +29,8 @@ internal object DiagnosticZipExporter {
         val rawSummary = JSONObject(rawSummaryJson)
         val stamp = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US)
             .format(Date(snapshot.startWallClockMs))
-        val filename = "SDR-FPV-diagnostic-$stamp.zip"
+        val modeTag = if (snapshot.mode == DiagnosticCaptureMode.FIVE_SECONDS) "5s" else "24MiB"
+        val filename = "SDR-FPV-diagnostic-$modeTag-$stamp.zip"
         val telemetry = snapshot.telemetryJsonl +
             summaryLine(snapshot, droppedBanks, droppedBytes, sequenceGaps, dongleOutput.length(), rawSummary)
         val telemetryBytes = telemetry.toByteArray(Charsets.UTF_8)
@@ -79,6 +80,7 @@ internal object DiagnosticZipExporter {
             .put("capture_end_wall_clock_ms", snapshot.endWallClockMs)
             .put("telemetry_clock", "Android SystemClock.elapsedRealtimeNanos; monotonic nanoseconds")
             .put("dongle_clock", "C++ std::chrono::steady_clock; monotonic nanoseconds in its own clock domain")
+            .put("telemetry_raw_clock_alignment", "Android elapsed-realtime start is mapped from native steady-clock elapsed time immediately after capture start; end is mapped using the native elapsed duration so both records describe the same capture interval")
             .put("telemetry_schema", "JSONL: one timestamped status/latency sample per line, plus one capture summary event")
             .put("dongle_output_format", "SDFP v2 framed packed Bank.data records; little-endian 64-byte header followed by payload")
             .put("dongle_output_header", JSONObject()
