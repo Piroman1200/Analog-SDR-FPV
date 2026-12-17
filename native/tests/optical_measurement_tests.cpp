@@ -119,7 +119,7 @@ bool characterizes_transitions() {
                           flick.s.first_pixel.latest.departure_ms > 0 &&
                           flick.s.first_pixel.latest.unstable_plateau;
   std::cout << ((slow_ok && ntscSlowOk && low_ok && flicker_ok) ? "ok   " : "FAIL ")
-            << "PAL/NTSC slow-ramp departure/settled, low-SNR warning and flicker tolerance\\n";
+            << "PAL/NTSC slow-ramp departure/settled, low-SNR and unstable-flicker warnings\\n";
   return slow_ok && ntscSlowOk && low_ok && flicker_ok;
 }
 
