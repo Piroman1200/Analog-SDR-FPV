@@ -1151,14 +1151,23 @@ void Radio::decode_loop(unsigned path) {
       // waking only from B can leave a newly completed A row waiting for the
       // next B block and can expire the pair-wait window prematurely.
       if (!antenna_b) current_fusion = blk.fusion_context;
-      _fusionq.push(FusionWork{blk.fusion_context, blk.gap},
-                    [](FusionWork &lost, FusionWork &next) {
-                      if (lost.context == next.context) next.gap |= lost.gap;
-                    });
+      _fusionq.push_merging(
+          FusionWork{blk.fusion_context, blk.gap},
+          [](FusionWork &pending, FusionWork &next) {
+            if (pending.context != next.context) return false;
+            pending.gap |= next.gap;
+            return true;
+          },
+          [](FusionWork &lost, FusionWork &next) {
+            if (lost.context == next.context) next.gap |= lost.gap;
+          });
     } else if (!antenna_b && !blk.fusion_context && current_fusion) {
       // The A lane is back on the legacy path. Ask the fusion worker to discard
       // the previous assembler before any subsequent single-source output.
-      _fusionq.push(FusionWork{nullptr, false}, [](FusionWork &, FusionWork &) {});
+      _fusionq.push_merging(
+          FusionWork{nullptr, false},
+          [](FusionWork &pending, FusionWork &next) { return !pending.context && !next.context; },
+          [](FusionWork &, FusionWork &) {});
       current_fusion.reset();
     }
     const int64_t t = now_ms();
