@@ -46,7 +46,7 @@ Run run(const Scene &sc) {
       s.row_completion_time_s = now + 50e-6;
       const double transition_elapsed = next ? now - (at[next - 1] + sc.delay_s) : 1.0;
       const double ramp = sc.ramp_s > 0 ? std::clamp(transition_elapsed / sc.ramp_s, 0.0, 1.0) : 1.0;
-      const double flicker = sc.flicker * std::sin(2.0 * 3.141592653589793 * 50.0 * now);
+      const double flicker = sc.flicker * std::sin(2.0 * 3.141592653589793 * 25.0 * now);
       for (int b = 0; b < 32; ++b) {
         const bool inside = sc.target && r >= 60 && r < 220 && b >= 8 && b < 24;
         const double target_level = white ? sc.light : sc.dark;
