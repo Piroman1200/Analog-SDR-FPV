@@ -153,13 +153,14 @@ internal object DiagnosticsSession {
         status: () -> String,
         latency: () -> String,
         diagnosticFinish: (String) -> Long,
+        diagnosticSummary: () -> String,
         droppedBanks: () -> Long,
         droppedBytes: () -> Long,
         sequenceGaps: () -> Long,
         log: (String) -> Unit,
         durationNanos: Long = DiagnosticsCapture.DURATION_NANOS,
         pollIntervalMillis: Long = 100L,
-        publishArchive: ((DiagnosticsCapture.Snapshot, File, Long, Long, Long) -> String)? = null,
+        publishArchive: ((DiagnosticsCapture.Snapshot, File, String, Long, Long, Long) -> String)? = null,
         elapsedRealtimeNanos: () -> Long = { android.os.SystemClock.elapsedRealtimeNanos() },
     ): Boolean {
         val appContext = context.applicationContext
@@ -239,6 +240,7 @@ internal object DiagnosticsSession {
                             rawFile.delete()
                             throw java.io.IOException("Could not dump the complete RAM-staged raw capture")
                         }
+                        val rawSummary = diagnosticSummary()
                         val bankDrops = runCatching(droppedBanks).getOrDefault(0L)
                         val byteDrops = runCatching(droppedBytes).getOrDefault(0L)
                         val gaps = runCatching(sequenceGaps).getOrDefault(0L)
@@ -250,12 +252,12 @@ internal object DiagnosticsSession {
                             log("diagnostics: internal telemetry save failed ($e)")
                             null
                         }
-                        val result = publishArchive?.invoke(snapshot, rawFile, bankDrops, byteDrops, gaps)
+                        val result = publishArchive?.invoke(snapshot, rawFile, rawSummary, bankDrops, byteDrops, gaps)
                             ?: DiagnosticZipExporter.export(
-                                appContext, snapshot, rawFile, bankDrops, byteDrops, gaps,
+                                appContext, snapshot, rawFile, rawSummary, bankDrops, byteDrops, gaps,
                                 internalTelemetryPath = internalTelemetryPath,
                             )
-                        log("diagnostics: verified $result ($rawByteCount raw bytes, $bankDrops dropped banks / $byteDrops omitted bytes, $gaps sequence gaps)")
+                        log("diagnostics: verified $result ($rawByteCount raw bytes, $bankDrops dropped banks / $byteDrops omitted bytes, $gaps sequence gaps; raw summary $rawSummary)")
                         rawFile.delete()
                         if (internalTelemetryPath == null) {
                             notifyUser("Saved $result; internal telemetry copy failed")
