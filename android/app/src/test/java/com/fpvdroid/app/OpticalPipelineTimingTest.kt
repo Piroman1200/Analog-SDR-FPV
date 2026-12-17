@@ -85,6 +85,12 @@ class OpticalPipelineTimingTest {
         ))
     }
 
+    @Test fun acceptsSignedNonZeroMonotonicTimestampOrigins() {
+        assertTrue(hasValidMonotonicTimestamp(-10L))
+        assertTrue(hasValidMonotonicTimestamp(10L))
+        assertFalse(hasValidMonotonicTimestamp(0L))
+    }
+
     @Test fun splitsOnlyOrderedMonotonicPresentationTimestamps() {
         val timing = opticalPresentationIntervals(1_000_000, 3_000_000, 8_000_000)!!
         assertEquals(2.0, timing.requestToVsyncMs, 1e-9)
