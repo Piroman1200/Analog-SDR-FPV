@@ -135,6 +135,14 @@ void FusionLineRuntime::record_contribution(double now_seconds, uint64_t a_pixel
     if (expired.slot == _next_contribution_slot) {
       _diagnostics.window_a_pixels -= expired.a_pixels;
       _diagnostics.window_b_pixels -= expired.b_pixels;
+      _diagnostics.window_quality_a_sum -= expired.quality_a_sum;
+      _diagnostics.window_quality_b_sum -= expired.quality_b_sum;
+      _diagnostics.window_quality_gain_sum -= expired.quality_gain_sum;
+      _diagnostics.window_quality_a_samples -= expired.quality_a_samples;
+      _diagnostics.window_quality_b_samples -= expired.quality_b_samples;
+      _diagnostics.window_quality_gain_samples -= expired.quality_gain_samples;
+      _diagnostics.window_both_usable_percent_sum -= expired.both_usable_percent_sum;
+      _diagnostics.window_both_usable_samples -= expired.both_usable_samples;
       expired = ContributionBucket{};
     }
     ++_next_contribution_slot;
@@ -146,6 +154,14 @@ void FusionLineRuntime::record_contribution(double now_seconds, uint64_t a_pixel
     if (bucket.slot >= 0) {
       _diagnostics.window_a_pixels -= bucket.a_pixels;
       _diagnostics.window_b_pixels -= bucket.b_pixels;
+      _diagnostics.window_quality_a_sum -= bucket.quality_a_sum;
+      _diagnostics.window_quality_b_sum -= bucket.quality_b_sum;
+      _diagnostics.window_quality_gain_sum -= bucket.quality_gain_sum;
+      _diagnostics.window_quality_a_samples -= bucket.quality_a_samples;
+      _diagnostics.window_quality_b_samples -= bucket.quality_b_samples;
+      _diagnostics.window_quality_gain_samples -= bucket.quality_gain_samples;
+      _diagnostics.window_both_usable_percent_sum -= bucket.both_usable_percent_sum;
+      _diagnostics.window_both_usable_samples -= bucket.both_usable_samples;
     }
     bucket = ContributionBucket{slot, 0, 0};
   }
@@ -153,6 +169,29 @@ void FusionLineRuntime::record_contribution(double now_seconds, uint64_t a_pixel
   bucket.b_pixels += b_pixels;
   _diagnostics.window_a_pixels += a_pixels;
   _diagnostics.window_b_pixels += b_pixels;
+}
+
+void FusionLineRuntime::record_quality(double now_seconds, const FusionLineProcessResult &result) noexcept {
+  if (!std::isfinite(now_seconds) || now_seconds < 0.0 || result.quality_regions == 0) return;
+  const int64_t slot = static_cast<int64_t>(std::floor(now_seconds * 100.0));
+  auto &bucket = _contribution_buckets[static_cast<std::size_t>(slot % static_cast<int64_t>(kContributionBuckets))];
+  if (bucket.slot != slot) return;  // record_contribution() owns expiry and slot initialization.
+  bucket.quality_a_sum += result.source_quality_a;
+  bucket.quality_b_sum += result.source_quality_b;
+  bucket.quality_gain_sum += result.quality_gain;
+  ++bucket.quality_a_samples;
+  ++bucket.quality_b_samples;
+  ++bucket.quality_gain_samples;
+  bucket.both_usable_percent_sum += result.both_usable_percent;
+  ++bucket.both_usable_samples;
+  _diagnostics.window_quality_a_sum += result.source_quality_a;
+  _diagnostics.window_quality_b_sum += result.source_quality_b;
+  _diagnostics.window_quality_gain_sum += result.quality_gain;
+  ++_diagnostics.window_quality_a_samples;
+  ++_diagnostics.window_quality_b_samples;
+  ++_diagnostics.window_quality_gain_samples;
+  _diagnostics.window_both_usable_percent_sum += result.both_usable_percent;
+  ++_diagnostics.window_both_usable_samples;
 }
 
 FusionRuntimeResult FusionLineRuntime::fallback(double now, std::span<uint32_t> output,
@@ -468,6 +507,7 @@ FusionRuntimeResult FusionLineRuntime::process(double now, std::span<uint32_t> o
     const bool fused = register_score_and_fuse_pair(
         pair, now, _config.quality, _config.registration, _selector, _workspace,
         std::span<uint32_t>(_staging), processed);
+    if (processed.valid) record_quality(now, processed);
     _diagnostics.last_registration_valid = processed.registration_valid;
     _diagnostics.last_registration_confidence = processed.registration_confidence;
     _diagnostics.last_registration_error = processed.registration_error;
