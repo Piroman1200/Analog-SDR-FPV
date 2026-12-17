@@ -93,7 +93,7 @@ interface Engine {
     fun record(seconds: Double, prefix: String)
     /** Start a five-second packed dongle-bank capture; returns "ok" or a stable failure code. */
     fun diagnosticStart(): String = "receiver_closed"
-    /** Stop and dump the complete RAM-staged capture to rawPath after the ten-second window; returns bytes written or -1. */
+    /** Stop and dump the complete RAM-staged capture to rawPath after the five-second window; returns bytes written or -1. */
     fun diagnosticFinish(rawPath: String): Long = -1L
     fun diagnosticSummary(): String = "{}"
     fun diagnosticDropped(): Long = 0L
