@@ -139,6 +139,12 @@ bool mid_field_acquisition_and_identity_changes_recover_without_mixing() {
              "completed previous field is not counted as an abort")) return false;
   if (!check(assembler.diagnostics().filled_rows == 12,
              "new identity seeds its own seven-row prefix")) return false;
+  for (int i = 8; i < 32; ++i) {
+    pixels.fill(0xff222222u);
+    next.picture_row = i;
+    if (!check(assembler.push(next, pixels.data(), sink),
+               "continue the new field after its mid-field identity transition")) return false;
+  }
   return check(snapshots.back()[4 * 12] == 0xff222222u,
                "identity transition prefix is populated from the new field");
 }
