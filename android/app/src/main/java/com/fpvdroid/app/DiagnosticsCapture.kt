@@ -108,8 +108,9 @@ internal class DiagnosticsCapture(
 
     @Synchronized
     fun isActive(nowElapsedRealtimeNanos: Long): Boolean {
+        val start = startNanos ?: return false
         val end = endNanos
-        return end == null || nowElapsedRealtimeNanos < end
+        return nowElapsedRealtimeNanos >= start && (end == null || nowElapsedRealtimeNanos < end)
     }
 
     @Synchronized
