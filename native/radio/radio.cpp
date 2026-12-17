@@ -1142,6 +1142,11 @@ void Radio::demod_for_decoder(bool gap, double t_sampled) {
       _diagnostic_timing_producers.fetch_sub(1, std::memory_order_seq_cst);
     }
   });
+  if (_diagnostic_active.load(std::memory_order_acquire)) {
+    _diagnostic_timing_producers.fetch_add(1, std::memory_order_seq_cst);
+    if (_diagnostic_active.load(std::memory_order_acquire)) _diagnostic_decode_queue.observe(_decq.size());
+    _diagnostic_timing_producers.fetch_sub(1, std::memory_order_seq_cst);
+  }
 }
 
 // Both independent decoder instances consume the same bank interval, but never share demodulator or PLL state.
@@ -1167,6 +1172,11 @@ void Radio::demod_for_fusion_decoders(bool gap, double t_sampled) {
       _diagnostic_timing_producers.fetch_sub(1, std::memory_order_seq_cst);
     }
   });
+  if (_diagnostic_active.load(std::memory_order_acquire)) {
+    _diagnostic_timing_producers.fetch_add(1, std::memory_order_seq_cst);
+    if (_diagnostic_active.load(std::memory_order_acquire)) _diagnostic_decode_queue.observe(_decq.size());
+    _diagnostic_timing_producers.fetch_sub(1, std::memory_order_seq_cst);
+  }
 
   DemodBlock b = _decq.blank();
   b.fe = _fe_b;
@@ -1187,6 +1197,11 @@ void Radio::demod_for_fusion_decoders(bool gap, double t_sampled) {
       _diagnostic_timing_producers.fetch_sub(1, std::memory_order_seq_cst);
     }
   });
+  if (_diagnostic_active.load(std::memory_order_acquire)) {
+    _diagnostic_timing_producers.fetch_add(1, std::memory_order_seq_cst);
+    if (_diagnostic_active.load(std::memory_order_acquire)) _diagnostic_decode_queue.observe(_decq.size());
+    _diagnostic_timing_producers.fetch_sub(1, std::memory_order_seq_cst);
+  }
 }
 
 void Radio::decode_loop() {
