@@ -265,6 +265,9 @@ void OpticalMeasurement::analyze(OpticalCorrelationResult &first, OpticalCorrela
   finish(fulls, full);
   OpticalCorrelationResult average;
   finish(paired_averages, average);
+  average.agreement = first.agreement;
+  average.peak_margin = first.peak_margin;
+  average.ambiguous = first.ambiguous;
   // Preserve the average in the full result contract through analyze's caller.
   _last_average = average;
 }
