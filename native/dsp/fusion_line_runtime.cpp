@@ -559,6 +559,9 @@ FusionRuntimeResult FusionLineRuntime::process(double now, std::span<uint32_t> o
     Candidate b = candidate(pair.b, now);
     const bool choose_a = a.valid && (!b.valid || a.common_completion_time >= b.common_completion_time);
     const Candidate &chosen = choose_a ? a : b;
+    // consume_pair() releases both borrowed queue slots to their producers. Snapshot every
+    // field needed after release before the producer can overwrite the selected record.
+    const int chosen_width = chosen.valid ? chosen.row->width : 0;
     if (_diagnostics_enabled) {
       _diagnostics.last_clock_offset_s = _a_to_b.offset_s;
       _diagnostics.last_clock_drift_ppm = _a_to_b.drift_ppm;
@@ -656,10 +659,10 @@ FusionRuntimeResult FusionLineRuntime::process(double now, std::span<uint32_t> o
       }
       if (choose_a) {
         if (_diagnostics_enabled) ++_diagnostics.fallback_a_rows;
-        if (_diagnostics_enabled) _diagnostics.fallback_a_pixels += static_cast<uint64_t>(chosen.row->width);
+        if (_diagnostics_enabled) _diagnostics.fallback_a_pixels += static_cast<uint64_t>(chosen_width);
       } else {
         if (_diagnostics_enabled) ++_diagnostics.fallback_b_rows;
-        if (_diagnostics_enabled) _diagnostics.fallback_b_pixels += static_cast<uint64_t>(chosen.row->width);
+        if (_diagnostics_enabled) _diagnostics.fallback_b_pixels += static_cast<uint64_t>(chosen_width);
       }
       _fallback_source_locked = false;
       note_output_row(result);
