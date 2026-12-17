@@ -144,6 +144,8 @@ bool register_score_and_fuse_pair(const FusionLinePair &pair,
     if (qa.eligible && qb.eligible) ++both;
   }
   result.quality_regions = static_cast<uint32_t>(regions);
+  result.source_quality_a_valid = count_a > 0;
+  result.source_quality_b_valid = count_b > 0;
   result.source_quality_a = count_a ? static_cast<float>(sum_a / static_cast<double>(count_a)) : 0.0f;
   result.source_quality_b = count_b ? static_cast<float>(sum_b / static_cast<double>(count_b)) : 0.0f;
   result.selected_fusion_quality = selector.selected_quality_mean();
