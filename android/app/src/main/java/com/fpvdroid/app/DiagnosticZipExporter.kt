@@ -8,6 +8,8 @@ import android.os.Environment
 import android.provider.MediaStore
 import org.json.JSONObject
 import java.io.IOException
+import java.io.File
+import java.security.MessageDigest
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -17,7 +19,7 @@ internal object DiagnosticZipExporter {
     fun export(
         context: Context,
         snapshot: DiagnosticsCapture.Snapshot,
-        dongleOutput: ByteArray,
+        dongleOutput: File,
         droppedBanks: Long,
         droppedBytes: Long,
         sequenceGaps: Long,
@@ -27,12 +29,12 @@ internal object DiagnosticZipExporter {
             .format(Date(snapshot.startWallClockMs))
         val filename = "SDR-FPV-diagnostic-$stamp.zip"
         val telemetry = snapshot.telemetryJsonl +
-            summaryLine(snapshot, droppedBanks, droppedBytes, sequenceGaps, dongleOutput.size)
+            summaryLine(snapshot, droppedBanks, droppedBytes, sequenceGaps, dongleOutput.length())
         val telemetryBytes = telemetry.toByteArray(Charsets.UTF_8)
         val readmeBytes = readme.toByteArray(Charsets.UTF_8)
         val files = JSONObject()
             .put("telemetry.jsonl", telemetryBytes.size)
-            .put("dongle-output.bin", dongleOutput.size)
+            .put("dongle-output.bin", dongleOutput.length())
             .put("README.txt", readmeBytes.size)
 
         val manifest = JSONObject()
@@ -71,14 +73,15 @@ internal object DiagnosticZipExporter {
             .put("telemetry_dropped_samples", snapshot.droppedSamples)
             .put("dongle_bank_drop_count", droppedBanks)
             .put("dongle_bank_dropped_bytes", droppedBytes)
-            .put("dongle_raw_output_limit_bytes", 8 * 1024 * 1024)
-            .put("dongle_producer_queue_slots", 16)
-            .put("dongle_producer_slot_bytes", 512 * 1024)
+            .put("dongle_raw_output_limit_bytes", JSONObject.NULL)
+            .put("dongle_raw_staging", "complete ten-second capture preallocated in native RAM; no disk writes during capture; background dump after capture")
+            .put("dongle_raw_capacity_bytes", 40_000_000L * 8L * 10L + 48_829L * 64L + 32L * 1024L * 1024L)
+            .put("dongle_raw_sha256", sha256(dongleOutput))
             .put("dongle_sequence_gap_count", sequenceGaps)
-            .put("dongle_output_bytes", dongleOutput.size)
+            .put("dongle_output_bytes", dongleOutput.length())
             .put("dongle_output_truncated", droppedBanks > 0 || droppedBytes > 0 || sequenceGaps > 0)
             .put("files", files)
-            .put("limitations", "Binary contains packed Bank.data at the radio stream boundary, not raw USB transfer framing. The preallocated producer queue has 16 slots of 512 KiB; the writer output is capped at 8 MiB. Whole-bank queue/budget drops, exact omitted byte counts and sequence discontinuities are counted. USB, DSP, decoder, fusion and render counters are included where exposed by status telemetry. Optical loopback measurements remain separate from internal pipeline timing.")
+            .put("limitations", "Binary contains packed Bank.data at the radio stream boundary, not raw USB transfer framing. The RTL8812BU exposes two spatial RX paths packed into one 64-bit sample word; they are not independent tuners. Raw data is staged in preallocated RAM for the full ten-second interval, then dumped by the diagnostics worker. Any rejected bank, sequence gap or short capture is reported and the recording must not be described as lossless.")
 
         // Include the manifest's own final byte size. Iterate because adding the size field can change digit count.
         var manifestBytes = manifest.toString(2).toByteArray(Charsets.UTF_8)
@@ -121,6 +124,19 @@ internal object DiagnosticZipExporter {
         return "Downloads/$result"
     }
 
+    private fun sha256(file: File): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        file.inputStream().buffered(1024 * 1024).use { input ->
+            val buffer = ByteArray(1024 * 1024)
+            while (true) {
+                val count = input.read(buffer)
+                if (count < 0) break
+                if (count > 0) digest.update(buffer, 0, count)
+            }
+        }
+        return digest.digest().joinToString("") { "%02x".format(it) }
+    }
+
     private fun pruneOldCaptures(context: Context, keep: Int) {
         val resolver = context.contentResolver
         val ids = mutableListOf<Long>()
@@ -143,7 +159,7 @@ internal object DiagnosticZipExporter {
         droppedBanks: Long,
         droppedBytes: Long,
         sequenceGaps: Long,
-        binaryBytes: Int,
+        binaryBytes: Long,
     ): String = JSONObject()
         .put("event", "diagnostic_capture_summary")
         .put("elapsed_realtime_start_ns", snapshot.startElapsedRealtimeNs)
