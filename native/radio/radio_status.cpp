@@ -46,6 +46,7 @@ std::string Radio::status_json() {
   // decode_dropped: lost since open() in the queues after the DSP thread, as the processing falls behind: blocks of
   // demodulated video before the analog decoder, and an HDZero watch's blocks, symbol batches and frames
   const uint64_t decode_dropped = _decq.dropped() + _hdz_lost + (_hdz ? _hdz->lost() : 0);
+  const PictureOpts picture = _picture.load(std::memory_order_relaxed);
   o << "{\"open\":" << (_open ? "true" : "false") << ",\"usb3\":" << (_superspeed ? "true" : "false")
     << ",\"chip\":" << jstr(_chip) << ",\"rx_state\":" << jstr(wsdr::rx_state_name(rs.state))
     << ",\"rx_error\":" << jstr(rs.error) << ",\"last_fault\":" << jstr(rs.last_fault)
@@ -61,7 +62,10 @@ std::string Radio::status_json() {
     << ",\"fallback\":" << (_fb.active() ? "true" : "false") << ",\"dead\":" << (_dead ? "true" : "false")
     << ",\"wedged\":" << (_wedged ? "true" : "false")
     << ",\"offset_tuning\":" << (_offset ? "true" : "false") << ",\"centre_hz\":" << num(rs.centre_hz)
-    << ",\"gain_db\":" << num(_gain.asked_db()) << ",\"gain_auto\":" << (_gain.automatic() ? "true" : "false");
+    << ",\"gain_db\":" << num(_gain.asked_db()) << ",\"gain_auto\":" << (_gain.automatic() ? "true" : "false")
+    << ",\"picture\":{\"comb\":" << (picture.comb ? "true" : "false")
+    << ",\"smooth_lines\":" << (picture.smooth_lines ? "true" : "false")
+    << ",\"strips\":" << (picture.strips ? "true" : "false") << "}";
   if (_mode == Mode::Scan) o << ",\"scan_step\":" << _step.load() << ",\"scan_steps\":" << _plan_n.load();
   // what the watch says of itself, in the same keys whichever system it decodes
   if (_mode == Mode::Watch && _watch_kind == Kind::Hdz) {
