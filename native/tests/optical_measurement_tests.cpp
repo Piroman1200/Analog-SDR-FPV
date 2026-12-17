@@ -113,7 +113,8 @@ bool characterizes_transitions() {
   Scene flicker;
   flicker.dark = 40;
   flicker.light = 180;
-  flicker.flicker = 80;
+  // Large enough to pull a transition back below the 40% band, then across midpoint again.
+  flicker.flicker = 160;
   const Run flick = run(flicker);
   const bool flicker_ok = flick.accepted && flick.s.first_pixel.latest.valid &&
                           flick.s.first_pixel.latest.departure_ms > 0 &&
