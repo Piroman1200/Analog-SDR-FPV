@@ -28,6 +28,7 @@ void FrameGate::gap(int64_t now_ms) {
 void FrameGate::reset() {
   std::lock_guard<std::mutex> lock(_mutex);
   _left = 0;
+  _last_ms = std::numeric_limits<int64_t>::min() / 2;
   _hidden = 0;
   _forwarded = 0;
 }
