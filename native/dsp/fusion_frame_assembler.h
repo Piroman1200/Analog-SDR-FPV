@@ -39,7 +39,7 @@ class FusionFieldAssembler {
  public:
   // Gaps up to this many missing rows are reconstructed from the last accepted row.
   // Larger gaps remain fatal. Configure before the decoder callback starts.
-  void set_max_gap_rows(int rows) noexcept { _max_gap_rows = std::clamp(rows, 0, 32); }
+  void set_max_gap_rows(int rows) noexcept { _max_gap_rows = std::clamp(rows, 0, 3); }
   void set_diagnostics_enabled(bool enabled) noexcept { _diagnostics_enabled = enabled; }
   void reset_diagnostics() noexcept { _diagnostics = FusionAssemblerDiagnostics{}; _diagnostics_enabled = true; }
 
