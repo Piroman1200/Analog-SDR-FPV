@@ -162,6 +162,7 @@ Radio::~Radio() {
 }
 
 namespace {
+#if defined(__linux__)
 bool read_proc_kib_value(const char *key, uint64_t &bytes) {
   FILE *status = std::fopen("/proc/self/status", "r");
   if (!status) return false;
@@ -273,6 +274,7 @@ uint64_t diagnostic_process_memory_budget_bytes() {
   if (available_kib == 0) return 0;
   return std::min(budget, static_cast<uint64_t>(available_kib) * 1024ULL);
 }
+#endif  // defined(__linux__)
 }  // namespace
 
 bool Radio::diagnostic_start() {
