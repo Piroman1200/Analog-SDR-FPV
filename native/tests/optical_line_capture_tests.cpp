@@ -30,6 +30,7 @@ kp::CompletedLine line(std::array<uint32_t, 64> &pixels) {
   out.pipeline_timing.bank_sample_count = 65536;
   out.pipeline_timing.sample_rate_hz = 40000000;
   out.pipeline_timing.adapter_end_us = 250.5;
+  out.pipeline_timing.bank_sample_time_estimate_ns = 900000;
   out.pipeline_timing.bank_callback_ns = 1000000;
   out.pipeline_timing.bank_enqueue_ns = 1100000;
   out.pipeline_timing.dsp_dequeue_ns = 1300000;
@@ -63,8 +64,8 @@ bool captures_luma_and_metadata() {
   const auto &timing = sample.pipeline_timing;
   if (!check(timing.bank_sequence == 0x12345678 && timing.bank_generation == 17 &&
              timing.bank_sample_count == 65536 && timing.sample_rate_hz == 40000000 &&
-             timing.adapter_end_us == 250.5,
-             "the emitting bank identity, sample count, rate and raw adapter interval are preserved")) return false;
+             timing.adapter_end_us == 250.5 && timing.bank_sample_time_estimate_ns == 900000,
+             "the emitting bank identity, sample count, rate and raw/derived adapter times are preserved")) return false;
   if (!check(timing.bank_callback_ns == 1000000 && timing.bank_enqueue_ns == 1100000 &&
              timing.dsp_dequeue_ns == 1300000 && timing.demod_start_ns == 1400000 &&
              timing.demod_complete_ns == 1800000 && timing.decode_enqueue_ns == 1810000 &&
