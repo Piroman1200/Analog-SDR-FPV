@@ -104,6 +104,51 @@ class DiagnosticsCaptureTest {
         assertEquals(256, rows.size)
         assertEquals(1L, JSONObject(rows.first()).getJSONObject("status").getLong("n"))
     }
+
+    @Test
+    fun byteBudgetCaptureHasNoFixedDurationAndRecordsMeasuredEarlyStop() {
+        val capture = DiagnosticsCapture(durationNanos = null)
+        assertTrue(capture.begin(1_000L))
+        assertTrue(capture.record(2_000L, """{"mode":"watch"}""", "{}"))
+        assertTrue(capture.recordFailure(3_000L, IllegalStateException("temporary poll failure")))
+        assertTrue(capture.isActive(60_000_000_000L))
+
+        val snapshot = capture.finish(
+            3_000_000_000L,
+            mode = DiagnosticCaptureMode.TWENTY_FOUR_MIB,
+            stopReason = "byte_budget",
+        )!!
+        assertEquals(1_000L, snapshot.startElapsedRealtimeNs)
+        assertEquals(3_000_000_000L, snapshot.endElapsedRealtimeNs)
+        assertEquals(2_999_999_000L, snapshot.endElapsedRealtimeNs - snapshot.startElapsedRealtimeNs)
+        assertEquals(DiagnosticCaptureMode.TWENTY_FOUR_MIB, snapshot.mode)
+        assertEquals("byte_budget", snapshot.stopReason)
+        assertEquals(2, snapshot.sampleCount)
+        assertEquals(2, snapshot.telemetryJsonl.trim().lines().size)
+    }
+
+    @Test
+    fun byteBudgetCaptureCanFinishEarlyWhenInputStalls() {
+        val capture = DiagnosticsCapture(durationNanos = null)
+        assertTrue(capture.begin(10L))
+        assertTrue(capture.record(20L, "{}", "{}"))
+        val snapshot = capture.finish(
+            1_000_000_020L,
+            mode = DiagnosticCaptureMode.TWENTY_FOUR_MIB,
+            stopReason = "input_stalled",
+        )!!
+        assertEquals("input_stalled", snapshot.stopReason)
+        assertEquals(1_000_000_010L, snapshot.endElapsedRealtimeNs - snapshot.startElapsedRealtimeNs)
+    }
+
+    @Test
+    fun timeModeFinishNeverExtendsPastDeadlineWhenWorkerPollIsDelayed() {
+        val capture = DiagnosticsCapture(durationNanos = 5_000L)
+        assertTrue(capture.begin(100L))
+        assertTrue(capture.record(200L, "{}", "{}"))
+        val snapshot = capture.finish(50_000L)!!
+        assertEquals(5_100L, snapshot.endElapsedRealtimeNs)
+    }
 }
 
 
