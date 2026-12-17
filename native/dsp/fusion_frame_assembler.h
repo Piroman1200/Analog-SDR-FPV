@@ -40,6 +40,8 @@ class FusionFieldAssembler {
   // Gaps up to this many missing rows are reconstructed from the last accepted row.
   // Larger gaps remain fatal. Configure before the decoder callback starts.
   void set_max_gap_rows(int rows) noexcept { _max_gap_rows = std::clamp(rows, 0, 3); }
+  void set_diagnostics_enabled(bool enabled) noexcept { _diagnostics_enabled = enabled; }
+  void reset_diagnostics() noexcept { _diagnostics = FusionAssemblerDiagnostics{}; _diagnostics_enabled = true; }
 
   // Allocate both the field and output buffers, and warm the deinterlacer's scratch storage
   // before the completed-row callback starts. No allocation is needed in push().
@@ -83,8 +85,8 @@ class FusionFieldAssembler {
       }
       // A clean row-zero boundary can arrive before the previous field completed. Count that
       // partial field as aborted rather than silently losing it during the identity transition.
-      if (_active && _next_row > 0) ++_diagnostics.aborted_fields;
-      _diagnostics.waiting_for_row_zero = false;
+      if (_active && _next_row > 0) if (_diagnostics_enabled) ++_diagnostics.aborted_fields;
+      if (_diagnostics_enabled) _diagnostics.waiting_for_row_zero = false;
       _width = result.width;
       _height = height;
       _pal = result.pal;
@@ -108,14 +110,16 @@ class FusionFieldAssembler {
         return false;
       }
       const int gap = static_cast<int>(result.picture_row - _next_row);
-      if (gap == 1) ++_diagnostics.gap_1;
-      else if (gap == 2) ++_diagnostics.gap_2;
-      else if (gap <= 5) ++_diagnostics.gap_3_5;
-      else ++_diagnostics.gap_6_plus;
-      _diagnostics.last_gap_expected = _next_row;
-      _diagnostics.last_gap_received = result.picture_row;
-      _diagnostics.last_gap_previous_output = static_cast<int>(_last_output);
-      _diagnostics.last_gap_current_output = static_cast<int>(result.output);
+      if (_diagnostics_enabled) {
+        if (gap == 1) ++_diagnostics.gap_1;
+        else if (gap == 2) ++_diagnostics.gap_2;
+        else if (gap <= 5) ++_diagnostics.gap_3_5;
+        else ++_diagnostics.gap_6_plus;
+      }
+      if (_diagnostics_enabled) _diagnostics.last_gap_expected = _next_row;
+      if (_diagnostics_enabled) _diagnostics.last_gap_received = result.picture_row;
+      if (_diagnostics_enabled) _diagnostics.last_gap_previous_output = static_cast<int>(_last_output);
+      if (_diagnostics_enabled) _diagnostics.last_gap_current_output = static_cast<int>(result.output);
 
       const std::size_t previous = static_cast<std::size_t>(_next_row - 1) *
                                    static_cast<std::size_t>(_width);
@@ -133,10 +137,10 @@ class FusionFieldAssembler {
                                       static_cast<double>(gap + 1)
                 : previous_time;
         ++_next_row;
-        ++_diagnostics.accepted_rows;
-        ++_diagnostics.filled_rows;
+        if (_diagnostics_enabled) ++_diagnostics.accepted_rows;
+        if (_diagnostics_enabled) ++_diagnostics.filled_rows;
       }
-      _diagnostics.active_rows = _next_row;
+      if (_diagnostics_enabled) _diagnostics.active_rows = _next_row;
     }
 
     // A/B fallback can switch between independent callback streams. Their host-arrival
@@ -152,9 +156,9 @@ class FusionFieldAssembler {
     _row_times[row] = result.source_time_seconds;
     _last_source_time = result.source_time_seconds;
     ++_next_row;
-    ++_diagnostics.accepted_rows;
+    if (_diagnostics_enabled) ++_diagnostics.accepted_rows;
     _last_output = result.output;
-    _diagnostics.active_rows = _next_row;
+    if (_diagnostics_enabled) _diagnostics.active_rows = _next_row;
 
     const bool final_row = _next_row == field_rows;
     // The upper (even-line) smooth field cannot publish its newest interpolated line until
@@ -167,7 +171,7 @@ class FusionFieldAssembler {
       Frame frame{reinterpret_cast<const uint8_t *>(_pixels.data()), _width, _height, _part_y, y1,
                   line_times(_part_y, y1, field_rows)};
       sink(frame);
-      ++_diagnostics.published_batches;
+      if (_diagnostics_enabled) ++_diagnostics.published_batches;
       _part_y = y1;
     }
 
@@ -177,23 +181,23 @@ class FusionFieldAssembler {
         Frame frame{reinterpret_cast<const uint8_t *>(_pixels.data()), _width, _height, 0, _height,
                     line_times(0, _height, field_rows)};
         sink(frame);
-        ++_diagnostics.published_batches;
+        if (_diagnostics_enabled) ++_diagnostics.published_batches;
       }
-      ++_diagnostics.completed_fields;
+      if (_diagnostics_enabled) ++_diagnostics.completed_fields;
       _active = false;
-      _diagnostics.active_rows = 0;
+      if (_diagnostics_enabled) _diagnostics.active_rows = 0;
     }
     return true;
   }
 
   void reset() noexcept {
     if (_active && _next_row > 0) {
-      ++_diagnostics.aborted_fields;
-      _diagnostics.waiting_for_row_zero = true;
+      if (_diagnostics_enabled) ++_diagnostics.aborted_fields;
+      if (_diagnostics_enabled) _diagnostics.waiting_for_row_zero = true;
     }
     _active = false;
     _next_row = 0;
-    _diagnostics.active_rows = 0;
+    if (_diagnostics_enabled) _diagnostics.active_rows = 0;
     _part_y = 0;
     _last_source_time = 0;
     _timing_valid = true;
@@ -204,28 +208,30 @@ class FusionFieldAssembler {
  private:
   void reject(int reason, int64_t expected = -1, int64_t received = -1,
               FusionRuntimeOutput current_output = FusionRuntimeOutput::None) noexcept {
-    if (_active && _next_row > 0) ++_diagnostics.aborted_fields;
+    if (_active && _next_row > 0) if (_diagnostics_enabled) ++_diagnostics.aborted_fields;
     _active = false;
     _next_row = 0;
     _part_y = 0;
-    ++_diagnostics.rejected_rows;
-    if (reason == 1) ++_diagnostics.invalid_rows;
-    else if (reason == 2) ++_diagnostics.field_start_rejections;
-    else if (reason == 3) {
-      ++_diagnostics.row_order_rejections;
-      _diagnostics.last_gap_expected = expected;
-      _diagnostics.last_gap_received = received;
-      _diagnostics.last_gap_previous_output = static_cast<int>(_last_output);
-      _diagnostics.last_gap_current_output = static_cast<int>(current_output);
+    if (_diagnostics_enabled) ++_diagnostics.rejected_rows;
+    if (_diagnostics_enabled && reason == 1) ++_diagnostics.invalid_rows;
+    else if (_diagnostics_enabled && reason == 2) ++_diagnostics.field_start_rejections;
+    else if (_diagnostics_enabled && reason == 3) {
+      if (_diagnostics_enabled) ++_diagnostics.row_order_rejections;
+      if (_diagnostics_enabled) _diagnostics.last_gap_expected = expected;
+      if (_diagnostics_enabled) _diagnostics.last_gap_received = received;
+      if (_diagnostics_enabled) _diagnostics.last_gap_previous_output = static_cast<int>(_last_output);
+      if (_diagnostics_enabled) _diagnostics.last_gap_current_output = static_cast<int>(current_output);
       const int64_t gap = received - expected;
-      if (gap == 1) ++_diagnostics.gap_1;
-      else if (gap == 2) ++_diagnostics.gap_2;
-      else if (gap >= 3 && gap <= 5) ++_diagnostics.gap_3_5;
-      else if (gap > 5) ++_diagnostics.gap_6_plus;
+      if (_diagnostics_enabled) {
+        if (gap == 1) ++_diagnostics.gap_1;
+        else if (gap == 2) ++_diagnostics.gap_2;
+        else if (gap >= 3 && gap <= 5) ++_diagnostics.gap_3_5;
+        else if (gap > 5) ++_diagnostics.gap_6_plus;
+      }
     }
-    _diagnostics.waiting_for_row_zero = true;
-    _diagnostics.last_reject = reason;
-    _diagnostics.active_rows = _next_row;
+    if (_diagnostics_enabled) _diagnostics.waiting_for_row_zero = true;
+    if (_diagnostics_enabled) _diagnostics.last_reject = reason;
+    if (_diagnostics_enabled) _diagnostics.active_rows = _next_row;
   }
   void render_lines(int y0, int y1, int field_rows) noexcept {
     const auto *field = reinterpret_cast<const uint8_t *>(_field_pixels.data());
@@ -256,6 +262,7 @@ class FusionFieldAssembler {
   int _max_gap_rows = 3;
   FusionRuntimeOutput _last_output = FusionRuntimeOutput::None;
   FusionAssemblerDiagnostics _diagnostics{};
+  bool _diagnostics_enabled = true;
 };
 
 }  // namespace kp::fusion

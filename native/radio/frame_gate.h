@@ -37,6 +37,8 @@ public:
   void set_enabled(bool on) { _on = on; }
   // A radio opened anew: nothing waiting to be hidden, the count from 0.
   void reset();
+  void set_diagnostics_enabled(bool enabled) { _diagnostics_enabled.store(enabled, std::memory_order_relaxed); }
+  void reset_diagnostics() { _hidden.store(0, std::memory_order_relaxed); _forwarded.store(0, std::memory_order_relaxed); }
   uint64_t hidden() const { return _hidden.load(std::memory_order_relaxed); }
   uint64_t forwarded() const { return _forwarded.load(std::memory_order_relaxed); }
 
@@ -45,6 +47,7 @@ private:
   std::atomic<bool> _on{true};
   std::mutex _mutex;  // serializes frame delivery, gap marking and reset across worker transitions
   int _left = 0;  // pictures still to hide (protected by _mutex)
+  std::atomic<bool> _diagnostics_enabled{true};
   std::atomic<uint64_t> _hidden{0};
   std::atomic<uint64_t> _forwarded{0};
   int64_t _last_ms = std::numeric_limits<int64_t>::min() / 2;  // last gap accepted (protected by _mutex)

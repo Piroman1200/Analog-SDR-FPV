@@ -87,7 +87,7 @@ bool FusionLineRuntime::hold_previous_row(const FusionRuntimeResult &next_row, d
   held.source_age_seconds = now - held.source_time_seconds;
   held.fusion = {};
   note_output_row(held);
-  ++_diagnostics.held_rows;
+  if (_diagnostics_enabled) ++_diagnostics.held_rows;
   remember_output(held, std::span<const uint32_t>(output.data(), static_cast<std::size_t>(held.width)), true);
   return true;
 }
@@ -135,6 +135,14 @@ void FusionLineRuntime::record_contribution(double now_seconds, uint64_t a_pixel
     if (expired.slot == _next_contribution_slot) {
       _diagnostics.window_a_pixels -= expired.a_pixels;
       _diagnostics.window_b_pixels -= expired.b_pixels;
+      _diagnostics.window_quality_a_sum -= expired.quality_a_sum;
+      _diagnostics.window_quality_b_sum -= expired.quality_b_sum;
+      _diagnostics.window_quality_gain_sum -= expired.quality_gain_sum;
+      _diagnostics.window_quality_a_samples -= expired.quality_a_samples;
+      _diagnostics.window_quality_b_samples -= expired.quality_b_samples;
+      _diagnostics.window_quality_gain_samples -= expired.quality_gain_samples;
+      _diagnostics.window_both_usable_percent_sum -= expired.both_usable_percent_sum;
+      _diagnostics.window_both_usable_samples -= expired.both_usable_samples;
       expired = ContributionBucket{};
     }
     ++_next_contribution_slot;
@@ -146,6 +154,14 @@ void FusionLineRuntime::record_contribution(double now_seconds, uint64_t a_pixel
     if (bucket.slot >= 0) {
       _diagnostics.window_a_pixels -= bucket.a_pixels;
       _diagnostics.window_b_pixels -= bucket.b_pixels;
+      _diagnostics.window_quality_a_sum -= bucket.quality_a_sum;
+      _diagnostics.window_quality_b_sum -= bucket.quality_b_sum;
+      _diagnostics.window_quality_gain_sum -= bucket.quality_gain_sum;
+      _diagnostics.window_quality_a_samples -= bucket.quality_a_samples;
+      _diagnostics.window_quality_b_samples -= bucket.quality_b_samples;
+      _diagnostics.window_quality_gain_samples -= bucket.quality_gain_samples;
+      _diagnostics.window_both_usable_percent_sum -= bucket.both_usable_percent_sum;
+      _diagnostics.window_both_usable_samples -= bucket.both_usable_samples;
     }
     bucket = ContributionBucket{slot, 0, 0};
   }
@@ -153,6 +169,60 @@ void FusionLineRuntime::record_contribution(double now_seconds, uint64_t a_pixel
   bucket.b_pixels += b_pixels;
   _diagnostics.window_a_pixels += a_pixels;
   _diagnostics.window_b_pixels += b_pixels;
+}
+
+void FusionLineRuntime::record_quality(double now_seconds, const FusionLineProcessResult &result) noexcept {
+  if (!std::isfinite(now_seconds) || now_seconds < 0.0) return;
+  const int64_t slot = static_cast<int64_t>(std::floor(now_seconds * 100.0));
+  auto &bucket = _contribution_buckets[static_cast<std::size_t>(slot % static_cast<int64_t>(kContributionBuckets))];
+  if (bucket.slot != slot) return;  // record_contribution() owns expiry and slot initialization.
+  if (result.source_quality_a_valid) {
+    bucket.quality_a_sum += result.source_quality_a;
+    ++bucket.quality_a_samples;
+    _diagnostics.window_quality_a_sum += result.source_quality_a;
+    ++_diagnostics.window_quality_a_samples;
+  }
+  if (result.source_quality_b_valid) {
+    bucket.quality_b_sum += result.source_quality_b;
+    ++bucket.quality_b_samples;
+    _diagnostics.window_quality_b_sum += result.source_quality_b;
+    ++_diagnostics.window_quality_b_samples;
+  }
+  if (result.source_quality_a_valid || result.source_quality_b_valid) {
+    bucket.quality_gain_sum += result.quality_gain;
+    ++bucket.quality_gain_samples;
+    _diagnostics.window_quality_gain_sum += result.quality_gain;
+    ++_diagnostics.window_quality_gain_samples;
+  }
+  // Every paired-row attempt contributes to this denominator. A failed registration or
+  // quality gate therefore counts as a row where both sources were not jointly usable.
+  bucket.both_usable_percent_sum += result.quality_regions > 0 ? result.both_usable_percent : 0.0;
+  ++bucket.both_usable_samples;
+  _diagnostics.window_both_usable_percent_sum += result.quality_regions > 0 ? result.both_usable_percent : 0.0;
+  ++_diagnostics.window_both_usable_samples;
+}
+
+void FusionLineRuntime::reset_diagnostics() noexcept {
+  const auto live = _diagnostics;
+  _diagnostics = FusionRuntimeDiagnostics{};
+  _diagnostics.window_a_pixels = live.window_a_pixels;
+  _diagnostics.window_b_pixels = live.window_b_pixels;
+  _diagnostics.window_quality_a_sum = live.window_quality_a_sum;
+  _diagnostics.window_quality_b_sum = live.window_quality_b_sum;
+  _diagnostics.window_quality_gain_sum = live.window_quality_gain_sum;
+  _diagnostics.window_quality_a_samples = live.window_quality_a_samples;
+  _diagnostics.window_quality_b_samples = live.window_quality_b_samples;
+  _diagnostics.window_quality_gain_samples = live.window_quality_gain_samples;
+  _diagnostics.window_both_usable_percent_sum = live.window_both_usable_percent_sum;
+  _diagnostics.window_both_usable_samples = live.window_both_usable_samples;
+  _diagnostics.last_pair_skew_s = live.last_pair_skew_s;
+  _diagnostics.last_clock_uncertainty_s = live.last_clock_uncertainty_s;
+  _diagnostics.last_clock_uncertainty_valid = live.last_clock_uncertainty_valid;
+  _diagnostics.last_registration_valid = live.last_registration_valid;
+  _diagnostics.last_registration_confidence = live.last_registration_confidence;
+  _a.reset_diagnostics();
+  _b.reset_diagnostics();
+  set_diagnostics_enabled(true);
 }
 
 FusionRuntimeResult FusionLineRuntime::fallback(double now, std::span<uint32_t> output,
@@ -169,7 +239,7 @@ FusionRuntimeResult FusionLineRuntime::fallback(double now, std::span<uint32_t> 
     if (malformed || !std::isfinite(completion) ||
         (completion <= now && now - completion > _config.max_single_age_seconds)) {
       queue.pop();
-      ++_diagnostics.stale_fallback_rejections;
+      if (_diagnostics_enabled) ++_diagnostics.stale_fallback_rejections;
     }
   };
   discard_unusable(_a);
@@ -269,11 +339,11 @@ FusionRuntimeResult FusionLineRuntime::fallback(double now, std::span<uint32_t> 
   _fallback_source_a = choose_a;
   note_output_row(result);
   if (choose_a) {
-    ++_diagnostics.fallback_a_rows;
-    _diagnostics.fallback_a_pixels += static_cast<uint64_t>(result.width);
+    if (_diagnostics_enabled) ++_diagnostics.fallback_a_rows;
+    if (_diagnostics_enabled) _diagnostics.fallback_a_pixels += static_cast<uint64_t>(result.width);
   } else {
-    ++_diagnostics.fallback_b_rows;
-    _diagnostics.fallback_b_pixels += static_cast<uint64_t>(result.width);
+    if (_diagnostics_enabled) ++_diagnostics.fallback_b_rows;
+    if (_diagnostics_enabled) _diagnostics.fallback_b_pixels += static_cast<uint64_t>(result.width);
   }
   record_contribution(now, choose_a ? static_cast<uint64_t>(result.width) : 0,
                       choose_a ? 0 : static_cast<uint64_t>(result.width));
@@ -285,7 +355,7 @@ FusionRuntimeResult FusionLineRuntime::process(double now, std::span<uint32_t> o
   record_contribution(now, 0, 0);  // expire old samples even when this call emits no row
   FusionRuntimeResult none{};
   if (!std::isfinite(now) || output.empty()) {
-    ++_diagnostics.invalid_process_calls;
+    if (_diagnostics_enabled) ++_diagnostics.invalid_process_calls;
     return none;
   }
 
@@ -301,7 +371,7 @@ FusionRuntimeResult FusionLineRuntime::process(double now, std::span<uint32_t> o
     _clock_a_epoch = a_epoch;
     _clock_b_epoch = b_epoch;
     _live_clock.reset();
-    _diagnostics.epoch_change_drops += static_cast<uint64_t>(_a.size() + _b.size());
+    if (_diagnostics_enabled) _diagnostics.epoch_change_drops += static_cast<uint64_t>(_a.size() + _b.size());
     _a.clear_consumer();
     _b.clear_consumer();
   }
@@ -318,8 +388,11 @@ FusionRuntimeResult FusionLineRuntime::process(double now, std::span<uint32_t> o
           a_head->pal_v_switched == b_head->pal_v_switched &&
           a_head->width == b_head->width;
       if (same_identity) {
-        if (_live_clock.observe(*a_head, *b_head, now)) ++_diagnostics.clock_observations;
-        else ++_diagnostics.clock_rejections;
+        const bool clock_observed = _live_clock.observe(*a_head, *b_head, now);
+        if (_diagnostics_enabled) {
+          if (clock_observed) ++_diagnostics.clock_observations;
+          else ++_diagnostics.clock_rejections;
+        }
         // Until the relative source-clock mapping is trustworthy, never pass these
         // timestamps to the pairer. Still advance both matching queue heads together:
         // publishing only one and popping only that lane would permanently offset the
@@ -329,7 +402,7 @@ FusionRuntimeResult FusionLineRuntime::process(double now, std::span<uint32_t> o
           // A callback timestamp in the future is not stale; wait for the host clock
           // to catch up rather than dropping a row that may become eligible.
           if (a_head->arrival_time_s > now || b_head->arrival_time_s > now) {
-            ++_diagnostics.idle_need_more_polls;
+            if (_diagnostics_enabled) ++_diagnostics.idle_need_more_polls;
             return none;
           }
           const Candidate a = candidate(a_head, now);
@@ -363,28 +436,29 @@ FusionRuntimeResult FusionLineRuntime::process(double now, std::span<uint32_t> o
               !_b.pop_if_generation_epoch(process_b_epoch) ||
               _a.generation_epoch() != process_a_epoch ||
               _b.generation_epoch() != process_b_epoch) {
-            ++_diagnostics.epoch_change_drops;
+            if (_diagnostics_enabled) ++_diagnostics.epoch_change_drops;
             return none;
           }
           if (!copied) {
             FusionRuntimeResult held{};
             if (identity && hold_previous_row(next_row, now, output, held)) return held;
-            if (identity && output.size() < static_cast<std::size_t>(next_row.width))
-              ++_diagnostics.output_bounds_failures;
-            else
-              ++_diagnostics.ineligible_source_consumes;
-            ++_diagnostics.lost_rows;
-            ++_diagnostics.no_output_rows;
+            if (identity && output.size() < static_cast<std::size_t>(next_row.width)) {
+              if (_diagnostics_enabled) ++_diagnostics.output_bounds_failures;
+            } else {
+              if (_diagnostics_enabled) ++_diagnostics.ineligible_source_consumes;
+            }
+            if (_diagnostics_enabled) ++_diagnostics.lost_rows;
+            if (_diagnostics_enabled) ++_diagnostics.no_output_rows;
             return none;
           }
           std::copy_n(_staging.begin(), result.width, output.begin());
           result.source_age_seconds = now - chosen.common_completion_time;
           if (choose_a) {
-            ++_diagnostics.fallback_a_rows;
-            _diagnostics.fallback_a_pixels += static_cast<uint64_t>(result.width);
+            if (_diagnostics_enabled) ++_diagnostics.fallback_a_rows;
+            if (_diagnostics_enabled) _diagnostics.fallback_a_pixels += static_cast<uint64_t>(result.width);
           } else {
-            ++_diagnostics.fallback_b_rows;
-            _diagnostics.fallback_b_pixels += static_cast<uint64_t>(result.width);
+            if (_diagnostics_enabled) ++_diagnostics.fallback_b_rows;
+            if (_diagnostics_enabled) _diagnostics.fallback_b_pixels += static_cast<uint64_t>(result.width);
           }
           note_output_row(result);
           record_contribution(now, choose_a ? static_cast<uint64_t>(result.width) : 0,
@@ -393,7 +467,7 @@ FusionRuntimeResult FusionLineRuntime::process(double now, std::span<uint32_t> o
           return result;
         }
       } else {
-        ++_diagnostics.clock_rejections;
+        if (_diagnostics_enabled) ++_diagnostics.clock_rejections;
         if (a_head->pal == b_head->pal &&
             a_head->field_parity == b_head->field_parity &&
             a_head->picture_row != b_head->picture_row) {
@@ -418,7 +492,8 @@ FusionRuntimeResult FusionLineRuntime::process(double now, std::span<uint32_t> o
         a_head->picture_row == b_head->picture_row &&
         a_head->pal_v_switched == b_head->pal_v_switched &&
         a_head->width == b_head->width) {
-      if (_live_clock.observe(*a_head, *b_head, now)) ++_diagnostics.clock_observations;
+      const bool clock_observed = _live_clock.observe(*a_head, *b_head, now);
+      if (_diagnostics_enabled && clock_observed) ++_diagnostics.clock_observations;
     }
     live_calibration = _live_clock.calibration(now);
   }
@@ -429,11 +504,11 @@ FusionRuntimeResult FusionLineRuntime::process(double now, std::span<uint32_t> o
     const auto *a_head = _a.front();
     const double age = now - a_head->arrival_time_s;
     if (!std::isfinite(age) || age < _config.max_pair_wait_seconds) {
-      ++_diagnostics.idle_need_more_polls;
+      if (_diagnostics_enabled) ++_diagnostics.idle_need_more_polls;
       return none;
     }
     auto result = fallback(now, output, true, process_a_epoch, process_b_epoch);
-    if (result.output == FusionRuntimeOutput::None) ++_diagnostics.idle_need_more_polls;
+    if (result.output == FusionRuntimeOutput::None) if (_diagnostics_enabled) ++_diagnostics.idle_need_more_polls;
     return result;
   }
   if (!live_calibration.valid) {
@@ -441,11 +516,14 @@ FusionRuntimeResult FusionLineRuntime::process(double now, std::span<uint32_t> o
     // transform; fallback() uses host callback arrivals until a new mapping is valid.
     _a_to_b = {};
     _pairer.set_clock_calibration({});
-    _diagnostics.last_clock_offset_s = 0;
-    _diagnostics.last_clock_drift_ppm = 0;
+    if (_diagnostics_enabled) {
+      _diagnostics.last_clock_offset_s = 0;
+      _diagnostics.last_clock_drift_ppm = 0;
+    }
     _diagnostics.last_clock_uncertainty_s = std::numeric_limits<double>::infinity();
+    _diagnostics.last_clock_uncertainty_valid = false;
     auto result = fallback(now, output, true, process_a_epoch, process_b_epoch);
-    if (result.output == FusionRuntimeOutput::None) ++_diagnostics.idle_need_more_polls;
+    if (result.output == FusionRuntimeOutput::None) if (_diagnostics_enabled) ++_diagnostics.idle_need_more_polls;
     return result;
   }
   _a_to_b = live_calibration;
@@ -456,9 +534,12 @@ FusionRuntimeResult FusionLineRuntime::process(double now, std::span<uint32_t> o
   }
 
   if (_a_to_b.valid) {
-    _diagnostics.last_clock_offset_s = _a_to_b.offset_s;
-    _diagnostics.last_clock_drift_ppm = _a_to_b.drift_ppm;
+    if (_diagnostics_enabled) {
+      _diagnostics.last_clock_offset_s = _a_to_b.offset_s;
+      _diagnostics.last_clock_drift_ppm = _a_to_b.drift_ppm;
+    }
     _diagnostics.last_clock_uncertainty_s = _a_to_b.uncertainty_s;
+    _diagnostics.last_clock_uncertainty_valid = std::isfinite(_a_to_b.uncertainty_s);
   }
 
   FusionLinePair pair{};
@@ -468,24 +549,29 @@ FusionRuntimeResult FusionLineRuntime::process(double now, std::span<uint32_t> o
     const bool fused = register_score_and_fuse_pair(
         pair, now, _config.quality, _config.registration, _selector, _workspace,
         std::span<uint32_t>(_staging), processed);
+    record_quality(now, processed);
     _diagnostics.last_registration_valid = processed.registration_valid;
     _diagnostics.last_registration_confidence = processed.registration_confidence;
-    _diagnostics.last_registration_error = processed.registration_error;
+    if (_diagnostics_enabled) _diagnostics.last_registration_error = processed.registration_error;
 
     // If registration/quality fails, stage the freshest eligible member as the safe fallback.
     Candidate a = candidate(pair.a, now);
     Candidate b = candidate(pair.b, now);
     const bool choose_a = a.valid && (!b.valid || a.common_completion_time >= b.common_completion_time);
     const Candidate &chosen = choose_a ? a : b;
-    _diagnostics.last_clock_offset_s = _a_to_b.offset_s;
-    _diagnostics.last_clock_drift_ppm = _a_to_b.drift_ppm;
+    if (_diagnostics_enabled) {
+      _diagnostics.last_clock_offset_s = _a_to_b.offset_s;
+      _diagnostics.last_clock_drift_ppm = _a_to_b.drift_ppm;
+    }
     _diagnostics.last_clock_uncertainty_s = _a_to_b.uncertainty_s;
     _diagnostics.last_pair_skew_s = pair.skew_s;
-    _diagnostics.maximum_absolute_pair_skew_s = std::max(
-        _diagnostics.maximum_absolute_pair_skew_s, std::abs(pair.skew_s));
-    _diagnostics.last_pair_age_a_s = now - pair.a->arrival_time_s;
-    _diagnostics.last_pair_age_b_s = now - pair.b->arrival_time_s;
-    if (pair.a->holdover || pair.b->holdover) ++_diagnostics.holdover_rejections;
+    if (_diagnostics_enabled) {
+      _diagnostics.maximum_absolute_pair_skew_s = std::max(
+          _diagnostics.maximum_absolute_pair_skew_s, std::abs(pair.skew_s));
+      _diagnostics.last_pair_age_a_s = now - pair.a->arrival_time_s;
+      _diagnostics.last_pair_age_b_s = now - pair.b->arrival_time_s;
+    }
+    if (pair.a->holdover || pair.b->holdover) if (_diagnostics_enabled) ++_diagnostics.holdover_rejections;
     if (!fused && chosen.valid) {
       std::copy_n(chosen.row->pixels.begin(), chosen.row->width, _staging.begin());
     }
@@ -499,13 +585,13 @@ FusionRuntimeResult FusionLineRuntime::process(double now, std::span<uint32_t> o
           processed.overlap_x_a < 0 ||
           processed.overlap_x_a + processed.output_width > width) {
         if (!_pairer.consume_pair()) {
-          ++_diagnostics.pair_rejections;
-          ++_diagnostics.consume_pair_failures;
+          if (_diagnostics_enabled) ++_diagnostics.pair_rejections;
+          if (_diagnostics_enabled) ++_diagnostics.consume_pair_failures;
           return none;
         }
-        ++_diagnostics.output_bounds_failures;
-        ++_diagnostics.lost_rows;
-        ++_diagnostics.no_output_rows;
+        if (_diagnostics_enabled) ++_diagnostics.output_bounds_failures;
+        if (_diagnostics_enabled) ++_diagnostics.lost_rows;
+        if (_diagnostics_enabled) ++_diagnostics.no_output_rows;
         return none;
       }
       // Preserve the full decoder width. The registered overlap replaces its aligned region;
@@ -525,29 +611,29 @@ FusionRuntimeResult FusionLineRuntime::process(double now, std::span<uint32_t> o
       result.source_time_seconds = std::max(pair.a->arrival_time_s, pair.b->arrival_time_s);
       result.fusion = processed;
       if (!_pairer.consume_pair()) {
-        ++_diagnostics.pair_rejections;
-        ++_diagnostics.consume_pair_failures;
+        if (_diagnostics_enabled) ++_diagnostics.pair_rejections;
+        if (_diagnostics_enabled) ++_diagnostics.consume_pair_failures;
         return none;
       }
       _fallback_source_locked = false;
       note_output_row(result);
       remember_output(result, std::span<const uint32_t>(output.data(), static_cast<std::size_t>(result.width)), true);
-      ++_diagnostics.fused_rows;
+      if (_diagnostics_enabled) ++_diagnostics.fused_rows;
       // The unregistered margins are copied from A; the overlap is attributed using
       // the selector's actual region decisions, not a synthetic A/B split.
       const uint64_t overlap = static_cast<uint64_t>(processed.output_width);
       const uint64_t full_width = static_cast<uint64_t>(width);
       const uint64_t margins_from_a = full_width > overlap ? full_width - overlap : 0;
-      _diagnostics.fused_a_pixels += static_cast<uint64_t>(processed.selected_a_pixels) + margins_from_a;
-      _diagnostics.fused_b_pixels += static_cast<uint64_t>(processed.selected_b_pixels);
+      if (_diagnostics_enabled) _diagnostics.fused_a_pixels += static_cast<uint64_t>(processed.selected_a_pixels) + margins_from_a;
+      if (_diagnostics_enabled) _diagnostics.fused_b_pixels += static_cast<uint64_t>(processed.selected_b_pixels);
       record_contribution(now,
           static_cast<uint64_t>(processed.selected_a_pixels) + margins_from_a,
           static_cast<uint64_t>(processed.selected_b_pixels));
       return result;
     }
 
-    ++_diagnostics.registration_rejections;
-    ++_diagnostics.registration_fallbacks;
+    if (_diagnostics_enabled) ++_diagnostics.registration_rejections;
+    if (_diagnostics_enabled) ++_diagnostics.registration_fallbacks;
     if (chosen.valid && output.size() >= static_cast<std::size_t>(chosen.row->width)) {
       const int width = chosen.row->width;
       std::copy_n(_staging.begin(), width, output.begin());
@@ -564,16 +650,16 @@ FusionRuntimeResult FusionLineRuntime::process(double now, std::span<uint32_t> o
       // FrameSink timestamps use the common host clock for both fused and single-source rows.
       result.source_time_seconds = chosen.row->arrival_time_s;
       if (!_pairer.consume_pair()) {
-        ++_diagnostics.pair_rejections;
-        ++_diagnostics.consume_pair_failures;
+        if (_diagnostics_enabled) ++_diagnostics.pair_rejections;
+        if (_diagnostics_enabled) ++_diagnostics.consume_pair_failures;
         return none;
       }
       if (choose_a) {
-        ++_diagnostics.fallback_a_rows;
-        _diagnostics.fallback_a_pixels += static_cast<uint64_t>(chosen.row->width);
+        if (_diagnostics_enabled) ++_diagnostics.fallback_a_rows;
+        if (_diagnostics_enabled) _diagnostics.fallback_a_pixels += static_cast<uint64_t>(chosen.row->width);
       } else {
-        ++_diagnostics.fallback_b_rows;
-        _diagnostics.fallback_b_pixels += static_cast<uint64_t>(chosen.row->width);
+        if (_diagnostics_enabled) ++_diagnostics.fallback_b_rows;
+        if (_diagnostics_enabled) _diagnostics.fallback_b_pixels += static_cast<uint64_t>(chosen.row->width);
       }
       _fallback_source_locked = false;
       note_output_row(result);
@@ -595,39 +681,41 @@ FusionRuntimeResult FusionLineRuntime::process(double now, std::span<uint32_t> o
       next_row.source_time_seconds = identity->arrival_time_s;
     }
     if (!_pairer.consume_pair()) {
-      ++_diagnostics.pair_rejections;
-      ++_diagnostics.consume_pair_failures;
+      if (_diagnostics_enabled) ++_diagnostics.pair_rejections;
+      if (_diagnostics_enabled) ++_diagnostics.consume_pair_failures;
       return none;
     }
     FusionRuntimeResult held{};
     if (!chosen.valid && hold_previous_row(next_row, now, output, held)) return held;
     if (chosen.valid || output.size() < static_cast<std::size_t>(next_row.width)) {
-      ++_diagnostics.output_bounds_failures;
+      if (_diagnostics_enabled) ++_diagnostics.output_bounds_failures;
     } else {
-      ++_diagnostics.ineligible_source_consumes;
+      if (_diagnostics_enabled) ++_diagnostics.ineligible_source_consumes;
     }
-    ++_diagnostics.lost_rows;
-    ++_diagnostics.no_output_rows;
+    if (_diagnostics_enabled) ++_diagnostics.lost_rows;
+    if (_diagnostics_enabled) ++_diagnostics.no_output_rows;
     return none;
   }
 
-  if (status == FusionPairStatus::DroppedMismatch) ++_diagnostics.mismatch_rejections;
-  else if (status == FusionPairStatus::DroppedSkew) ++_diagnostics.skew_rejections;
-  else if (status == FusionPairStatus::InvalidClock) ++_diagnostics.invalid_clock_rejections;
-  if (status != FusionPairStatus::NeedMore) ++_diagnostics.pair_rejections;
+  if (_diagnostics_enabled) {
+    if (status == FusionPairStatus::DroppedMismatch) ++_diagnostics.mismatch_rejections;
+    else if (status == FusionPairStatus::DroppedSkew) ++_diagnostics.skew_rejections;
+    else if (status == FusionPairStatus::InvalidClock) ++_diagnostics.invalid_clock_rejections;
+  }
+  if (status != FusionPairStatus::NeedMore) if (_diagnostics_enabled) ++_diagnostics.pair_rejections;
   const auto *a_head = _a.front();
   const auto *b_head = _b.front();
   auto result = fallback(now, output, status != FusionPairStatus::NeedMore, process_a_epoch, process_b_epoch);
   if (result.output != FusionRuntimeOutput::None && status == FusionPairStatus::NeedMore)
-    ++_diagnostics.fallback_wait_expiries;
+    if (_diagnostics_enabled) ++_diagnostics.fallback_wait_expiries;
   if (result.output == FusionRuntimeOutput::None && status != FusionPairStatus::NeedMore && (a_head || b_head))
-    ++_diagnostics.fallback_without_eligible_source;
+    if (_diagnostics_enabled) ++_diagnostics.fallback_without_eligible_source;
   if (result.output == FusionRuntimeOutput::None) {
     if (status == FusionPairStatus::NeedMore) {
-      ++_diagnostics.idle_need_more_polls;
+      if (_diagnostics_enabled) ++_diagnostics.idle_need_more_polls;
     } else {
-      ++_diagnostics.lost_rows;
-      ++_diagnostics.no_output_rows;
+      if (_diagnostics_enabled) ++_diagnostics.lost_rows;
+      if (_diagnostics_enabled) ++_diagnostics.no_output_rows;
     }
   }
   return result;

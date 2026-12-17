@@ -53,6 +53,15 @@ struct FusionLineProcessResult {
   // Exact source pixel counts selected for the last fused overlap row.
   std::size_t selected_a_pixels = 0;
   std::size_t selected_b_pixels = 0;
+  float source_quality_a = 0.0f;
+  float source_quality_b = 0.0f;
+  bool source_quality_a_valid = false;
+  bool source_quality_b_valid = false;
+  float selected_fusion_quality = 0.0f;
+  float quality_gain = 0.0f;
+  // Percent of overlap regions where both source candidates pass all quality eligibility gates.
+  float both_usable_percent = 0.0f;
+  uint32_t quality_regions = 0;
 };
 
 // Processes one already-paired row. The output is the registered overlap, left-aligned at x=0.

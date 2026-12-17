@@ -41,6 +41,7 @@ public:
   // Number of output pixels currently selected from source 0 (A) or 1 (B).
   // The count reflects the selector's actual per-region decisions for its last row.
   std::size_t selected_pixels(int source) const noexcept;
+  float selected_quality_mean() const noexcept;
 
 private:
   struct RegionState {
@@ -52,6 +53,8 @@ private:
   SelectorOptions _options;
   std::size_t _width = 0;
   std::vector<RegionState> _regions;
+  double _last_selected_quality_sum = 0.0;
+  std::size_t _last_selected_quality_count = 0;
 };
 
 }  // namespace kp::fusion

@@ -157,7 +157,9 @@ FallbackPolicy::Stopped stopped_of(wsdr::RxGaveUp g) {
 }
 }  // namespace
 
-Radio::Radio(FrameSink frames, LineSink lines) : _gate(std::move(frames)), _line_sink(std::move(lines)) {}
+Radio::Radio(FrameSink frames, LineSink lines) : _gate(std::move(frames)), _line_sink(std::move(lines)) {
+  _gate.set_diagnostics_enabled(false);
+}
 
 Radio::~Radio() {
   diagnostic_finish("", nullptr);
@@ -964,6 +966,7 @@ void Radio::new_front_end(const Bank &b) {
     // The A/B antenna lanes share one RF tune but are decoded independently. Each FrontEnd owns
     // its own sync/flywheel/decoder; only completed RGB rows cross into the fusion queues.
     _fusion_context = std::make_shared<FusionDecodeContext>(_gate.sink());
+    _fusion_context->runtime.set_diagnostics_enabled(_diagnostic_active.load(std::memory_order_acquire));
     const auto context = _fusion_context;
     const FrameSink unused_frames = [](const Frame &) {};
     _fe = std::make_shared<FrontEnd>(b.fs, b.shift_hz, unused_frames, o, _picture.load(),
@@ -1470,6 +1473,7 @@ void Radio::fusion_loop() {
   std::shared_ptr<FusionDecodeContext> current;
   double busy = 0;
   int64_t t0 = now_ms();
+  bool diagnostic_was_active = false;
   auto publish_load = [&](int64_t now) {
     if (now - t0 < 1000) return;
     if (cores.look()) _cores_back++;
@@ -1486,6 +1490,22 @@ void Radio::fusion_loop() {
     t0 = now;
   };
   while (!_stop) {
+    const bool diagnostic_active_now = _diagnostic_active.load(std::memory_order_acquire);
+    if (diagnostic_active_now && !diagnostic_was_active) {
+      _gate.reset_diagnostics();
+      _gate.set_diagnostics_enabled(true);
+      if (current) {
+        current->runtime.reset_diagnostics();
+        current->assembler.reset_diagnostics();
+      }
+    } else if (!diagnostic_active_now && diagnostic_was_active) {
+      _gate.set_diagnostics_enabled(false);
+      if (current) {
+        current->runtime.set_diagnostics_enabled(false);
+        current->assembler.set_diagnostics_enabled(false);
+      }
+    }
+    diagnostic_was_active = diagnostic_active_now;
     FusionWork work;
     if (!_fusionq.pop(work, 200, _stop)) {
       // As with the decoder lanes, inactivity is a zero-load sample, not a reason to
@@ -1497,13 +1517,20 @@ void Radio::fusion_loop() {
     if (work.context != current) {
       if (current) current->assembler.reset();
       current = work.context;
+      if (current) {
+        const bool capture_active = _diagnostic_active.load(std::memory_order_acquire);
+        current->runtime.set_diagnostics_enabled(capture_active);
+        current->assembler.set_diagnostics_enabled(capture_active);
+      }
     }
     if (current && current->active.load(std::memory_order_acquire)) {
       if (work.gap) _gate.gap(now_ms());
       const double now_s = std::chrono::duration<double>(
           std::chrono::steady_clock::now().time_since_epoch()).count();
+      current->assembler.set_diagnostics_enabled(_diagnostic_active.load(std::memory_order_acquire));
       for (int rows = 0; rows < 16; ++rows) {
         fusion::FusionRuntimeResult result{};
+        current->runtime.set_diagnostics_enabled(_diagnostic_active.load(std::memory_order_acquire));
         const bool time_fusion = _diagnostic_active.load(std::memory_order_acquire);
         if (time_fusion) _diagnostic_timing_producers.fetch_add(1, std::memory_order_seq_cst);
         if (time_fusion && _diagnostic_active.load(std::memory_order_acquire)) {
@@ -1521,6 +1548,7 @@ void Radio::fusion_loop() {
         if (result.output == fusion::FusionRuntimeOutput::None) break;
         const PictureOpts picture = _picture.load(std::memory_order_relaxed);
         bool pushed = false;
+        current->assembler.set_diagnostics_enabled(_diagnostic_active.load(std::memory_order_acquire));
         const bool time_output = _diagnostic_active.load(std::memory_order_acquire);
         if (time_output) _diagnostic_timing_producers.fetch_add(1, std::memory_order_seq_cst);
         if (time_output && _diagnostic_active.load(std::memory_order_acquire)) {
@@ -1541,19 +1569,21 @@ void Radio::fusion_loop() {
       if (t - _fusion_status_t_ms >= 250) {
         FusionStatus snapshot;
         snapshot.active = true;
-        snapshot.queue_depth_a = current->runtime.queue_depth_a();
-        snapshot.queue_depth_b = current->runtime.queue_depth_b();
-        snapshot.overflow_a = current->runtime.overflow_a();
-        snapshot.overflow_b = current->runtime.overflow_b();
-        snapshot.queue_high_water_a = current->runtime.queue_high_water_a();
-        snapshot.queue_high_water_b = current->runtime.queue_high_water_b();
-        snapshot.last_overflow_time_a_ns = current->runtime.last_overflow_time_a_ns();
-        snapshot.last_overflow_time_b_ns = current->runtime.last_overflow_time_b_ns();
         snapshot.clock_state = current->runtime.clock_lock_status(now_s).state;
         snapshot.diagnostics = current->runtime.diagnostics();
-        snapshot.assembler = current->assembler.diagnostics();
-        snapshot.frame_gate_forwarded = _gate.forwarded();
-        snapshot.frame_gate_hidden = _gate.hidden();
+        if (_diagnostic_active.load(std::memory_order_acquire)) {
+          snapshot.queue_depth_a = current->runtime.queue_depth_a();
+          snapshot.queue_depth_b = current->runtime.queue_depth_b();
+          snapshot.overflow_a = current->runtime.overflow_a();
+          snapshot.overflow_b = current->runtime.overflow_b();
+          snapshot.queue_high_water_a = current->runtime.queue_high_water_a();
+          snapshot.queue_high_water_b = current->runtime.queue_high_water_b();
+          snapshot.last_overflow_time_a_ns = current->runtime.last_overflow_time_a_ns();
+          snapshot.last_overflow_time_b_ns = current->runtime.last_overflow_time_b_ns();
+          snapshot.assembler = current->assembler.diagnostics();
+          snapshot.frame_gate_forwarded = _gate.forwarded();
+          snapshot.frame_gate_hidden = _gate.hidden();
+        }
         {
           std::lock_guard<std::mutex> l(_m);
           _fusion_status = snapshot;

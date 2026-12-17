@@ -51,6 +51,10 @@ struct FusionRuntimeDiagnostics {
   // Rolling one-second output contribution, refreshed on every process() call.
   uint64_t window_a_pixels = 0;
   uint64_t window_b_pixels = 0;
+  double window_quality_a_sum = 0.0, window_quality_b_sum = 0.0, window_quality_gain_sum = 0.0;
+  uint64_t window_quality_a_samples = 0, window_quality_b_samples = 0, window_quality_gain_samples = 0;
+  double window_both_usable_percent_sum = 0.0;
+  uint64_t window_both_usable_samples = 0;
   // no_output_rows is retained as a compatibility alias for real lost rows (not idle polls).
   uint64_t no_output_rows = 0;
   uint64_t lost_rows = 0;
@@ -78,6 +82,7 @@ struct FusionRuntimeDiagnostics {
   double last_clock_offset_s = 0;
   double last_clock_drift_ppm = 0;
   double last_clock_uncertainty_s = 0;
+  bool last_clock_uncertainty_valid = false;
   uint64_t clock_observations = 0;
   uint64_t clock_rejections = 0;
   bool last_registration_valid = false;
@@ -107,6 +112,12 @@ class FusionLineRuntime {
   FusionRuntimeResult process(double now_seconds, std::span<uint32_t> output) noexcept;
 
   const FusionRuntimeDiagnostics &diagnostics() const noexcept { return _diagnostics; }
+  void reset_diagnostics() noexcept;
+  void set_diagnostics_enabled(bool enabled) noexcept {
+    _diagnostics_enabled.store(enabled, std::memory_order_relaxed);
+    _a.set_diagnostics_enabled(enabled);
+    _b.set_diagnostics_enabled(enabled);
+  }
   FusionClockLockStatus clock_lock_status(double now_seconds) noexcept { return _live_clock.status(now_seconds); }
   size_t queue_depth_a() const noexcept { return _a.size(); }
   size_t queue_depth_b() const noexcept { return _b.size(); }
@@ -128,6 +139,10 @@ class FusionLineRuntime {
     int64_t slot = -1;
     uint64_t a_pixels = 0;
     uint64_t b_pixels = 0;
+    double quality_a_sum = 0.0, quality_b_sum = 0.0, quality_gain_sum = 0.0;
+    uint64_t quality_a_samples = 0, quality_b_samples = 0, quality_gain_samples = 0;
+    double both_usable_percent_sum = 0.0;
+    uint64_t both_usable_samples = 0;
   };
 
   struct Candidate {
@@ -143,6 +158,7 @@ class FusionLineRuntime {
   bool hold_previous_row(const FusionRuntimeResult &next_row, double now,
                          std::span<uint32_t> output, FusionRuntimeResult &held) noexcept;
   void record_contribution(double now_seconds, uint64_t a_pixels, uint64_t b_pixels) noexcept;
+  void record_quality(double now_seconds, const FusionLineProcessResult &result) noexcept;
   bool copy_candidate(const Candidate &candidate, std::span<uint32_t> output,
                       FusionRuntimeResult &result, FusionRuntimeOutput source) noexcept;
   FusionRuntimeResult fallback(double now, std::span<uint32_t> output,
@@ -175,6 +191,8 @@ class FusionLineRuntime {
   int _output_next_row = 0;
   uint64_t _output_input_generation = 0;
   FusionRuntimeDiagnostics _diagnostics{};
+  // Set by the fusion worker; detailed counters are dormant outside explicit capture.
+  std::atomic<bool> _diagnostics_enabled{true};
 };
 
 }  // namespace kp::fusion

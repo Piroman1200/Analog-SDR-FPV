@@ -134,6 +134,23 @@ bool register_score_and_fuse_pair(const FusionLinePair &pair,
     return false;
   result.selected_a_pixels = selector.selected_pixels(0);
   result.selected_b_pixels = selector.selected_pixels(1);
+  double sum_a = 0.0, sum_b = 0.0;
+  std::size_t count_a = 0, count_b = 0, both = 0;
+  for (std::size_t i = 0; i < regions; ++i) {
+    const auto &qa = workspace.scores_a[i];
+    const auto &qb = workspace.scores_b[i];
+    if (qa.eligible) { sum_a += qa.score; ++count_a; }
+    if (qb.eligible) { sum_b += qb.score; ++count_b; }
+    if (qa.eligible && qb.eligible) ++both;
+  }
+  result.quality_regions = static_cast<uint32_t>(regions);
+  result.source_quality_a_valid = count_a > 0;
+  result.source_quality_b_valid = count_b > 0;
+  result.source_quality_a = count_a ? static_cast<float>(sum_a / static_cast<double>(count_a)) : 0.0f;
+  result.source_quality_b = count_b ? static_cast<float>(sum_b / static_cast<double>(count_b)) : 0.0f;
+  result.selected_fusion_quality = selector.selected_quality_mean();
+  result.quality_gain = result.selected_fusion_quality - std::max(result.source_quality_a, result.source_quality_b);
+  result.both_usable_percent = regions ? static_cast<float>(100.0 * static_cast<double>(both) / static_cast<double>(regions)) : 0.0f;
 
   result.valid = true;
   result.output_width = static_cast<int>(width);

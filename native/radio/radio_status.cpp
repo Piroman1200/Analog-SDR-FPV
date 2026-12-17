@@ -112,74 +112,86 @@ std::string Radio::status_json() {
   const auto &fd = _fusion_status.diagnostics;
   o << ",\"fusion\":{\"active\":" << (_fusion_status.active ? "true" : "false")
     << ",\"clock_state\":" << jstr(fusion_clock_state)
-    << ",\"queue_a\":" << _fusion_status.queue_depth_a << ",\"queue_b\":" << _fusion_status.queue_depth_b
-    << ",\"queue_high_water_a\":" << _fusion_status.queue_high_water_a
-    << ",\"queue_high_water_b\":" << _fusion_status.queue_high_water_b
-    << ",\"overflow_a\":" << _fusion_status.overflow_a << ",\"overflow_b\":" << _fusion_status.overflow_b
-    << ",\"last_overflow_time_a_ns\":" << _fusion_status.last_overflow_time_a_ns
-    << ",\"last_overflow_time_b_ns\":" << _fusion_status.last_overflow_time_b_ns
-    << ",\"overflow_time_clock\":\"native_steady_clock_epoch_ns\""
-    << ",\"counter_scope\":\"since_fusion_runtime_start\""
-    << ",\"fused_rows\":" << fd.fused_rows << ",\"fallback_a_rows\":" << fd.fallback_a_rows
-    << ",\"fallback_b_rows\":" << fd.fallback_b_rows
-    << ",\"fused_a_pixels\":" << fd.fused_a_pixels << ",\"fused_b_pixels\":" << fd.fused_b_pixels
-    << ",\"fallback_a_pixels\":" << fd.fallback_a_pixels << ",\"fallback_b_pixels\":" << fd.fallback_b_pixels
-    << ",\"window_a_pixels\":" << fd.window_a_pixels << ",\"window_b_pixels\":" << fd.window_b_pixels
-    << ",\"contribution_window_ms\":1000,\"no_output_rows\":" << fd.no_output_rows
-    << ",\"lost_rows\":" << fd.lost_rows
-    << ",\"idle_need_more_polls\":" << fd.idle_need_more_polls
-    << ",\"invalid_process_calls\":" << fd.invalid_process_calls
-    << ",\"epoch_change_drops\":" << fd.epoch_change_drops
-    << ",\"ineligible_source_consumes\":" << fd.ineligible_source_consumes
-    << ",\"consume_pair_failures\":" << fd.consume_pair_failures
-    << ",\"output_bounds_failures\":" << fd.output_bounds_failures
-    << ",\"held_rows\":" << fd.held_rows
-    << ",\"fallback_wait_expiries\":" << fd.fallback_wait_expiries
-    << ",\"fallback_without_eligible_source\":" << fd.fallback_without_eligible_source
-    << ",\"stale_fallback_rejections\":" << fd.stale_fallback_rejections
-    << ",\"holdover_rejections\":" << fd.holdover_rejections
-    << ",\"pair_rejections\":" << fd.pair_rejections
-    << ",\"skew_rejections\":" << fd.skew_rejections
-    << ",\"mismatch_rejections\":" << fd.mismatch_rejections
-    << ",\"invalid_clock_rejections\":" << fd.invalid_clock_rejections
-    << ",\"registration_rejections\":" << fd.registration_rejections
-    << ",\"registration_fallbacks\":" << fd.registration_fallbacks
+    << ",\"window_a_pixels\":" << fd.window_a_pixels
+    << ",\"window_b_pixels\":" << fd.window_b_pixels
+    << ",\"contribution_window_ms\":1000"
     << ",\"pair_skew_us\":" << num(fd.last_pair_skew_s * 1e6)
-    << ",\"maximum_pair_skew_us\":" << num(fd.maximum_absolute_pair_skew_s * 1e6)
-    << ",\"pair_age_a_ms\":" << num(fd.last_pair_age_a_s * 1e3)
-    << ",\"pair_age_b_ms\":" << num(fd.last_pair_age_b_s * 1e3)
-    << ",\"clock_offset_us\":" << num(fd.last_clock_offset_s * 1e6)
-    << ",\"clock_drift_ppm\":" << num(fd.last_clock_drift_ppm)
-    << ",\"clock_uncertainty_valid\":" << (fd.clock_observations > 0 && std::isfinite(fd.last_clock_uncertainty_s) ? "true" : "false")
+    << ",\"clock_uncertainty_valid\":" << (fd.last_clock_uncertainty_valid && std::isfinite(fd.last_clock_uncertainty_s) ? "true" : "false")
     << ",\"clock_uncertainty_us\":" << num(fd.last_clock_uncertainty_s * 1e6)
-    << ",\"clock_observations\":" << fd.clock_observations
-    << ",\"clock_rejections\":" << fd.clock_rejections
     << ",\"registration_valid\":" << (fd.last_registration_valid ? "true" : "false")
     << ",\"registration_confidence\":" << num(fd.last_registration_confidence)
-    << ",\"registration_confidence_scope\":\"last_registration_observation\""
-    << ",\"registration_error\":" << num(fd.last_registration_error)
-    << ",\"assembler_accepted_rows\":" << _fusion_status.assembler.accepted_rows
-    << ",\"assembler_rejected_rows\":" << _fusion_status.assembler.rejected_rows
-    << ",\"assembler_invalid_rows\":" << _fusion_status.assembler.invalid_rows
-    << ",\"assembler_field_start_rejections\":" << _fusion_status.assembler.field_start_rejections
-    << ",\"assembler_row_order_rejections\":" << _fusion_status.assembler.row_order_rejections
-    << ",\"assembler_published_batches\":" << _fusion_status.assembler.published_batches
-    << ",\"assembler_completed_fields\":" << _fusion_status.assembler.completed_fields
-    << ",\"assembler_aborted_fields\":" << _fusion_status.assembler.aborted_fields
-    << ",\"assembler_filled_rows\":" << _fusion_status.assembler.filled_rows
-    << ",\"assembler_gap_1\":" << _fusion_status.assembler.gap_1
-    << ",\"assembler_gap_2\":" << _fusion_status.assembler.gap_2
-    << ",\"assembler_gap_3_5\":" << _fusion_status.assembler.gap_3_5
-    << ",\"assembler_gap_6_plus\":" << _fusion_status.assembler.gap_6_plus
-    << ",\"assembler_last_gap_expected\":" << _fusion_status.assembler.last_gap_expected
-    << ",\"assembler_last_gap_received\":" << _fusion_status.assembler.last_gap_received
-    << ",\"assembler_last_gap_previous_output\":" << _fusion_status.assembler.last_gap_previous_output
-    << ",\"assembler_last_gap_current_output\":" << _fusion_status.assembler.last_gap_current_output
-    << ",\"assembler_active_rows\":" << _fusion_status.assembler.active_rows
-    << ",\"assembler_waiting_for_row_zero\":" << (_fusion_status.assembler.waiting_for_row_zero ? "true" : "false")
-    << ",\"assembler_last_reject\":" << _fusion_status.assembler.last_reject
-    << ",\"frame_gate_forwarded\":" << _fusion_status.frame_gate_forwarded
-    << ",\"frame_gate_hidden\":" << _fusion_status.frame_gate_hidden << "}";
+    << ",\"quality_window_ms\":1000"
+    << ",\"source_quality_a_valid\":" << (fd.window_quality_a_samples > 0 ? "true" : "false")
+    << ",\"source_quality_b_valid\":" << (fd.window_quality_b_samples > 0 ? "true" : "false")
+    << ",\"source_quality_a\":" << num(fd.window_quality_a_samples ? fd.window_quality_a_sum / static_cast<double>(fd.window_quality_a_samples) : 0.0)
+    << ",\"source_quality_b\":" << num(fd.window_quality_b_samples ? fd.window_quality_b_sum / static_cast<double>(fd.window_quality_b_samples) : 0.0)
+    << ",\"quality_gain\":" << num(fd.window_quality_gain_samples ? fd.window_quality_gain_sum / static_cast<double>(fd.window_quality_gain_samples) : 0.0)
+    << ",\"both_usable_percent\":" << num(fd.window_both_usable_samples ? fd.window_both_usable_percent_sum / static_cast<double>(fd.window_both_usable_samples) : 0.0)
+    << ",\"quality_samples\":" << fd.window_quality_gain_samples
+    << ",\"both_usable_samples\":" << fd.window_both_usable_samples << "}";
+  if (_diagnostic_active.load(std::memory_order_acquire)) {
+    o << ",\"fusion_diagnostics\":{"
+      << "\"queue_a\":" << _fusion_status.queue_depth_a << ",\"queue_b\":" << _fusion_status.queue_depth_b
+      << ",\"queue_high_water_a\":" << _fusion_status.queue_high_water_a
+      << ",\"queue_high_water_b\":" << _fusion_status.queue_high_water_b
+      << ",\"overflow_a\":" << _fusion_status.overflow_a << ",\"overflow_b\":" << _fusion_status.overflow_b
+      << ",\"last_overflow_time_a_ns\":" << _fusion_status.last_overflow_time_a_ns
+      << ",\"last_overflow_time_b_ns\":" << _fusion_status.last_overflow_time_b_ns
+      << ",\"overflow_time_clock\":\"native_steady_clock_epoch_ns\""
+      << ",\"counter_scope\":\"since_diagnostic_capture_start\""
+      << ",\"fused_rows\":" << fd.fused_rows << ",\"fallback_a_rows\":" << fd.fallback_a_rows
+      << ",\"fallback_b_rows\":" << fd.fallback_b_rows
+      << ",\"fused_a_pixels\":" << fd.fused_a_pixels << ",\"fused_b_pixels\":" << fd.fused_b_pixels
+      << ",\"fallback_a_pixels\":" << fd.fallback_a_pixels << ",\"fallback_b_pixels\":" << fd.fallback_b_pixels
+      << ",\"no_output_rows\":" << fd.no_output_rows << ",\"lost_rows\":" << fd.lost_rows
+      << ",\"idle_need_more_polls\":" << fd.idle_need_more_polls
+      << ",\"invalid_process_calls\":" << fd.invalid_process_calls
+      << ",\"epoch_change_drops\":" << fd.epoch_change_drops
+      << ",\"ineligible_source_consumes\":" << fd.ineligible_source_consumes
+      << ",\"consume_pair_failures\":" << fd.consume_pair_failures
+      << ",\"output_bounds_failures\":" << fd.output_bounds_failures
+      << ",\"held_rows\":" << fd.held_rows
+      << ",\"fallback_wait_expiries\":" << fd.fallback_wait_expiries
+      << ",\"fallback_without_eligible_source\":" << fd.fallback_without_eligible_source
+      << ",\"stale_fallback_rejections\":" << fd.stale_fallback_rejections
+      << ",\"holdover_rejections\":" << fd.holdover_rejections
+      << ",\"pair_rejections\":" << fd.pair_rejections
+      << ",\"skew_rejections\":" << fd.skew_rejections
+      << ",\"mismatch_rejections\":" << fd.mismatch_rejections
+      << ",\"invalid_clock_rejections\":" << fd.invalid_clock_rejections
+      << ",\"registration_rejections\":" << fd.registration_rejections
+      << ",\"registration_fallbacks\":" << fd.registration_fallbacks
+      << ",\"maximum_pair_skew_us\":" << num(fd.maximum_absolute_pair_skew_s * 1e6)
+      << ",\"pair_age_a_ms\":" << num(fd.last_pair_age_a_s * 1e3)
+      << ",\"pair_age_b_ms\":" << num(fd.last_pair_age_b_s * 1e3)
+      << ",\"clock_offset_us\":" << num(fd.last_clock_offset_s * 1e6)
+      << ",\"clock_drift_ppm\":" << num(fd.last_clock_drift_ppm)
+      << ",\"clock_observations\":" << fd.clock_observations
+      << ",\"clock_rejections\":" << fd.clock_rejections
+      << ",\"registration_error\":" << num(fd.last_registration_error)
+      << ",\"assembler_accepted_rows\":" << _fusion_status.assembler.accepted_rows
+      << ",\"assembler_rejected_rows\":" << _fusion_status.assembler.rejected_rows
+      << ",\"assembler_invalid_rows\":" << _fusion_status.assembler.invalid_rows
+      << ",\"assembler_field_start_rejections\":" << _fusion_status.assembler.field_start_rejections
+      << ",\"assembler_row_order_rejections\":" << _fusion_status.assembler.row_order_rejections
+      << ",\"assembler_published_batches\":" << _fusion_status.assembler.published_batches
+      << ",\"assembler_completed_fields\":" << _fusion_status.assembler.completed_fields
+      << ",\"assembler_aborted_fields\":" << _fusion_status.assembler.aborted_fields
+      << ",\"assembler_filled_rows\":" << _fusion_status.assembler.filled_rows
+      << ",\"assembler_gap_1\":" << _fusion_status.assembler.gap_1
+      << ",\"assembler_gap_2\":" << _fusion_status.assembler.gap_2
+      << ",\"assembler_gap_3_5\":" << _fusion_status.assembler.gap_3_5
+      << ",\"assembler_gap_6_plus\":" << _fusion_status.assembler.gap_6_plus
+      << ",\"assembler_last_gap_expected\":" << _fusion_status.assembler.last_gap_expected
+      << ",\"assembler_last_gap_received\":" << _fusion_status.assembler.last_gap_received
+      << ",\"assembler_last_gap_previous_output\":" << _fusion_status.assembler.last_gap_previous_output
+      << ",\"assembler_last_gap_current_output\":" << _fusion_status.assembler.last_gap_current_output
+      << ",\"assembler_active_rows\":" << _fusion_status.assembler.active_rows
+      << ",\"assembler_waiting_for_row_zero\":" << (_fusion_status.assembler.waiting_for_row_zero ? "true" : "false")
+      << ",\"assembler_last_reject\":" << _fusion_status.assembler.last_reject
+      << ",\"frame_gate_forwarded\":" << _fusion_status.frame_gate_forwarded
+      << ",\"frame_gate_hidden\":" << _fusion_status.frame_gate_hidden << "}";
+  }
   if (_diagnostic_active.load(std::memory_order_acquire)) {
     o << ",\"diagnostic_stage_timing\":{"
       << "\"dsp_demod\":" << _diagnostic_dsp_demod.json()

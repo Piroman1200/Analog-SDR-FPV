@@ -79,9 +79,11 @@ bool test_contribution_counts_for_a_only_b_only_and_balanced() {
   balanced.reset();
   if (!check(balanced.fuse({a, qa, all}, {b, qb, all}, output),
              "equal-quality selector call succeeds")) return false;
-  return check(balanced.selected_pixels(0) == width / 2 &&
-               balanced.selected_pixels(1) == width / 2,
-               "equal-quality regions are balanced instead of always selecting A");
+  if (!check(balanced.selected_pixels(0) == width / 2 &&
+             balanced.selected_pixels(1) == width / 2,
+             "equal-quality regions are balanced instead of always selecting A")) return false;
+  return check(std::abs(balanced.selected_quality_mean() - 0.5f) < 1e-6f,
+               "selected fusion quality averages actual selected region scores");
 }
 
 bool test_eligibility_and_invalid_quality() {
