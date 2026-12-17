@@ -636,6 +636,8 @@ JNIEXPORT jstring JNICALL Java_com_fpvdroid_app_Native_finishOpticalMeasurement(
     value += latest.low_snr ? "true" : "false";
     value += ",\"unstablePlateau\":";
     value += latest.unstable_plateau ? "true" : "false";
+    value += ",\"multipleCrossings\":";
+    value += latest.multiple_crossings ? "true" : "false";
     value += ",\"ambiguous\":";
     value += latest.ambiguous ? "true}" : "false}";
     return value;
