@@ -82,6 +82,7 @@ struct FusionRuntimeDiagnostics {
   double last_clock_offset_s = 0;
   double last_clock_drift_ppm = 0;
   double last_clock_uncertainty_s = 0;
+  bool last_clock_uncertainty_valid = false;
   uint64_t clock_observations = 0;
   uint64_t clock_rejections = 0;
   bool last_registration_valid = false;
