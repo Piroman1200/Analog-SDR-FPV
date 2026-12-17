@@ -400,6 +400,7 @@ private:
   DiagnosticStageTiming _diagnostic_decoder_line_a, _diagnostic_decoder_line_b;
   DiagnosticStageTiming _diagnostic_fusion, _diagnostic_frame_output;
   DiagnosticQueueStats _diagnostic_bank_queue, _diagnostic_decode_queue;
+  DiagnosticQueueStats _diagnostic_fusion_queue_a, _diagnostic_fusion_queue_b;
   std::atomic<uint64_t> _diagnostic_bank_dropped{0};
   std::atomic<uint64_t> _diagnostic_decode_dropped_a{0}, _diagnostic_decode_dropped_b{0};
   std::atomic<bool> _diagnostic_active{false};
