@@ -327,6 +327,7 @@ private:
   int64_t _diagnostic_first_sample_ns = 0, _diagnostic_last_sample_ns = 0, _diagnostic_last_sample_period_ns = 0;
   std::atomic<uint32_t> _diagnostic_producers{0};
   std::atomic<uint32_t> _diagnostic_timing_producers{0};
+  DiagnosticStageTiming _diagnostic_dsp_demod;
   DiagnosticStageTiming _diagnostic_decoder_a, _diagnostic_decoder_b;
   DiagnosticStageTiming _diagnostic_decoder_line_a, _diagnostic_decoder_line_b;
   DiagnosticStageTiming _diagnostic_fusion, _diagnostic_frame_output;
