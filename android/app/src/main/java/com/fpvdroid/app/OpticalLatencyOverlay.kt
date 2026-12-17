@@ -41,6 +41,7 @@ internal class OpticalLatencyOverlay(
     private val onStartMeasurement: () -> Boolean,
     private val onAbortMeasurement: () -> Unit,
     private val onFinishMeasurement: () -> String,
+    private val onReadDisplayLatency: () -> String,
     private val onExit: () -> Unit,
     private val onExportLatency: (startedAtWallClockMs: Long, mode: String, resultJson: String, telemetryJsonl: String?) -> Unit,
     private val onFrameCommit: (white: Boolean, requestTimeNs: Long, frameTimeNs: Long, presentationTimeNs: Long, presentFence: Boolean) -> Unit,
@@ -283,11 +284,31 @@ internal class OpticalLatencyOverlay(
             if (full?.optBoolean("valid") != true && fullObserved < 16) add("full-frame path timed $fullObserved/16 transitions")
             if (isEmpty()) add("the optical sequence did not produce a unique correlation peak")
         }
+        val displayLatency = try { JSONObject(onReadDisplayLatency()) } catch (_: Exception) { JSONObject() }
+        val displayTop = displayLatency.optDouble("shown_top_ms", 0.0)
+        val displayBottom = displayLatency.optDouble("shown_bottom_ms", 0.0)
+        val expectedTop = displayLatency.optDouble("expected_top_ms", 0.0)
+        val expectedBottom = displayLatency.optDouble("expected_bottom_ms", 0.0)
+        val displayFrontBuffer = displayLatency.optBoolean("front")
+        val displayRefresh = displayLatency.optDouble("refresh_hz", 0.0)
+        val receivedPresentationSummary = when {
+            displayTop > 0.0 && displayBottom > 0.0 ->
+                "Received video SurfaceView → display (concurrent ~1 s window): display-reported shown top %.1f ms, bottom %.1f ms%s."
+                    .format(java.util.Locale.US, displayTop, displayBottom,
+                        if (displayRefresh > 0) " at %.1f Hz".format(java.util.Locale.US, displayRefresh) else "")
+            expectedTop > 0.0 && expectedBottom > 0.0 ->
+                "Received video SurfaceView → display (concurrent ~1 s window): compositor/front-buffer estimate top %.1f ms, bottom %.1f ms%s; no per-frame displayed timestamp was available."
+                    .format(java.util.Locale.US, expectedTop, expectedBottom,
+                        if (displayFrontBuffer) " (front-buffer mode)" else "")
+            else ->
+                "Received video SurfaceView → display: unavailable in the concurrent latency window; no display-reported frame timestamp was available."
+        }
         captureSummary = buildString {
             append(if (accepted) "Run accepted ($completed completed).\n" else "Run rejected. " + failureReasons.joinToString("; ") + ".\n")
             append(metric("First changed row (line-quantized)", first, firstObserved)).append('\n')
             append(metric("Full frame (two opposite-parity fields)", full, fullObserved)).append('\n')
             append(metric("Paired first/full average", average, minOf(firstObserved, fullObserved))).append('\n')
+            append(receivedPresentationSummary).append('\n')
             append("Full frame is about one video frame later than first change (PAL 40 ms, NTSC 33 ms). Compare a first-visible-change camera count with First changed row. Both end at the decoder line timestamp, not at display of the received picture.\n")
             val timestampSource = if (lastResultUsedPresentFence == true)
                 "SurfaceFlinger present-fence timestamp (compositor presentation proxy)"
