@@ -105,35 +105,42 @@ bool source_switches_keep_one_logical_field_contiguous() {
                "continue next field across independent decoder identity");
 }
 
-bool reject_gaps_duplicates_and_mid_field_stream_generation_changes() {
+bool mid_field_acquisition_and_identity_changes_recover_without_mixing() {
   kp::fusion::FusionFieldAssembler assembler;
   assembler.prepare(4);
   std::array<uint32_t, 4> pixels{};
-  kp::FrameSink sink = [](const kp::Frame &) {};
-  if (!check(!assembler.push(row(1), pixels.data(), sink), "do not start from a partial field")) return false;
-  if (!check(assembler.push(row(0), pixels.data(), sink), "start at row zero")) return false;
-  auto duplicate_zero = row(0, false, 999);
-  duplicate_zero.decoder_generation++;
-  if (!check(!assembler.push(duplicate_zero, pixels.data(), sink),
-             "reject duplicate row zero with unchanged field parity")) return false;
-  if (!check(!assembler.push(row(1), pixels.data(), sink),
-             "do not resume after duplicate row zero tore the field")) return false;
-  auto next_field = row(0, false, 8);
-  next_field.field_parity = 1;
-  if (!check(assembler.push(next_field, pixels.data(), sink),
-             "restart cleanly at the next opposite-parity field")) return false;
-  auto changed = next_field;
-  changed.picture_row = 1;
-  changed.input_generation++;
-  if (!check(!assembler.push(changed, pixels.data(), sink),
-             "reject input stream generation change mid-field")) return false;
-  if (!check(!assembler.push(row(1, false, 8), pixels.data(), sink),
-             "do not resume the old field after a mid-field generation change")) return false;
-  const auto &diag = assembler.diagnostics();
-  return check(diag.accepted_rows == 2 && diag.rejected_rows == 5 &&
-               diag.field_start_rejections == 4 && diag.row_order_rejections == 1 &&
-               diag.invalid_rows == 0 && diag.aborted_fields == 2 && diag.last_reject == 2,
-               "assembly diagnostics classify field-start and row-order rejection causes");
+  std::vector<std::vector<uint32_t>> snapshots;
+  kp::FrameSink sink = [&](const kp::Frame &f) {
+    const auto *p = reinterpret_cast<const uint32_t *>(f.data);
+    snapshots.emplace_back(p, p + static_cast<size_t>(f.width) * f.height);
+  };
+
+  pixels.fill(0xff111111u);
+  if (!check(assembler.push(row(5), pixels.data(), sink), "start acquisition at a mid-field row")) return false;
+  if (!check(assembler.next_row() == 6 && assembler.diagnostics().filled_rows == 5,
+             "seed the missing field prefix from the first valid row")) return false;
+  if (!check(assembler.diagnostics().field_start_rejections == 0,
+             "mid-field acquisition is not rejected")) return false;
+  for (int i = 6; i < 242; ++i) {
+    pixels.fill(0xff000000u | static_cast<uint32_t>(i));
+    if (!check(assembler.push(row(i), pixels.data(), sink), "finish field after mid-field acquisition")) return false;
+  }
+  if (!check(assembler.diagnostics().completed_fields == 1 && snapshots.size() == 8,
+             "a complete field is published after mid-field acquisition")) return false;
+  if (!check(snapshots.front()[0] == 0xff111111u && snapshots.front()[4 * 10] == 0xff111111u,
+             "unseen prefix contains only the new field's first row, never old-field pixels")) return false;
+
+  auto next = row(7, false, 8);
+  next.field_parity = 1;
+  pixels.fill(0xff222222u);
+  if (!check(assembler.push(next, pixels.data(), sink),
+             "accept a parity/field identity transition that arrives mid-field")) return false;
+  if (!check(assembler.next_row() == 8 && assembler.diagnostics().aborted_fields == 0,
+             "completed previous field is not counted as an abort")) return false;
+  if (!check(assembler.diagnostics().filled_rows == 12,
+             "new identity seeds its own seven-row prefix")) return false;
+  return check(snapshots.back()[4 * 12] == 0xff222222u,
+               "identity transition prefix is populated from the new field");
 }
 
 bool early_clean_boundary_counts_the_previous_partial_field_as_aborted() {
@@ -402,7 +409,7 @@ bool parity_change_mid_field_aborts() {
 int main() {
   if (!field_strips_match_decoder_batching_and_timestamps() ||
       !source_switches_keep_one_logical_field_contiguous() ||
-      !reject_gaps_duplicates_and_mid_field_stream_generation_changes() ||
+      !mid_field_acquisition_and_identity_changes_recover_without_mixing() ||
       !early_clean_boundary_counts_the_previous_partial_field_as_aborted() ||
       !malformed_row_aborts_partial_field_and_requires_clean_restart() ||
       !pal_uses_full_height_and_nine_batched_strips() ||
