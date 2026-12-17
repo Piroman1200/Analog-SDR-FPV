@@ -208,6 +208,7 @@ bool Radio::diagnostic_start() {
   }
   _diagnostic_dropped.store(0, std::memory_order_relaxed);
   _diagnostic_dropped_bytes.store(0, std::memory_order_relaxed);
+  _diagnostic_dsp_demod.reset();
   _diagnostic_decoder_a.reset();
   _diagnostic_decoder_b.reset();
   _diagnostic_bank_queue.reset();
@@ -714,7 +715,24 @@ void Radio::dsp_loop() {
       }
     }
     switch (mode) {
-    case Mode::Watch: kind == Kind::Hdz ? handle_watch_hdz(b) : handle_watch(b); break;
+    case Mode::Watch:
+      if (kind == Kind::Hdz) {
+        handle_watch_hdz(b);
+      } else {
+        const bool time_dsp = _diagnostic_active.load(std::memory_order_acquire);
+        if (time_dsp) _diagnostic_timing_producers.fetch_add(1, std::memory_order_seq_cst);
+        if (time_dsp && _diagnostic_active.load(std::memory_order_acquire)) {
+          const auto stage_start = std::chrono::steady_clock::now();
+          handle_watch(b);
+          const uint64_t elapsed_ns = static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(
+              std::chrono::steady_clock::now() - stage_start).count());
+          _diagnostic_dsp_demod.record(elapsed_ns, diagnostic_cpu_core());
+        } else {
+          handle_watch(b);
+        }
+        if (time_dsp) _diagnostic_timing_producers.fetch_sub(1, std::memory_order_seq_cst);
+      }
+      break;
     case Mode::Scan: handle_scan(b); break;
     case Mode::Sweep: handle_sweep(b); break;
     case Mode::Test: handle_test(b); break;
