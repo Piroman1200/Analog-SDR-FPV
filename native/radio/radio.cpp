@@ -7,7 +7,7 @@
 #include <cstring>
 #include <sstream>
 #include <stdexcept>
-#include <cstdio>
+#include <cstdio>\n#if defined(__linux__)\n#include <sys/resource.h>\n#endif
 #if defined(__linux__)
 #include <sched.h>
 #include <unistd.h>
@@ -162,7 +162,106 @@ Radio::~Radio() {
 }
 
 namespace {
-uint64_t diagnostic_available_memory_bytes() {
+bool read_proc_kib_value(const char *key, uint64_t &bytes) {
+  FILE *status = std::fopen("/proc/self/status", "r");
+  if (!status) return false;
+  char line[256];
+  bool found = false;
+  while (std::fgets(line, sizeof(line), status)) {
+    unsigned long long kib = 0;
+    if (std::sscanf(line, key, &kib) == 1) {
+      bytes = static_cast<uint64_t>(kib) * 1024ULL;
+      found = true;
+      break;
+    }
+  }
+  std::fclose(status);
+  return found;
+}
+
+bool read_numeric_file(const std::string &path, uint64_t &value) {
+  FILE *file = std::fopen(path.c_str(), "r");
+  if (!file) return false;
+  char text[128]{};
+  const bool read = std::fgets(text, sizeof(text), file) != nullptr;
+  std::fclose(file);
+  if (!read || text[0] == '-' || text[0] == '\\0' || text[0] == 'm') return false;
+  char *end = nullptr;
+  const unsigned long long parsed = std::strtoull(text, &end, 10);
+  if (end == text) return false;
+  value = static_cast<uint64_t>(parsed);
+  return true;
+}
+
+bool read_cgroup_memory_budget(uint64_t &limit, uint64_t &usage) {
+  FILE *groups = std::fopen("/proc/self/cgroup", "r");
+  if (!groups) return false;
+  char line[1024];
+  std::string v2_path;
+  std::string v1_path;
+  while (std::fgets(line, sizeof(line), groups)) {
+    char *first = std::strchr(line, ':');
+    if (!first) continue;
+    char *second = std::strchr(first + 1, ':');
+    if (!second) continue;
+    *second = '\\0';
+    const std::string controllers(first + 1);
+    std::string path(second + 1);
+    while (!path.empty() && (path.back() == '\\n' || path.back() == '\\r')) path.pop_back();
+    if (controllers.empty()) v2_path = path;
+    else if (controllers.find("memory") != std::string::npos) v1_path = path;
+  }
+  std::fclose(groups);
+
+  // cgroup v2: the process's own memory.max/current includes its descendants.
+  if (!v2_path.empty() && v2_path.find("..") == std::string::npos) {
+    const std::string root = "/sys/fs/cgroup" + v2_path;
+    if (read_numeric_file(root + "/memory.max", limit) &&
+        read_numeric_file(root + "/memory.current", usage) && limit > usage) return true;
+  }
+  // cgroup v1 is mounted at different locations across Android/Linux distributions.
+  if (!v1_path.empty() && v1_path.find("..") == std::string::npos) {
+    const std::string suffix = v1_path + "/memory.limit_in_bytes";
+    const std::string usage_suffix = v1_path + "/memory.usage_in_bytes";
+    for (const std::string &root : {std::string("/sys/fs/cgroup/memory"),
+                                    std::string("/dev/memcg"),
+                                    std::string("/sys/fs/cgroup")}) {
+      uint64_t candidate_limit = 0, candidate_usage = 0;
+      if (read_numeric_file(root + suffix, candidate_limit) &&
+          read_numeric_file(root + usage_suffix, candidate_usage) &&
+          candidate_limit > candidate_usage && candidate_limit < (1ULL << 60)) {
+        limit = candidate_limit;
+        usage = candidate_usage;
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+uint64_t diagnostic_process_memory_budget_bytes() {
+  uint64_t virtual_bytes = 0;
+  if (!read_proc_kib_value("VmSize: %llu kB", virtual_bytes)) return 0;
+
+  uint64_t budget = UINT64_MAX;
+  bool has_process_limit = false;
+  struct rlimit address_limit {};
+  if (::getrlimit(RLIMIT_AS, &address_limit) == 0 && address_limit.rlim_cur != RLIM_INFINITY) {
+    const uint64_t limit = static_cast<uint64_t>(address_limit.rlim_cur);
+    if (limit <= virtual_bytes) return 0;
+    budget = std::min(budget, limit - virtual_bytes);
+    has_process_limit = true;
+  }
+
+  uint64_t cgroup_limit = 0, cgroup_usage = 0;
+  if (read_cgroup_memory_budget(cgroup_limit, cgroup_usage)) {
+    budget = std::min(budget, cgroup_limit - cgroup_usage);
+    has_process_limit = true;
+  }
+  // Fail closed when the OS exposes no finite per-process/cgroup budget. System-wide
+  // MemAvailable alone cannot establish that this app may commit another multi-GB buffer.
+  if (!has_process_limit) return 0;
+
   FILE *meminfo = std::fopen("/proc/meminfo", "r");
   if (!meminfo) return 0;
   char line[256];
@@ -171,7 +270,8 @@ uint64_t diagnostic_available_memory_bytes() {
     if (std::sscanf(line, "MemAvailable: %llu kB", &available_kib) == 1) break;
   }
   std::fclose(meminfo);
-  return static_cast<uint64_t>(available_kib) * 1024ULL;
+  if (available_kib == 0) return 0;
+  return std::min(budget, static_cast<uint64_t>(available_kib) * 1024ULL);
 }
 }  // namespace
 
@@ -189,7 +289,11 @@ bool Radio::diagnostic_start() {
   // Refuse before capture unless the complete ten-second maximum-rate buffer plus a 256 MiB
   // operating margin is available. The capture itself never grows or reallocates this vector.
   constexpr uint64_t kMemorySafetyMargin = 256ULL * 1024ULL * 1024ULL;
-  if (diagnostic_available_memory_bytes() < kDiagnosticCapacityBytes + kMemorySafetyMargin) return false;
+  #if defined(__linux__)
+  if (diagnostic_process_memory_budget_bytes() < kDiagnosticCapacityBytes + kMemorySafetyMargin) return false;
+#else
+  return false;  // no verified process memory budget is available on this platform
+#endif
   try {
     std::vector<uint8_t> fresh;
     // resize value-initializes and touches the complete buffer before the recording trigger. The
