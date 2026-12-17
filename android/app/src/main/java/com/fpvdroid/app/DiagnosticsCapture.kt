@@ -3,6 +3,8 @@ package com.fpvdroid.app
 import org.json.JSONException
 import org.json.JSONObject
 import java.io.File
+import android.os.Environment
+import android.os.StatFs
 
 /**
  * Explicitly triggered ten-second diagnostic session. There is deliberately no rolling history:
@@ -168,8 +170,18 @@ internal object DiagnosticsSession {
         val capture = DiagnosticsCapture(durationNanos = durationNanos)
         workHandler.post {
             try {
+                val rawCapacityBytes = 40_000_000L * 8L * 10L + 48_829L * 64L + 32L * 1024L * 1024L
+                val cacheAvailable = StatFs(appContext.cacheDir.absolutePath).availableBytes
+                val downloadsPath = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+                val downloadsAvailable = StatFs(downloadsPath.absolutePath).availableBytes
+                if (cacheAvailable < rawCapacityBytes + 64L * 1024L * 1024L ||
+                    downloadsAvailable < rawCapacityBytes + 64L * 1024L * 1024L) {
+                    notifyUser("Insufficient free storage for a complete ten-second diagnostic capture")
+                    finishWorker(thread)
+                    return@post
+                }
                 if (!diagnosticStart()) {
-                    notifyUser("Connect the receiver before capturing diagnostics")
+                    notifyUser("Connect the receiver or free memory for the complete ten-second raw capture")
                     finishWorker(thread)
                     return@post
                 }
