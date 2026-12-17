@@ -112,6 +112,7 @@ class FusionLineRuntime {
   FusionRuntimeResult process(double now_seconds, std::span<uint32_t> output) noexcept;
 
   const FusionRuntimeDiagnostics &diagnostics() const noexcept { return _diagnostics; }
+  void reset_diagnostics() noexcept;
   void set_diagnostics_enabled(bool enabled) noexcept {
     _diagnostics_enabled = enabled;
     _a.set_diagnostics_enabled(enabled);
