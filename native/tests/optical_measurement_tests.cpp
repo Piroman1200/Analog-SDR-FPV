@@ -46,7 +46,7 @@ Run run(const Scene &sc) {
       s.row_completion_time_s = now + 50e-6;
       const double transition_elapsed = next ? now - (at[next - 1] + sc.delay_s) : 1.0;
       const double ramp = sc.ramp_s > 0 ? std::clamp(transition_elapsed / sc.ramp_s, 0.0, 1.0) : 1.0;
-      const double flicker = sc.flicker * std::sin(2.0 * 3.141592653589793 * 25.0 * now);
+      const double flicker = sc.flicker * std::sin(2.0 * 3.141592653589793 * 10.0 * now);
       for (int b = 0; b < 32; ++b) {
         const bool inside = sc.target && r >= 60 && r < 220 && b >= 8 && b < 24;
         const double target_level = white ? sc.light : sc.dark;
@@ -100,7 +100,7 @@ bool characterizes_transitions() {
   const bool low_ok = low.accepted && low.s.first_pixel.latest.valid &&
                       low.s.first_pixel.latest.low_snr;
   Scene flicker;
-  flicker.flicker = 50;
+  flicker.flicker = 80;
   const Run flick = run(flicker);
   const bool flicker_ok = flick.accepted && flick.s.first_pixel.latest.valid &&
                           flick.s.first_pixel.latest.departure_ms > 0 &&
