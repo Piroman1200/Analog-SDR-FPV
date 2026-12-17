@@ -361,15 +361,15 @@ class DiagnosticsSessionLifecycleTest {
             diagnosticStart = { starts.incrementAndGet(); "ok" },
             status = { "{}" },
             latency = { "{}" },
-            diagnosticFinish = { path -> finishes.incrementAndGet(); if (path.isNotEmpty()) File(path).writeBytes(byteArrayOf(1, 2, 3)); 3L },
-            diagnosticSummary = { """{"sample_count":3,"actual_sample_duration_ns":5000000000,"payload_bytes":3,"framed_bytes":3,"lossless":true}""" },
+            diagnosticFinish = { path -> finishes.incrementAndGet(); if (path.isNotEmpty()) File(path).writeBytes(ByteArray(72)); 72L },
+            diagnosticSummary = { """{"sample_count":1,"actual_sample_duration_ns":5000000000,"payload_bytes":8,"framed_bytes":72,"record_count":1,"complete":true,"lossless":true}""" },
             droppedBanks = { 0L },
             droppedBytes = { 0L },
             sequenceGaps = { 0L },
             log = {},
             durationNanos = 1L,
             pollIntervalMillis = 5L,
-            publishArchive = { _, rawFile, rawSummary, _, _, _ -> assertEquals(3L, rawFile.length()); assertTrue(rawSummary.contains("sample_count")); publishes.incrementAndGet(); completed.countDown(); "test.zip" },
+            publishArchive = { _, rawFile, rawSummary, _, _, _ -> assertEquals(72L, rawFile.length()); assertTrue(rawSummary.contains("sample_count")); publishes.incrementAndGet(); completed.countDown(); "test.zip" },
             elapsedRealtimeNanos = { testClock.getAndAdd(50_000_000L) },
         ))
 
