@@ -93,7 +93,7 @@ interface Engine {
     fun record(seconds: Double, prefix: String)
     /** Start a fresh ten-second packed dongle-bank capture; false when the radio is not open. */
     fun diagnosticStart(): Boolean = false
-    /** Stop and return framed packed Bank.data records captured since diagnosticStart(). */
+    /** Stop and dump the complete RAM-staged capture to rawPath after the ten-second window; returns bytes written or -1. */
     fun diagnosticFinish(rawPath: String): Long = -1L
     fun diagnosticDropped(): Long = 0L
     fun diagnosticDroppedBytes(): Long = 0L
