@@ -1583,23 +1583,21 @@ void Radio::fusion_loop() {
         if (time_fusion) _diagnostic_timing_producers.fetch_sub(1, std::memory_order_seq_cst);
         if (result.output == fusion::FusionRuntimeOutput::None) break;
         const PictureOpts picture = _picture.load(std::memory_order_relaxed);
-        bool pushed = false;
         current->assembler.set_diagnostics_enabled(_diagnostic_active.load(std::memory_order_acquire));
         const bool time_output = _diagnostic_active.load(std::memory_order_acquire);
         if (time_output) _diagnostic_timing_producers.fetch_add(1, std::memory_order_seq_cst);
         if (time_output && _diagnostic_active.load(std::memory_order_acquire)) {
           const auto stage_start = std::chrono::steady_clock::now();
-          pushed = current->assembler.push(result, current->output.data(), current->output_sink,
-                                            picture.strips, picture.smooth_lines);
+          current->assembler.push(result, current->output.data(), current->output_sink,
+                                  picture.strips, picture.smooth_lines);
           const uint64_t elapsed_ns = static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(
               std::chrono::steady_clock::now() - stage_start).count());
           _diagnostic_frame_output.record(elapsed_ns, diagnostic_cpu_core());
         } else {
-          pushed = current->assembler.push(result, current->output.data(), current->output_sink,
-                                            picture.strips, picture.smooth_lines);
+          current->assembler.push(result, current->output.data(), current->output_sink,
+                                  picture.strips, picture.smooth_lines);
         }
         if (time_output) _diagnostic_timing_producers.fetch_sub(1, std::memory_order_seq_cst);
-        if (!pushed) _gate.gap(now_ms());
       }
       const int64_t t = now_ms();
       if (t - _fusion_status_t_ms >= 250) {

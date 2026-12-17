@@ -96,7 +96,7 @@ struct FusionRuntimeDiagnostics {
 // released, so a concurrent decoder restart cannot publish a stale fused row.
 class FusionLineRuntime {
  public:
-  static constexpr std::size_t kQueueCapacity = 8;
+  static constexpr std::size_t kQueueCapacity = 32;
 
   explicit FusionLineRuntime(FusionClockCalibration a_to_b,
                              FusionRuntimeConfig config = {});
