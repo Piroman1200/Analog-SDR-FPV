@@ -227,6 +227,7 @@ internal class OpticalLatencyOverlay(
         val result = try { JSONObject(onFinishMeasurement()) } catch (_: Exception) { JSONObject() }
         val first = result.optJSONObject("firstChangedRow")
         val full = result.optJSONObject("fullFrame")
+        val average = result.optJSONObject("pairedAverage")
         val stats = result.optJSONObject("stats")
         val firstObserved = stats?.optInt("firstObservations") ?: 0
         val fullObserved = stats?.optInt("fullObservations") ?: 0
@@ -270,6 +271,7 @@ internal class OpticalLatencyOverlay(
             append(if (accepted) "Run accepted ($completed completed).\n" else "Run rejected. " + failureReasons.joinToString("; ") + ".\n")
             append(metric("First changed row (line-quantized)", first, firstObserved)).append('\n')
             append(metric("Full frame (two opposite-parity fields)", full, fullObserved)).append('\n')
+            append(metric("Paired first/full average", average, minOf(firstObserved, fullObserved))).append('\n')
             append("Full frame is about one video frame later than first change (PAL 40 ms, NTSC 33 ms). Compare a first-visible-change camera count with First changed row. Both end at the decoder line timestamp, not at display of the received picture.\n")
             val timestampSource = if (lastResultUsedPresentFence == true)
                 "SurfaceFlinger present-fence timestamp (compositor presentation proxy)"
