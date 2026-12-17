@@ -62,12 +62,12 @@ internal object DiagnosticZipExporter {
             .put("telemetry_clock", "Android SystemClock.elapsedRealtimeNanos; monotonic nanoseconds")
             .put("dongle_clock", "C++ std::chrono::steady_clock; monotonic nanoseconds in its own clock domain")
             .put("telemetry_schema", "JSONL: one timestamped status/latency sample per line, plus one capture summary event")
-            .put("dongle_output_format", "SDFP v1 framed packed Bank.data records; little-endian 64-byte header followed by payload")
+            .put("dongle_output_format", "SDFP v2 framed packed Bank.data records; little-endian 64-byte header followed by payload")
             .put("dongle_output_header", JSONObject()
                 .put("magic_ascii", "SDFP")
-                .put("version", 1)
+                .put("version", 2)
                 .put("header_bytes", 64)
-                .put("fields", "magic:u32,version:u16,header_bytes:u16,payload_bytes:u32,generation:u32,sequence:u64,sampled_steady_ns:i64,sample_rate_hz:f64,hardware_centre_hz:f64,carrier_shift_hz:f64,gain_db:f32,flags:u32")
+                .put("fields", "magic:u32,version:u16,header_bytes:u16,payload_bytes:u32,generation:u32,sequence:u64,first_sample_steady_ns:i64,sample_rate_hz:f64,hardware_centre_hz:f64,carrier_shift_hz:f64,gain_db:f32,flags:u32")
                 .put("flags", JSONObject().put("bit_0", "generation or sequence discontinuity from previous saved bank")))
             .put("telemetry_sample_count", snapshot.sampleCount)
             .put("telemetry_dropped_samples", snapshot.droppedSamples)
@@ -180,8 +180,8 @@ internal object DiagnosticZipExporter {
         - telemetry.jsonl: one JSON object per status/latency sample, timestamped with Android elapsedRealtimeNanos,
           followed by a diagnostic_capture_summary event.
         - dongle-output.bin: consecutive SDFP v1 records. Each record starts with a 64-byte little-endian
-          header: magic "SDFP", version, header length, payload length, stream generation, bank sequence,
-          sampled std::chrono::steady_clock timestamp, sample rate, hardware centre, carrier shift, gain and
+          header: magic "SDFP", version 2, header length, payload length, stream generation, bank sequence,
+          first-retained-sample std::chrono::steady_clock timestamp, sample rate, hardware centre, carrier shift, gain and
           flags (bit 0 marks a generation/sequence discontinuity). The header is followed by exact packed
           Bank.data bytes.
         - README.txt: this document.
