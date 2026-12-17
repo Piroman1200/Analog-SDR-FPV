@@ -92,7 +92,7 @@ bool characterizes_transitions() {
   const Run slow = run(ramp);
   const auto &m = slow.s.first_pixel.latest;
   const bool slow_ok = slow.accepted && m.valid && m.departure_ms > 0 &&
-                       m.settled_ms > m.departure_ms && m.contrast > 100;
+                       m.settled_ms > m.departure_ms && m.contrast > 100 && m.slow_ramp;
   Scene noisy;
   noisy.dark = 100;
   noisy.light = 108;
