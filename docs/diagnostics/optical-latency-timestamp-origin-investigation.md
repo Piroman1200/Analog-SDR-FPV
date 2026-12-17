@@ -40,25 +40,33 @@ A second possible contribution is queue residence time between bank callback, DS
 
 ## Proposed solution
 
-### 1. Instrument the timestamp chain without changing scheduling
+### 1. Bounded host-pipeline instrumentation — implemented (17 December 2026)
 
-Record monotonic timestamps and sample identity at these boundaries:
+The existing optical line-capture gate now enables host timing at these boundaries:
 
-- bank callback entry (`steady_clock`);
-- `BankMeta::end_us` and its documented clock/origin semantics;
-- bank enqueue and DSP dequeue;
-- decode enqueue and decoder consumption;
-- discriminator block end;
-- computed source-line time;
-- row completion time;
-- line-sink callback entry;
-- renderer submission and Android presentation/fence completion, where available.
+- bank callback entry (`steady_clock`), bank enqueue and DSP dequeue;
+- discriminator demodulation start/completion;
+- decode-queue enqueue/dequeue and decoder start;
+- completed-line callback entry, before quality-statistics work;
+- decoder PLL line-grid sample coordinate, source-line estimate and row-completion estimate.
 
-For every event, retain bank generation/sequence and sample-coordinate information so that queue residence and timestamp-origin error can be separated. Keep instrumentation bounded and opt-in; do not log per sample or introduce blocking I/O in the receiver callback.
+The trace carries bank generation/sequence and the decoder's sample-grid coordinate. The bank identity is explicitly the **emitting bank**: a comb-filtered row can be emitted while processing a later block than the block containing its source samples. Do not treat it as the source-bank identity. All host timestamps are monotonic nanoseconds in the same `steady_clock` domain; source-line and row-completion values remain source-time estimates in seconds.
 
-### 2. Calibrate the timestamp mapping
+The optical JSON exposes the raw timestamps. Queue and service intervals can be derived without conflating them:
 
-The adapter field's semantics are now verified as described above. The remaining task is to measure how `end5 - target5` maps to the host `steady_clock` callback timeline and to the actual IQ sample interval. Correlate bank sequence/generation, sample count and callback timestamps against a controlled source; do not infer a transport constant from the field name or the optical result.
+- bank queue residence: `dspDequeueNs - bankEnqueueNs`;
+- receiver callback/copy-to-enqueue interval: `bankEnqueueNs - bankCallbackNs`;
+- demod service: `demodCompleteNs - demodStartNs`;
+- decode queue residence: `decodeDequeueNs - decodeEnqueueNs`;
+- decoder-to-line-observer interval: `lineCallbackNs - decodeStartNs`.
+
+Timing collection is opt-in and follows the existing optical line-capture gate. The receiver callback still performs no per-sample logging, heap allocation or blocking I/O. Bank generation/sequence are retained even when timing is disabled; zero timestamps mean that boundary was not instrumented for that block. Android target-transition/presentation events remain separate and are not paired with a decoder row.
+
+The deterministic capture-bridge test verifies metadata propagation and timestamp ordering. This validates transport of the trace, not the physical accuracy of the source-time estimate.
+
+### 2. Calibrate the timestamp mapping — outstanding
+
+The adapter field's semantics are verified as described above. The remaining task is to measure how `end5 - target5` maps to the host `steady_clock` callback timeline and to the actual IQ sample interval. The new trace quantifies host callback-to-enqueue and queue/service intervals, but callback entry is still the first host boundary: it cannot by itself reveal how long the USB transfer and adapter scheduling took before the callback. Correlate bank generation/sequence, sample count and callback timestamps against a controlled physical source or add a trustworthy adapter clock mapping; do not infer a transport constant from the field name or optical result.
 
 Convert callback, queue, DSP/decode and row events into one monotonic clock domain with explicit units and documented origins. Where the adapter cannot provide a sample-acquisition timestamp, estimate callback-to-sample offset only from a measured/calibrated quantity, expose its uncertainty, and mark the optical result unavailable when the offset cannot be bounded tightly enough. Do not silently subtract an assumed USB latency.
 
@@ -81,7 +89,7 @@ Use the high-speed-camera reference with visible/recorded target transition and 
 - The meaning, units and clock origin of every timestamp in the path are documented.
 - Measured callback/transport offset is quantified independently; no unverified constant is introduced.
 - Instrumentation demonstrates whether the approximately 35.8 ms discrepancy is in source-time origin, queue residence, decoder processing or a mismatch in physical measurement boundaries.
-- Unit tests cover timestamp conversion and source-time/queue-time separation; full-frame opposite-parity content validation is covered by PR #195.
+- Unit tests cover trace metadata propagation and monotonic event ordering; calibrated source-time conversion remains outstanding until a trustworthy source-clock mapping exists. Full-frame opposite-parity content validation is covered by PR #195.
 - Repeated hardware comparisons use identical optical boundaries and report uncertainty.
 - No claim of corrected physical display latency is made from decoder timestamps alone.
 
