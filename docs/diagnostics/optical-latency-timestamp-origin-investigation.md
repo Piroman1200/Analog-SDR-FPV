@@ -60,7 +60,7 @@ The optical JSON exposes the raw timestamps. Queue and service intervals can be 
 - decode queue residence: `decodeDequeueNs - decodeEnqueueNs`;
 - decoder-to-line-observer interval: `lineCallbackNs - decodeStartNs`.
 
-Timing collection is opt-in and follows the existing optical line-capture gate. The receiver callback still performs no per-sample logging, heap allocation or blocking I/O. Bank generation/sequence are retained even when timing is disabled; zero timestamps mean that boundary was not instrumented for that block. Android target-transition/presentation events remain separate and are not paired with a decoder row.
+Timing collection is opt-in and follows the existing optical line-capture gate. The instrumentation adds no per-sample logging, heap allocation or blocking I/O to the existing receiver callback. Bank generation/sequence are retained even when timing is disabled; zero timestamps mean that boundary was not instrumented for that block. Android target-transition/presentation events remain separate and are not paired with a decoder row.
 
 The deterministic capture-bridge test verifies metadata propagation and timestamp ordering. This validates transport of the trace, not the physical accuracy of the source-time estimate.
 
