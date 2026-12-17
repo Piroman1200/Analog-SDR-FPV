@@ -227,9 +227,9 @@ void OpticalMeasurement::analyze(OpticalCorrelationResult &first, OpticalCorrela
         const size_t k = cell(f, r);
         if (_start[k] <= 0) continue;
         const double dt = _start[k] - at;
-        if (dt > 0.25) break;
+        if (dt > 0.12) break;
         if (dt >= -0.10 && dt < -0.025) before_values.push_back(value[k]);
-        if (dt >= 0.12) after_values.push_back(value[k]);
+        if (dt >= 0.08) after_values.push_back(value[k]);
       }
       if (before_values.size() < 2 || after_values.size() < 2) continue;
       const double before = median_copy(before_values);
@@ -245,7 +245,7 @@ void OpticalMeasurement::analyze(OpticalCorrelationResult &first, OpticalCorrela
       for (int f = lo; f < fields; ++f) {
         const size_t k = cell(f, r);
         if (_start[k] <= 0 || _start[k] < at - 0.025) continue;
-        if (_start[k] > at + 0.25) break;
+        if (_start[k] > at + 0.12) break;
         const double progress = (value[k] - before) * sign;
         if (!found_departure && progress >= departure_threshold) {
           transition_departures.push_back((_start[k] - T) * 1000.0);
