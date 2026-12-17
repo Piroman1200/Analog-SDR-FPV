@@ -440,11 +440,29 @@ bool ineligible_matched_pair_uses_held_previous_row() {
                "matched ineligible pair emits the previous row instead of a hole");
 }
 
+bool test_diagnostic_counters_are_dormant_but_live_contribution_remains() {
+  kp::fusion::FusionLineRuntime runtime({0.001, 0.0, 0.0, 0.0001, true});
+  runtime.set_diagnostics_enabled(false);
+  std::array<uint32_t, 720> pixels{}, output{};
+  pixels.fill(0x00112233u);
+  if (!check(runtime.push_b(line(pixels, 0.001, 0.0012, 0), 0.0012), "enqueue B row with diagnostics disabled")) return false;
+  runtime.process(0.002, output);
+  const auto fallback = runtime.process(0.005, output);
+  const auto &diag = runtime.diagnostics();
+  return check(fallback.output == kp::fusion::FusionRuntimeOutput::SingleB,
+               "single-source fallback still runs with diagnostics disabled") &&
+         check(diag.fallback_b_rows == 0 && diag.fallback_wait_expiries == 0,
+               "comprehensive runtime counters stay dormant outside capture") &&
+         check(diag.window_b_pixels == 720,
+               "simple rolling output contribution remains available outside capture");
+}
+
 }  // namespace
 
 int main() {
   if (!test_generation_guarded_queue_pop_rejects_restart_race() ||
       !test_wait_then_single_source_fallback() ||
+      !test_diagnostic_counters_are_dormant_but_live_contribution_remains() ||
       !test_fallback_keeps_one_source_for_the_remaining_field() ||
       !test_fallback_can_change_lane_only_at_the_exact_next_row() ||
       !test_fallback_recovers_after_missing_row_at_next_field_boundary() ||
