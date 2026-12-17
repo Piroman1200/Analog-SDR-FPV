@@ -286,13 +286,15 @@ internal object DiagnosticsSession {
         cpuRoot.listFiles { file -> file.name.matches(Regex("cpu\\d+")) }
             ?.sortedBy { it.name.removePrefix("cpu").toIntOrNull() ?: Int.MAX_VALUE }
             ?.forEach { core ->
-                val khz = runCatching {
-                    java.io.File(core, "cpufreq/scaling_cur_freq").readText().trim().toLong()
+                fun readFrequency(name: String): Long? = runCatching {
+                    java.io.File(core, "cpufreq/$name").readText().trim().toLong()
                 }.getOrNull()
                 cpuFrequencies.put(
                     JSONObject()
                         .put("core", core.name.removePrefix("cpu").toIntOrNull() ?: JSONObject.NULL)
-                        .put("current_frequency_khz", khz ?: JSONObject.NULL)
+                        .put("current_frequency_khz", readFrequency("scaling_cur_freq") ?: JSONObject.NULL)
+                        .put("minimum_frequency_khz", readFrequency("scaling_min_freq") ?: JSONObject.NULL)
+                        .put("maximum_frequency_khz", readFrequency("scaling_max_freq") ?: JSONObject.NULL)
                 )
             }
 
