@@ -230,7 +230,7 @@ internal object DiagnosticZipExporter {
         capture clips sample-aligned bank payloads to the ten-second monotonic-time window. The RTL8812BU
         stream format carries 8 bytes per sample (both spatial receive paths packed into one word), with
         8192 samples per 64 KiB bank and a maximum 40 MS/s rate. The resulting raw-payload upper bound is
-        3.2 GB for five seconds; framed bank headers and a 32 MiB metadata margin are added to the reserved
+        1.6 GB for five seconds; framed bank headers and a 32 MiB metadata margin are added to the reserved
         capacity. Before capture, native code checks MemAvailable and reserves the full capacity plus a
         256 MiB safety margin. If that cannot be done, capture is rejected before it starts.
         
