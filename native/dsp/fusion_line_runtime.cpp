@@ -519,8 +519,10 @@ FusionRuntimeResult FusionLineRuntime::process(double now, std::span<uint32_t> o
     Candidate b = candidate(pair.b, now);
     const bool choose_a = a.valid && (!b.valid || a.common_completion_time >= b.common_completion_time);
     const Candidate &chosen = choose_a ? a : b;
-    _diagnostics.last_clock_offset_s = _a_to_b.offset_s;
-    _diagnostics.last_clock_drift_ppm = _a_to_b.drift_ppm;
+    if (_diagnostics_enabled) {
+      _diagnostics.last_clock_offset_s = _a_to_b.offset_s;
+      _diagnostics.last_clock_drift_ppm = _a_to_b.drift_ppm;
+    }
     _diagnostics.last_clock_uncertainty_s = _a_to_b.uncertainty_s;
     _diagnostics.last_pair_skew_s = pair.skew_s;
     if (_diagnostics_enabled) {
