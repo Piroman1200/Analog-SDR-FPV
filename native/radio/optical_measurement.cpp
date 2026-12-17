@@ -17,6 +17,20 @@ double median(std::vector<double> &v) {
   return v[v.size() / 2];
 }
 
+double median_copy(std::vector<double> v) {
+  if (v.empty()) return 0.0;
+  std::sort(v.begin(), v.end());
+  const size_t n = v.size();
+  return n % 2 ? v[n / 2] : (v[n / 2 - 1] + v[n / 2]) * 0.5;
+}
+
+double mad(const std::vector<double> &values, double center) {
+  std::vector<double> deviations;
+  deviations.reserve(values.size());
+  for (double value : values) deviations.push_back(std::abs(value - center));
+  return median_copy(std::move(deviations));
+}
+
 // Subtract a centred moving mean (in time) from x.
 void detrend(const std::vector<double> &t, std::vector<double> &x, std::vector<double> &sum) {
   const size_t n = x.size();
@@ -196,7 +210,7 @@ void OpticalMeasurement::analyze(OpticalCorrelationResult &first, OpticalCorrela
   if (rows.size() < 8) return;
 
   // 4. Time each transition: a row has changed when it passes halfway between its levels before and after.
-  std::vector<double> firsts, fulls, paired_averages;
+  std::vector<double> firsts, fulls, paired_averages;\n  std::vector<double> departures, settled, baseline_mads, plateau_mads, contrasts;
   for (size_t i = 1; i < _transitions.size(); ++i) {
     const double T = _transitions[i].t, at = T + delay, sign = _transitions[i].white ? 1 : -1;
     int lo = 0;
@@ -205,26 +219,40 @@ void OpticalMeasurement::analyze(OpticalCorrelationResult &first, OpticalCorrela
     std::vector<double> completed;  // per row: when its opposite-parity line has also arrived
     int usable = 0;
     for (int r : rows) {
-      double before = 0, after = 0;
-      int nb = 0, na = 0;
+      std::vector<double> before_values, after_values;
       for (int f = lo; f < fields; ++f) {
         const size_t k = cell(f, r);
         if (_start[k] <= 0) continue;
         const double dt = _start[k] - at;
         if (dt > 0.10) break;
-        if (dt >= -0.10 && dt < -0.025) { before += value[k]; ++nb; }
-        if (dt > 0.025) { after += value[k]; ++na; }
+        if (dt >= -0.10 && dt < -0.025) before_values.push_back(value[k]);
+        if (dt > 0.025) after_values.push_back(value[k]);
       }
-      if (!nb || !na) continue;
-      before /= nb;
-      after /= na;
-      if ((after - before) * sign < 2.0) continue;  // below the 8-bit noise floor: says nothing
+      if (before_values.size() < 2 || after_values.size() < 2) continue;
+      const double before = median_copy(before_values);
+      const double after = median_copy(after_values);
+      const double amplitude = (after - before) * sign;
+      if (amplitude < 2.0) continue;  // below the 8-bit noise floor: says nothing
+      const double baseline_noise = mad(before_values, before);
+      const double plateau_noise = mad(after_values, after);
+      const double departure_threshold = std::max(3.0 * baseline_noise, amplitude * 0.10);
+      const double settled_threshold = amplitude * 0.90;
       ++usable;
+      bool found_departure = false, found_settled = false;
       for (int f = lo; f < fields; ++f) {
         const size_t k = cell(f, r);
         if (_start[k] <= 0 || _start[k] < at - 0.025) continue;
         if (_start[k] > at + 0.10) break;
-        if ((value[k] - (before + after) / 2) * sign > 0) {
+        const double progress = (value[k] - before) * sign;
+        if (!found_departure && progress >= departure_threshold) {
+          departures.push_back((_start[k] - T) * 1000.0);
+          found_departure = true;
+        }
+        if (!found_settled && progress >= settled_threshold) {
+          settled.push_back((_start[k] - T) * 1000.0);
+          found_settled = true;
+        }
+        if (progress >= amplitude * 0.50) {
           onsets.push_back(_start[k]);
           // A row is complete once the adjacent field of the other parity has delivered it too.
           if (f + 1 < fields) {
@@ -236,6 +264,11 @@ void OpticalMeasurement::analyze(OpticalCorrelationResult &first, OpticalCorrela
           }
           break;
         }
+      }
+      if (found_departure && found_settled) {
+        baseline_mads.push_back(baseline_noise);
+        plateau_mads.push_back(plateau_noise);
+        contrasts.push_back(amplitude);
       }
     }
     const size_t need = (rows.size() * 9 + 9) / 10;
@@ -265,9 +298,21 @@ void OpticalMeasurement::analyze(OpticalCorrelationResult &first, OpticalCorrela
   finish(fulls, full);
   OpticalCorrelationResult average;
   finish(paired_averages, average);
-  average.agreement = first.agreement;
-  average.peak_margin = first.peak_margin;
-  average.ambiguous = first.ambiguous;
+  const auto summarize_quality = [&](OpticalCorrelationResult &out) {
+    out.agreement = first.agreement;
+    out.peak_margin = first.peak_margin;
+    out.ambiguous = first.ambiguous;
+    out.departure_ms = median_copy(departures);
+    out.settled_ms = median_copy(settled);
+    out.baseline_mad = median_copy(baseline_mads);
+    out.plateau_mad = median_copy(plateau_mads);
+    out.contrast = median_copy(contrasts);
+    out.low_snr = out.contrast > 0 && out.contrast < 6.0 * std::max(out.baseline_mad, out.plateau_mad);
+    out.unstable_plateau = out.contrast > 0 && out.plateau_mad > out.contrast * 0.20;
+  };
+  summarize_quality(first);
+  summarize_quality(full);
+  summarize_quality(average);
   // Preserve the average in the full result contract through analyze's caller.
   _last_average = average;
 }
