@@ -241,6 +241,13 @@ internal object DiagnosticsSession {
                             throw java.io.IOException("Could not dump the complete RAM-staged raw capture")
                         }
                         val rawSummary = diagnosticSummary()
+                        val rawSummaryObject = org.json.JSONObject(rawSummary)
+                        if (rawSummaryObject.optLong("framed_bytes", -1L) != rawByteCount ||
+                            rawSummaryObject.optLong("sample_count", 0L) <= 0L) {
+                            rawFile.delete()
+                            throw java.io.IOException("Raw capture summary does not match the dumped file")
+                        }
+                        val rawLossless = rawSummaryObject.optBoolean("lossless", false)
                         val bankDrops = runCatching(droppedBanks).getOrDefault(0L)
                         val byteDrops = runCatching(droppedBytes).getOrDefault(0L)
                         val gaps = runCatching(sequenceGaps).getOrDefault(0L)
@@ -259,10 +266,13 @@ internal object DiagnosticsSession {
                             )
                         log("diagnostics: verified $result ($rawByteCount raw bytes, $bankDrops dropped banks / $byteDrops omitted bytes, $gaps sequence gaps; raw summary $rawSummary)")
                         rawFile.delete()
+                        val captureIncomplete = !rawLossless || bankDrops > 0L || byteDrops > 0L || gaps > 0L
                         if (internalTelemetryPath == null) {
-                            notifyUser("Saved $result; internal telemetry copy failed")
+                            notifyUser(if (captureIncomplete) "Saved $result; raw capture is INCOMPLETE; internal telemetry copy failed"
+                                else "Saved $result; internal telemetry copy failed")
                         } else {
-                            notifyUser("Saved $result and internal telemetry copy")
+                            notifyUser(if (captureIncomplete) "Saved $result; raw capture is INCOMPLETE"
+                                else "Saved $result and internal telemetry copy")
                         }
                     } catch (e: Exception) {
                         log("diagnostics: ZIP export failed ($e)")
