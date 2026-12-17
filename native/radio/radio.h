@@ -326,15 +326,15 @@ private:
   mutable std::mutex _diagnostic_m;
   // wifi-sdr Stream8822b: 8 raw bytes per sample (both 12-bit RX paths packed in one word),
   // 8192 samples per 64 KiB bank, maximum supported rate 40 MS/s.
-  static constexpr uint64_t kDiagnosticDurationNs = 10'000'000'000ULL;
+  static constexpr uint64_t kDiagnosticDurationNs = 5'000'000'000ULL;
   static constexpr uint64_t kDiagnosticMaxSampleRate = 40'000'000ULL;
   static constexpr uint64_t kDiagnosticBytesPerSample = 8ULL;
   static constexpr uint64_t kDiagnosticMaxBankSamples = 8192ULL;
   static constexpr uint64_t kDiagnosticHeaderBytes = 64ULL;
   static constexpr uint64_t kDiagnosticMaxBanks =
-      (kDiagnosticMaxSampleRate * 10ULL + kDiagnosticMaxBankSamples - 1) / kDiagnosticMaxBankSamples;
+      (kDiagnosticMaxSampleRate * 5ULL + kDiagnosticMaxBankSamples - 1) / kDiagnosticMaxBankSamples;
   static constexpr size_t kDiagnosticCapacityBytes = static_cast<size_t>(
-      kDiagnosticMaxSampleRate * kDiagnosticBytesPerSample * 10ULL +
+      kDiagnosticMaxSampleRate * kDiagnosticBytesPerSample * 5ULL +
       kDiagnosticMaxBanks * kDiagnosticHeaderBytes + 32ULL * 1024ULL * 1024ULL);
   std::vector<uint8_t> _diagnostic_bytes;  // fully sized/touched before trigger; no writer during capture
   size_t _diagnostic_size = 0;
