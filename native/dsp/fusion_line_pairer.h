@@ -74,13 +74,17 @@ class FusionLineQueue {
     // Decoder callbacks are ordered. Reject time regressions within one runtime generation:
     // otherwise the pairer can mistake an old row for the oldest pending row and discard good data.
     if (_producer_has_time && line.source_line_time_estimate < _producer_last_source_time) {
-      _invalid.fetch_add(1, std::memory_order_relaxed);
-      if (_diagnostics_enabled.load(std::memory_order_relaxed)) _source_time_regressions.fetch_add(1, std::memory_order_relaxed);
+      if (_diagnostics_enabled.load(std::memory_order_relaxed)) {
+        _invalid.fetch_add(1, std::memory_order_relaxed);
+        _source_time_regressions.fetch_add(1, std::memory_order_relaxed);
+      }
       return false;
     }
     if (_producer_has_time && line.row_completion_time_estimate < _producer_last_completion_time) {
-      _invalid.fetch_add(1, std::memory_order_relaxed);
-      if (_diagnostics_enabled.load(std::memory_order_relaxed)) _completion_time_regressions.fetch_add(1, std::memory_order_relaxed);
+      if (_diagnostics_enabled.load(std::memory_order_relaxed)) {
+        _invalid.fetch_add(1, std::memory_order_relaxed);
+        _completion_time_regressions.fetch_add(1, std::memory_order_relaxed);
+      }
       return false;
     }
     // Track every valid callback, including rows rejected for capacity, so a later callback
