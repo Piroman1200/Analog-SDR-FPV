@@ -309,15 +309,8 @@ std::string Radio::diagnostic_start(int mode) {
   if (was_active) {
     const int64_t stopped_ns = std::chrono::duration_cast<std::chrono::nanoseconds>(
         std::chrono::steady_clock::now().time_since_epoch()).count();
-    const int mode = _diagnostic_mode.load(std::memory_order_relaxed);
-    const int64_t deadline_ns = _diagnostic_end_ns.load(std::memory_order_relaxed);
-    if (mode == 0 && deadline_ns > 0 && stopped_ns >= deadline_ns) {
-      _diagnostic_end_ns.store(deadline_ns, std::memory_order_relaxed);
-      _diagnostic_stop_reason.store(1, std::memory_order_relaxed);
-    } else {
-      _diagnostic_end_ns.store(stopped_ns, std::memory_order_relaxed);
-      _diagnostic_stop_reason.store(4, std::memory_order_relaxed);
-    }
+    _diagnostic_end_ns.store(stopped_ns, std::memory_order_relaxed);
+    _diagnostic_stop_reason.store(4, std::memory_order_relaxed);
   }
   while (_diagnostic_producers.load(std::memory_order_seq_cst) != 0 ||
          _diagnostic_timing_producers.load(std::memory_order_seq_cst) != 0)
@@ -411,8 +404,15 @@ bool Radio::diagnostic_finish(const std::string &path, uint64_t *written_bytes) 
   if (was_active) {
     const int64_t stopped_ns = std::chrono::duration_cast<std::chrono::nanoseconds>(
         std::chrono::steady_clock::now().time_since_epoch()).count();
-    _diagnostic_end_ns.store(stopped_ns, std::memory_order_relaxed);
-    _diagnostic_stop_reason.store(4, std::memory_order_relaxed);
+    const int mode = _diagnostic_mode.load(std::memory_order_relaxed);
+    const int64_t deadline_ns = _diagnostic_end_ns.load(std::memory_order_relaxed);
+    if (mode == 0 && deadline_ns > 0 && stopped_ns >= deadline_ns) {
+      _diagnostic_end_ns.store(deadline_ns, std::memory_order_relaxed);
+      _diagnostic_stop_reason.store(1, std::memory_order_relaxed);
+    } else {
+      _diagnostic_end_ns.store(stopped_ns, std::memory_order_relaxed);
+      _diagnostic_stop_reason.store(4, std::memory_order_relaxed);
+    }
   }
   while (_diagnostic_producers.load(std::memory_order_seq_cst) != 0 ||
          _diagnostic_timing_producers.load(std::memory_order_seq_cst) != 0)
