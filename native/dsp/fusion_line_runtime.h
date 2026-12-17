@@ -51,6 +51,10 @@ struct FusionRuntimeDiagnostics {
   // Rolling one-second output contribution, refreshed on every process() call.
   uint64_t window_a_pixels = 0;
   uint64_t window_b_pixels = 0;
+  double window_quality_a_sum = 0.0, window_quality_b_sum = 0.0, window_quality_gain_sum = 0.0;
+  uint64_t window_quality_a_samples = 0, window_quality_b_samples = 0, window_quality_gain_samples = 0;
+  double window_both_usable_percent_sum = 0.0;
+  uint64_t window_both_usable_samples = 0;
   // no_output_rows is retained as a compatibility alias for real lost rows (not idle polls).
   uint64_t no_output_rows = 0;
   uint64_t lost_rows = 0;
@@ -128,6 +132,10 @@ class FusionLineRuntime {
     int64_t slot = -1;
     uint64_t a_pixels = 0;
     uint64_t b_pixels = 0;
+    double quality_a_sum = 0.0, quality_b_sum = 0.0, quality_gain_sum = 0.0;
+    uint64_t quality_a_samples = 0, quality_b_samples = 0, quality_gain_samples = 0;
+    double both_usable_percent_sum = 0.0;
+    uint64_t both_usable_samples = 0;
   };
 
   struct Candidate {
@@ -143,6 +151,7 @@ class FusionLineRuntime {
   bool hold_previous_row(const FusionRuntimeResult &next_row, double now,
                          std::span<uint32_t> output, FusionRuntimeResult &held) noexcept;
   void record_contribution(double now_seconds, uint64_t a_pixels, uint64_t b_pixels) noexcept;
+  void record_quality(double now_seconds, const FusionLineProcessResult &result) noexcept;
   bool copy_candidate(const Candidate &candidate, std::span<uint32_t> output,
                       FusionRuntimeResult &result, FusionRuntimeOutput source) noexcept;
   FusionRuntimeResult fallback(double now, std::span<uint32_t> output,
