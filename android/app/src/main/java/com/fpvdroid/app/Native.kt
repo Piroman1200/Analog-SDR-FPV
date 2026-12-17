@@ -94,7 +94,7 @@ interface Engine {
     /** Start a fresh ten-second packed dongle-bank capture; false when the radio is not open. */
     fun diagnosticStart(): Boolean = false
     /** Stop and return framed packed Bank.data records captured since diagnosticStart(). */
-    fun diagnosticFinish(): ByteArray = byteArrayOf()
+    fun diagnosticFinish(rawPath: String): Long = -1L
     fun diagnosticDropped(): Long = 0L
     fun diagnosticDroppedBytes(): Long = 0L
     fun diagnosticSequenceGaps(): Long = 0L
@@ -188,7 +188,7 @@ object Native : Engine {
     external override fun setCardLabel(label: String)
     external override fun record(seconds: Double, prefix: String)
     external override fun diagnosticStart(): Boolean
-    external override fun diagnosticFinish(): ByteArray
+    external override fun diagnosticFinish(rawPath: String): Long
     external override fun diagnosticDropped(): Long
     external override fun diagnosticDroppedBytes(): Long
     external override fun diagnosticSequenceGaps(): Long
