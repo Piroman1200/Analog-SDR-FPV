@@ -373,7 +373,6 @@ void OpticalMeasurement::clear() {
   _last_first = {};
   _last_full = {};
   _last_average = {};
-  _last_average = {};
   _stats = {};
   _completed_runs = 0;
 }
