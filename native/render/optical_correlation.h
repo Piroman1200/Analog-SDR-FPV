@@ -23,6 +23,7 @@ struct OpticalCorrelationResult {
   double settled_ms = 0;    // first sample reaching 90% of local plateau change
   bool low_snr = false;
   bool unstable_plateau = false;
+  bool multiple_crossings = false;
 };
 
 class OpticalSequenceCorrelator {
