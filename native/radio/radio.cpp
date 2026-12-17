@@ -341,6 +341,9 @@ void Radio::on_bank(const uint8_t *b, size_t n, const wsdr::BankMeta &m) {
   PipelineTiming timing;
   timing.bank_sequence = m.seq;
   timing.bank_generation = m.gen;
+  timing.bank_sample_count = n / 8;
+  timing.sample_rate_hz = m.fs;
+  timing.adapter_end_us = static_cast<double>(m.end_us);
   if (trace) timing.bank_callback_ns = steady_now_ns();
   const double now = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
   // when its last sample was taken: now, less the adapter's own shipping time (the USB transfer is not counted)
