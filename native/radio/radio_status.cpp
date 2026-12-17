@@ -240,26 +240,26 @@ std::string Radio::diagnostic_summary_json() const {
   const uint64_t dropped_bytes = _diagnostic_dropped_bytes.load(std::memory_order_relaxed);
   const uint64_t gaps = _diagnostic_sequence_gaps.load(std::memory_order_relaxed);
   const uint64_t sample_gaps = _diagnostic_sample_gaps;
-  const bool valid_payload = _diagnostic_payload_bytes ==
+  const bool valid_payload = _diagnostic_payload_bytes.load(std::memory_order_relaxed) ==
       _diagnostic_sample_count * kDiagnosticBytesPerSample;
   const uint64_t framed_bytes = static_cast<uint64_t>(_diagnostic_size);
-  const bool valid_framing = framed_bytes >= _diagnostic_payload_bytes &&
-      ((framed_bytes - _diagnostic_payload_bytes) % kDiagnosticHeaderBytes) == 0;
+  const bool valid_framing = framed_bytes >= _diagnostic_payload_bytes.load(std::memory_order_relaxed) &&
+      ((framed_bytes - _diagnostic_payload_bytes.load(std::memory_order_relaxed)) % kDiagnosticHeaderBytes) == 0;
   const uint64_t record_count = valid_framing
-      ? (framed_bytes - _diagnostic_payload_bytes) / kDiagnosticHeaderBytes : 0;
+      ? (framed_bytes - _diagnostic_payload_bytes.load(std::memory_order_relaxed)) / kDiagnosticHeaderBytes : 0;
   const int mode = _diagnostic_mode.load(std::memory_order_relaxed);
   const int stop_reason = _diagnostic_stop_reason.load(std::memory_order_relaxed);
   const uint64_t payload_limit = _diagnostic_payload_limit_bytes.load(std::memory_order_relaxed);
   const int64_t elapsed_ns = std::max<int64_t>(0, end_ns - start_ns);
   const bool byte_budget_reached = mode == 1 && stop_reason == 2 &&
-      _diagnostic_payload_bytes == payload_limit;
+      _diagnostic_payload_bytes.load(std::memory_order_relaxed) == payload_limit;
   const bool duration_complete = mode == 0 &&
       captured_ns >= std::max<int64_t>(0, (end_ns - start_ns) - 1'000'000LL);
   const bool complete = mode == 1 ? byte_budget_reached : duration_complete;
   const bool lossless = _diagnostic_sample_count > 0 && valid_payload && valid_framing && complete &&
       dropped == 0 && dropped_bytes == 0 && gaps == 0 && sample_gaps == 0;
   const double throughput = elapsed_ns > 0
-      ? static_cast<double>(_diagnostic_payload_bytes) * 1e9 / static_cast<double>(elapsed_ns) : 0.0;
+      ? static_cast<double>(_diagnostic_payload_bytes.load(std::memory_order_relaxed)) * 1e9 / static_cast<double>(elapsed_ns) : 0.0;
   const char *mode_name = mode == 1 ? "24_mib" : "five_seconds";
   const char *stop_reason_name = stop_reason == 1 ? "time_limit" : stop_reason == 2 ? "byte_budget" :
       stop_reason == 3 ? "input_stalled" : stop_reason == 4 ? "cancelled" : "unknown";
@@ -278,7 +278,7 @@ std::string Radio::diagnostic_summary_json() const {
       << ",\"last_sample_period_ns\":" << _diagnostic_last_sample_period_ns
       << ",\"actual_sample_duration_ns\":" << captured_ns
       << ",\"sample_count\":" << _diagnostic_sample_count
-      << ",\"payload_bytes\":" << _diagnostic_payload_bytes
+      << ",\"payload_bytes\":" << _diagnostic_payload_bytes.load(std::memory_order_relaxed)
       << ",\"framed_bytes\":" << _diagnostic_size
       << ",\"record_count\":" << record_count
       << ",\"payload_integrity_valid\":" << (valid_payload ? "true" : "false")
