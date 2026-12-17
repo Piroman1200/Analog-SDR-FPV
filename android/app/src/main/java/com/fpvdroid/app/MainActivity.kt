@@ -645,10 +645,10 @@ class MainActivity : Activity(), MenuView.Listener, UsbLink.Events {
             { engine.abortOpticalMeasurement() },
             { engine.finishOpticalMeasurement() },
             { stopOpticalLatencyPreview() },
-            { startedAt, rawResultJson ->
+            { startedAt, resultText ->
                 Thread({
                     try {
-                        val saved = LatencyTextExporter.export(applicationContext, startedAt, rawResultJson)
+                        val saved = LatencyTextExporter.export(applicationContext, startedAt, resultText)
                         engine.log("optical: saved raw latency results $saved")
                         runOnUiThread { Toast.makeText(this, "Saved $saved", Toast.LENGTH_LONG).show() }
                     } catch (e: Exception) {
