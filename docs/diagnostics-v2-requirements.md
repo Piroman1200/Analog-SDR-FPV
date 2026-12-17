@@ -112,4 +112,4 @@ Keep the existing JSON telemetry export compatible where practical. Add a versio
 
 ## Scope note
 
-This is a requirements/specification PR. It deliberately does not claim that diagnostics v2 or the ten-second lossless raw ring buffer has been implemented.
+This is a requirements/specification PR. It deliberately does not claim that diagnostics v2 or the ten-second lossless raw-input capture has been implemented.
