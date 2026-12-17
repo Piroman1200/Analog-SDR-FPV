@@ -77,7 +77,8 @@ internal object DiagnosticZipExporter {
                 .put("version", 2)
                 .put("header_bytes", 64)
                 .put("fields", "magic:u32,version:u16,header_bytes:u16,payload_bytes:u32,generation:u32,sequence:u64,first_sample_steady_ns:i64,sample_rate_hz:f64,hardware_centre_hz:f64,carrier_shift_hz:f64,gain_db:f32,flags:u32")
-                .put("flags", JSONObject().put("bit_0", "generation or sequence discontinuity from previous saved bank")))
+                .put("flags", JSONObject().put("bit_0", "generation or sequence discontinuity from previous saved bank")
+                .put("bit_1", "sample-time discontinuity beyond the 1 us timestamp tolerance")))
             .put("telemetry_sample_count", snapshot.sampleCount)
             .put("telemetry_dropped_samples", snapshot.droppedSamples)
             .put("dongle_bank_drop_count", droppedBanks)
@@ -218,7 +219,7 @@ internal object DiagnosticZipExporter {
         - dongle-output.bin: consecutive SDFP v2 records. Each record starts with a 64-byte little-endian
           header: magic "SDFP", version 2, header length, payload length, stream generation, bank sequence,
           first-retained-sample std::chrono::steady_clock timestamp, sample rate, hardware centre, carrier shift, gain and
-          flags (bit 0 marks a generation/sequence discontinuity). The header is followed by exact packed
+          flags (bit 0 marks a generation/sequence discontinuity; bit 1 marks a sample-time discontinuity). The header is followed by exact packed
           Bank.data bytes.
         - README.txt: this document.
 
