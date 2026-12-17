@@ -1465,6 +1465,7 @@ static void diagnostic_metrics_emit_embeddable_json() {
   const std::string queue_json = queue.json(16);
   CHECK(queue_json.find("\"capacity\":16") != std::string::npos);
   CHECK(queue_json.find("\"samples\":2") != std::string::npos);
+  CHECK(queue_json.find("\"current_depth\":6") != std::string::npos);
   CHECK(queue_json.find("\"average_depth\":4") != std::string::npos);
   CHECK(queue_json.find("\"high_water\":6") != std::string::npos);
   CHECK(queue_json.find("\\\"") == std::string::npos);
