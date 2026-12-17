@@ -53,6 +53,8 @@ class MainActivityScenariosTest : AppHarness() {
         showTab("Signal")
         layOut()
         click(control("Open optical latency test"))
+        // The overlay is attached by the click; perform a fresh layout pass before inspecting its measured bounds.
+        layOut()
 
         // MainActivity computes the native rectangle from root's content-area dimensions.
         // Assert against that same coordinate space: the decor view may include system-bar insets,
