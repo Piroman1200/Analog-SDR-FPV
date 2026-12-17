@@ -197,6 +197,11 @@ bool Radio::diagnostic_start() {
     fresh.resize(kDiagnosticCapacityBytes);
     _diagnostic_bytes.swap(fresh);
     _diagnostic_size = 0;
+    _diagnostic_payload_bytes = 0;
+    _diagnostic_sample_count = 0;
+    _diagnostic_first_sample_ns = 0;
+    _diagnostic_last_sample_ns = 0;
+    _diagnostic_last_sample_period_ns = 0;
   } catch (...) {
     return false;
   }
@@ -238,6 +243,11 @@ bool Radio::diagnostic_finish(const std::string &path, uint64_t *written_bytes) 
   if (path.empty()) {
     std::vector<uint8_t>().swap(_diagnostic_bytes);
     _diagnostic_size = 0;
+    _diagnostic_payload_bytes = 0;
+    _diagnostic_sample_count = 0;
+    _diagnostic_first_sample_ns = 0;
+    _diagnostic_last_sample_ns = 0;
+    _diagnostic_last_sample_period_ns = 0;
     return true;  // cancel/stop without exporting a raw file
   }
   const std::string temporary = path + ".tmp";
@@ -257,7 +267,6 @@ bool Radio::diagnostic_finish(const std::string &path, uint64_t *written_bytes) 
     return false;
   }
   std::vector<uint8_t>().swap(_diagnostic_bytes);
-  _diagnostic_size = 0;
   return true;
 }
 
@@ -473,6 +482,12 @@ void Radio::on_bank(const uint8_t *b, size_t n, const wsdr::BankMeta &m) {
             const uint8_t *payload = b + first_index * kDiagnosticBytesPerSample;
             std::memcpy(_diagnostic_bytes.data() + _diagnostic_size, payload, payload_size);
             _diagnostic_size += payload_size;
+            _diagnostic_payload_bytes += payload_size;
+            if (_diagnostic_sample_count == 0) _diagnostic_first_sample_ns = first_kept_ns;
+            _diagnostic_sample_count += kept_samples;
+            _diagnostic_last_sample_ns = first_kept_ns + static_cast<int64_t>(
+                (static_cast<double>(kept_samples - 1) * 1e9) / m.fs);
+            _diagnostic_last_sample_period_ns = static_cast<int64_t>(1e9 / m.fs);
             _diagnostic_last_saved_seq = m.seq;
             _diagnostic_last_saved_gen = m.gen;
             _diagnostic_have_saved = true;
