@@ -22,6 +22,11 @@ int64_t now_ms() {
       .count();
 }
 
+int64_t steady_now_ns() {
+  return std::chrono::duration_cast<std::chrono::nanoseconds>(
+      std::chrono::steady_clock::now().time_since_epoch()).count();
+}
+
 namespace {
 constexpr double kCapture = 0.09;    // s of IQ per scan step (60 ms acquisition + ~300 lines)
 constexpr double kPsdSpan = 0.012;   // s of it for the spectrum
@@ -332,6 +337,13 @@ void Radio::close() {
 
 // Receiver stream thread: copy only.
 void Radio::on_bank(const uint8_t *b, size_t n, const wsdr::BankMeta &m) {
+  const bool trace = _line_capture_enabled.load(std::memory_order_acquire);
+  PipelineTiming timing;
+  if (trace) {
+    timing.bank_sequence = m.seq;
+    timing.bank_generation = m.gen;
+    timing.bank_callback_ns = steady_now_ns();
+  }
   const double now = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
   // when its last sample was taken: now, less the adapter's own shipping time (the USB transfer is not counted)
   const double t_sampled = now - m.end_us * 1e-6;
@@ -353,7 +365,12 @@ void Radio::on_bank(const uint8_t *b, size_t n, const wsdr::BankMeta &m) {
       _q.pop_front();
       _dropped++;
     }
-    _q.push_back(Bank{std::move(v), m.seq, m.gen, m.fs, m.centre_hz, m.shift_hz, t_sampled, m.gain_db});
+    Bank bank{std::move(v), m.seq, m.gen, m.fs, m.centre_hz, m.shift_hz, t_sampled, m.gain_db};
+    if (trace) {
+      timing.bank_enqueue_ns = steady_now_ns();
+      bank.pipeline_timing = timing;
+    }
+    _q.push_back(std::move(bank));
   }
 
   // The USB callback only copies into a preallocated SPSC slot. A dedicated writer drains
@@ -585,6 +602,7 @@ void Radio::dsp_loop() {
       if (!none) {
         b = std::move(_q.front());
         _q.pop_front();
+        if (b.pipeline_timing.bank_callback_ns) b.pipeline_timing.dsp_dequeue_ns = steady_now_ns();
       }
     }
     if (none) {
@@ -931,7 +949,7 @@ void Radio::handle_watch(Bank &b) {
     measure_snr(_iq, b.fs, b.shift_hz, t);
     record_bank(b);
     _repair.bank({b.fs, b.shift_hz, repair_gain(at_db)}, repair, t, _iq, &_iqb);
-    demod_for_fusion_decoders(gap, b.t_sampled);
+    demod_for_fusion_decoders(gap, b);
     return;
   }
   if (gap) _combiner.cut();  // (it must not delay a path with samples from before the hole)
@@ -943,7 +961,7 @@ void Radio::handle_watch(Bank &b) {
   else
     watch_laid_out(b, at_db, repair, t);
   note_combiner(b.fs, t);
-  demod_for_decoder(gap, b.t_sampled);
+  demod_for_decoder(gap, b);
 }
 
 // A watched bank with its paths laid out whole: path A in _iq, path B in _iqb where both antennas are in use, read
@@ -1027,19 +1045,25 @@ void Radio::note_combiner(double fs, int64_t t_ms) {
 
 // _iq through the discriminator (this thread's half of the work), then on to the decode thread. gap: the frames
 // around this block are torn (FrameGate). t_sampled: when its last sample was taken.
-void Radio::demod_for_decoder(bool gap, double t_sampled) {
+void Radio::demod_for_decoder(bool gap, const Bank &bank) {
   DemodBlock blk = _decq.blank();
   blk.fe = _fe;
   blk.line_identity = _line_identity;
   blk.gap = gap;
-  blk.t_sampled = t_sampled;
+  blk.t_sampled = bank.t_sampled;
+  blk.pipeline_timing = bank.pipeline_timing;
+  if (blk.pipeline_timing.bank_callback_ns) blk.pipeline_timing.demod_start_ns = steady_now_ns();
   _fe->set_picture(_picture.load(std::memory_order_relaxed));  // whatever set_picture() last said, block by block
   _fe->demod(_iq.data(), _iq.size(), blk.d);
+  if (blk.pipeline_timing.bank_callback_ns) {
+    blk.pipeline_timing.demod_complete_ns = steady_now_ns();
+    blk.pipeline_timing.decode_enqueue_ns = steady_now_ns();
+  }
   _decq.push(std::move(blk));
 }
 
 // Both independent decoder instances consume the same bank interval, but never share demodulator or PLL state.
-void Radio::demod_for_fusion_decoders(bool gap, double t_sampled) {
+void Radio::demod_for_fusion_decoders(bool gap, const Bank &bank) {
   if (!_fe || !_fe_b || !_fusion_context) return;
   const PictureOpts picture = _picture.load(std::memory_order_relaxed);
   DemodBlock a = _decq.blank();
@@ -1048,9 +1072,15 @@ void Radio::demod_for_fusion_decoders(bool gap, double t_sampled) {
   a.fusion_context = _fusion_context;
   a.fusion_path = 0;
   a.gap = gap;
-  a.t_sampled = t_sampled;
+  a.t_sampled = bank.t_sampled;
+  a.pipeline_timing = bank.pipeline_timing;
+  if (a.pipeline_timing.bank_callback_ns) a.pipeline_timing.demod_start_ns = steady_now_ns();
   _fe->set_picture(picture);
   _fe->demod(_iq.data(), _iq.size(), a.d);
+  if (a.pipeline_timing.bank_callback_ns) {
+    a.pipeline_timing.demod_complete_ns = steady_now_ns();
+    a.pipeline_timing.decode_enqueue_ns = steady_now_ns();
+  }
   _decq.push(std::move(a));
 
   DemodBlock b = _decq.blank();
@@ -1059,9 +1089,15 @@ void Radio::demod_for_fusion_decoders(bool gap, double t_sampled) {
   b.fusion_context = _fusion_context;
   b.fusion_path = 1;
   b.gap = gap;
-  b.t_sampled = t_sampled;
+  b.t_sampled = bank.t_sampled;
+  b.pipeline_timing = bank.pipeline_timing;
+  if (b.pipeline_timing.bank_callback_ns) b.pipeline_timing.demod_start_ns = steady_now_ns();
   _fe_b->set_picture(picture);
   _fe_b->demod(_iqb.data(), _iqb.size(), b.d);
+  if (b.pipeline_timing.bank_callback_ns) {
+    b.pipeline_timing.demod_complete_ns = steady_now_ns();
+    b.pipeline_timing.decode_enqueue_ns = steady_now_ns();
+  }
   _decq.push(std::move(b));
 }
 
@@ -1076,6 +1112,7 @@ void Radio::decode_loop() {
   while (!_stop) {
     DemodBlock blk;
     if (!_decq.pop(blk, 200, _stop)) continue;
+    if (blk.pipeline_timing.bank_callback_ns) blk.pipeline_timing.decode_dequeue_ns = steady_now_ns();
     const auto ta = std::chrono::steady_clock::now();
     const unsigned path = std::min<unsigned>(blk.fusion_path, 1);
     auto &cur = current[path];
@@ -1100,7 +1137,8 @@ void Radio::decode_loop() {
       cur_line_identity = blk.line_identity;
     }
     if (blk.gap) _gate.gap(now_ms());
-    cur->decode(blk.d, blk.t_sampled);
+    if (blk.pipeline_timing.bank_callback_ns) blk.pipeline_timing.decode_start_ns = steady_now_ns();
+    cur->decode(blk.d, blk.t_sampled, blk.pipeline_timing);
 
     if (blk.fusion_context && path == 1) {
       // A and B blocks are queued consecutively for each bank. Wait until B has also
