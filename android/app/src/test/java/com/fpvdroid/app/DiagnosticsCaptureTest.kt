@@ -38,11 +38,11 @@ class DiagnosticsCaptureTest {
         assertTrue(capture.record(5_000_000_100L, """{"n":2}""", "{}"))
         assertFalse(capture.record(5_000_000_101L, """{"after":true}""", "{}"))
 
-        val snapshot = capture.finish(10_000_000_100L)
+        val snapshot = capture.finish(5_000_000_100L)
         assertNotNull(snapshot)
         snapshot!!
         assertEquals(100L, snapshot.startElapsedRealtimeNs)
-        assertEquals(10_000_000_100L, snapshot.endElapsedRealtimeNs)
+        assertEquals(5_000_000_100L, snapshot.endElapsedRealtimeNs)
         assertEquals(3, snapshot.sampleCount)
         val rows = snapshot.telemetryJsonl.trim().lines()
         assertEquals(3, rows.size)
