@@ -224,9 +224,9 @@ void OpticalMeasurement::analyze(OpticalCorrelationResult &first, OpticalCorrela
         const size_t k = cell(f, r);
         if (_start[k] <= 0) continue;
         const double dt = _start[k] - at;
-        if (dt > 0.10) break;
+        if (dt > 0.25) break;
         if (dt >= -0.10 && dt < -0.025) before_values.push_back(value[k]);
-        if (dt > 0.025) after_values.push_back(value[k]);
+        if (dt >= 0.12) after_values.push_back(value[k]);
       }
       if (before_values.size() < 2 || after_values.size() < 2) continue;
       const double before = median_copy(before_values);
