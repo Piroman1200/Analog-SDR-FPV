@@ -14,8 +14,8 @@ import android.graphics.drawable.InsetDrawable
 import android.graphics.drawable.LayerDrawable
 import android.os.Build
 import android.os.Handler
-import android.os.SystemClock
 import android.os.Looper
+import android.os.SystemClock
 import org.json.JSONObject
 import android.view.SurfaceControl
 import android.view.View
@@ -147,7 +147,7 @@ internal class OpticalLatencyOverlay(
         textSize = 30f
         typeface = android.graphics.Typeface.MONOSPACE
         setTextColor(Color.WHITE)
-        setShadowLayer(dp(4).toFloat(), 0f, 0f, Color.BLACK)
+        setShadowLayer(dp(2).toFloat(), 0f, 0f, Color.BLACK)
         gravity = android.view.Gravity.CENTER
         visibility = GONE
         includeFontPadding = false
