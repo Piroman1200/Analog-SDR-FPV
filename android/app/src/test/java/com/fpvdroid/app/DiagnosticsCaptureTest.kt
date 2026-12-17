@@ -307,7 +307,7 @@ class DiagnosticsSessionLifecycleTest {
         val publishes = AtomicInteger()
         val completed = CountDownLatch(1)
         // Robolectric keeps Android elapsed realtime fixed on a HandlerThread; advance a
-        // monotonic test clock so the worker can reach the ten-second completion path.
+        // monotonic test clock so the worker can reach the five-second completion path.
         val testClock = AtomicLong(1_000_000_000L)
 
         DiagnosticsSession.attach(firstActivity)
@@ -333,7 +333,7 @@ class DiagnosticsSessionLifecycleTest {
         DiagnosticsSession.attach(recreatedActivity)
         assertFalse(DiagnosticsSession.start(
             context = context,
-            diagnosticStart = { starts.incrementAndGet(); true },
+            diagnosticStart = { starts.incrementAndGet(); "ok" },
             status = { "{}" },
             latency = { "{}" },
             diagnosticFinish = { path -> finishes.incrementAndGet(); if (path.isNotEmpty()) File(path).writeBytes(byteArrayOf()); 0L },
