@@ -367,10 +367,8 @@ void Radio::on_bank(const uint8_t *b, size_t n, const wsdr::BankMeta &m) {
       _dropped++;
     }
     Bank bank{std::move(v), m.seq, m.gen, m.fs, m.centre_hz, m.shift_hz, t_sampled, m.gain_db};
-    if (trace) {
-      timing.bank_enqueue_ns = steady_now_ns();
-      bank.pipeline_timing = timing;
-    }
+    if (trace) timing.bank_enqueue_ns = steady_now_ns();
+    bank.pipeline_timing = timing;  // retain bank/sample identity even if capture starts while this bank is queued
     _q.push_back(std::move(bank));
   }
 
