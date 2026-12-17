@@ -121,6 +121,8 @@ std::string Radio::status_json() {
     << ",\"registration_valid\":" << (fd.last_registration_valid ? "true" : "false")
     << ",\"registration_confidence\":" << num(fd.last_registration_confidence)
     << ",\"quality_window_ms\":1000"
+    << ",\"source_quality_a_valid\":" << (fd.window_quality_a_samples > 0 ? "true" : "false")
+    << ",\"source_quality_b_valid\":" << (fd.window_quality_b_samples > 0 ? "true" : "false")
     << ",\"source_quality_a\":" << num(fd.window_quality_a_samples ? fd.window_quality_a_sum / static_cast<double>(fd.window_quality_a_samples) : 0.0)
     << ",\"source_quality_b\":" << num(fd.window_quality_b_samples ? fd.window_quality_b_sum / static_cast<double>(fd.window_quality_b_samples) : 0.0)
     << ",\"quality_gain\":" << num(fd.window_quality_gain_samples ? fd.window_quality_gain_sum / static_cast<double>(fd.window_quality_gain_samples) : 0.0)
