@@ -121,7 +121,11 @@ class MainActivityScenariosTest : AppHarness() {
         layOut()
         click(control("Open optical latency test"))
         val start = views().filterIsInstance<TextView>().first { it.text == "Start" }
+        val elapsedTime = views().filterIsInstance<TextView>().single {
+            it.contentDescription == "Latency test elapsed time"
+        }
         assertTrue(start.performClick())
+        assertTrue("elapsed timer is visible while the measurement runs", elapsedTime.isShown)
 
         // Robolectric may report a hardware-accelerated View while not dispatching the
         // renderer's frame callbacks. Both conditions must fail closed within a bounded time.
@@ -136,6 +140,7 @@ class MainActivityScenariosTest : AppHarness() {
         })
         assertEquals(call("abortOpticalMeasurement"), fake.last("abortOpticalMeasurement"))
         assertTrue(start.isEnabled)
+        assertFalse("elapsed timer is hidden after presentation failure", elapsedTime.isShown)
     }
 
     @Test
