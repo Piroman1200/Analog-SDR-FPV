@@ -45,7 +45,7 @@ The upstream repository's license could not be verified (no LICENSE, LICENSE.txt
 - [x] Verify paired average uses first/full values from the same transition and stays between its endpoints (execution pending).
 - [x] Add PAL/NTSC slow-ramp assertions that departure is present and settled occurs after departure (execution pending).
 - [x] Add an explicit synthetic multiple-crossing assertion for the flicker warning (execution pending).
-- [ ] Add a dedicated ambiguous-edge fixture and verify rejection thresholds.
+- [x] Add a synthetic two-region/different-delay fixture that requires ambiguous-correlation rejection (execution pending).
 - [x] Add Android unit tests for emitting-bank deduplication, generation identity, incomplete/non-monotonic timestamps, bounded retention and stage medians (execution pending).
 - [x] Add Android unit tests for request→vsync and vsync→present ordering, including zero-duration and invalid timestamp sequences (execution pending).
 - [x] Preserve same-present top/bottom received-preview ages and export their per-present mean and p95 for actual display timestamps and compositor/front-buffer estimates (execution pending).
