@@ -111,6 +111,8 @@ bool characterizes_transitions() {
   const bool low_ok = low.accepted && low.s.first_pixel.latest.valid &&
                       low.s.first_pixel.latest.low_snr;
   Scene flicker;
+  flicker.dark = 40;
+  flicker.light = 180;
   flicker.flicker = 80;
   const Run flick = run(flicker);
   const bool flicker_ok = flick.accepted && flick.s.first_pixel.latest.valid &&
