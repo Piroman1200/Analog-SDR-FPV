@@ -82,8 +82,9 @@ internal class OpticalLatencyOverlay(
         setTextColor(Color.WHITE)
         setShadowLayer(dp(2).toFloat(), 0f, 0f, Color.BLACK)
         gravity = android.view.Gravity.CENTER
-        setPadding(dp(18), dp(12), dp(18), dp(12))
-        background = outlinedButton(dp(18f))
+        setTextColor(Color.TRANSPARENT)
+        setPadding(dp(36), dp(24), dp(36), dp(24))
+        background = actionButton(Color.GREEN, dp(18f))
         isClickable = true
         isFocusable = true
         setOnClickListener {
@@ -112,8 +113,9 @@ internal class OpticalLatencyOverlay(
         textSize = 14f
         setTextColor(Color.WHITE)
         gravity = android.view.Gravity.CENTER
-        setPadding(dp(14), dp(10), dp(14), dp(10))
-        background = outlinedButton(dp(14f))
+        setTextColor(Color.TRANSPARENT)
+        setPadding(dp(28), dp(20), dp(28), dp(20))
+        background = actionButton(Color.RED, dp(14f))
         setShadowLayer(dp(2).toFloat(), 0f, 0f, Color.BLACK)
         isClickable = true
         isFocusable = true
@@ -156,12 +158,25 @@ internal class OpticalLatencyOverlay(
     private fun setRunUi(active: Boolean) {
         status.visibility = if (active) GONE else VISIBLE
         start.text = if (active) "Cancel" else "Start"
+        start.background = actionButton(if (active) Color.YELLOW else Color.GREEN, dp(18f))
+        exit.background = actionButton(Color.RED, dp(14f))
+        start.setTextColor(Color.TRANSPARENT)
+        exit.setTextColor(Color.TRANSPARENT)
         telemetryOption.isEnabled = !active
         telemetryOption.visibility = if (active) GONE else VISIBLE
         exit.text = "Exit test"
     }
 
-    /** Transparent fill with a dual-contrast outline visible on either target phase. */
+    /** Half-opacity state color with fully transparent text and matching border. */
+    private fun actionButton(color: Int, radiusPx: Float): Drawable =
+        GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = radiusPx
+            setColor((color and 0x00ffffff) or 0x80000000.toInt())
+            setStroke(dp(1), color and 0x00ffffff)
+        }
+
+    /** Existing telemetry control outline. */
     private fun outlinedButton(radiusPx: Float): Drawable {
         fun outline(color: Int, strokePx: Int) = GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
@@ -206,9 +221,8 @@ internal class OpticalLatencyOverlay(
             showRunResult("Test failed\n\n$captureSummary")
         }
         start.text = "Retry measurement"
-        start.background = outlinedButton(dp(18f))
-        start.setTextColor(Color.WHITE)
-        start.setShadowLayer(dp(2).toFloat(), 0f, 0f, Color.BLACK)
+        start.background = actionButton(Color.GREEN, dp(18f))
+        start.setTextColor(Color.TRANSPARENT)
         start.isEnabled = true
         start.alpha = 1f
         telemetryOption.isEnabled = true
@@ -271,8 +285,8 @@ internal class OpticalLatencyOverlay(
         }
         status.post { if (isAttachedToWindow) showRunResult(captureSummary) }
         start.text = "Start"
-        start.background = rounded(Skin.ACCENT, dp(18f))
-        start.setTextColor(Skin.ON_LIGHT)
+        start.background = actionButton(Color.GREEN, dp(18f))
+        start.setTextColor(Color.TRANSPARENT)
         start.isEnabled = true
         start.alpha = 1f
         telemetryOption.isEnabled = true
