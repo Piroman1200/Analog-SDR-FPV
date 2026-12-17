@@ -421,7 +421,10 @@ internal class OpticalLatencyOverlay(
         status.post { if (isAttachedToWindow && !target.isRunning) showRunResult("Decoder error\n\n$captureSummary") }
     }
 
-    fun stopSequence() { target.stopSequence() }
+    fun stopSequence() {
+        stopElapsedTimer()
+        target.stopSequence()
+    }
 
     private fun dp(value: Int) = (value * resources.displayMetrics.density + 0.5f).toInt()
 
