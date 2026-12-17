@@ -16,8 +16,9 @@ namespace kp {
 // latency, PictureOpts::strips) is hidden from the hole on: none of its frames goes on until kFrames pictures
 // have finished (Frame::finished()).
 //
-// gap() and the frames come from the decode thread; the rest may be called from any thread. The clock is the
-// caller's (ms of one steady clock).
+// Frames normally come from one output worker. During a mode transition, gap() can be called by
+// the old fusion worker and the new decoder worker concurrently. Its rate limiter is therefore atomic.
+// The clock is the caller's (ms of one steady clock).
 class FrameGate {
 public:
   static constexpr int kFrames = 2;
@@ -44,7 +45,7 @@ private:
   std::atomic<int> _left{0};  // pictures still to hide
   std::atomic<uint64_t> _hidden{0};
   std::atomic<uint64_t> _forwarded{0};
-  int64_t _last_ms = std::numeric_limits<int64_t>::min() / 2;  // when frames were last marked (decode thread)
+  std::atomic<int64_t> _last_ms{std::numeric_limits<int64_t>::min() / 2};  // last gap accepted
 };
 
 }  // namespace kp
