@@ -95,6 +95,7 @@ interface Engine {
     fun diagnosticStart(): Boolean = false
     /** Stop and dump the complete RAM-staged capture to rawPath after the ten-second window; returns bytes written or -1. */
     fun diagnosticFinish(rawPath: String): Long = -1L
+    fun diagnosticSummary(): String = "{}"
     fun diagnosticDropped(): Long = 0L
     fun diagnosticDroppedBytes(): Long = 0L
     fun diagnosticSequenceGaps(): Long = 0L
@@ -189,6 +190,7 @@ object Native : Engine {
     external override fun record(seconds: Double, prefix: String)
     external override fun diagnosticStart(): Boolean
     external override fun diagnosticFinish(rawPath: String): Long
+    external override fun diagnosticSummary(): String
     external override fun diagnosticDropped(): Long
     external override fun diagnosticDroppedBytes(): Long
     external override fun diagnosticSequenceGaps(): Long
