@@ -344,9 +344,11 @@ private:
   static constexpr size_t kDiagnosticCapacityBytes = static_cast<size_t>(
       kDiagnosticMaxSampleRate * kDiagnosticBytesPerSample * 5ULL +
       kDiagnosticMaxBanks * kDiagnosticHeaderBytes + 32ULL * 1024ULL * 1024ULL);
+  // A capture can begin part-way through the first bank, requiring one partial leading record
+  // plus enough full banks to reach the exact payload budget.
   static constexpr uint64_t kDiagnostic24MiBMaxRecords =
       (kDiagnosticByteBudgetBytes + kDiagnosticMaxBankSamples * kDiagnosticBytesPerSample - 1) /
-      (kDiagnosticMaxBankSamples * kDiagnosticBytesPerSample);
+      (kDiagnosticMaxBankSamples * kDiagnosticBytesPerSample) + 1;
   static constexpr size_t kDiagnostic24MiBCapacityBytes = static_cast<size_t>(
       kDiagnosticByteBudgetBytes + kDiagnostic24MiBMaxRecords * kDiagnosticHeaderBytes);
   std::vector<uint8_t> _diagnostic_bytes;  // fully sized/touched before trigger; no writer during capture
