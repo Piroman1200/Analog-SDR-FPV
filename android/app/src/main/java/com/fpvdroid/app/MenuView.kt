@@ -620,8 +620,9 @@ class MenuView(ctx: Context, private val s: Settings, private val on: Listener) 
                     s.channelMhz = ch.mhz
                     s.band = ch.band
                     syncChannel()
-                    // Selection only supplies a pending Retune centre; it must not start a watch or scan.
-                    spectrumPage.selectChannelForRetune()
+                    // Analog channel selection supplies a pending Retune centre without changing the watch.
+                    // HDZero has no analog retune path, so preserve its established immediate-watch behavior.
+                    if (s.hdzero) on.onTune() else spectrumPage.selectChannelForRetune()
                 }
                 line.addView(tile, LinearLayout.LayoutParams(0, -1, 1f).apply { if (c > 0) marginStart = dpi(8f) })
             }
