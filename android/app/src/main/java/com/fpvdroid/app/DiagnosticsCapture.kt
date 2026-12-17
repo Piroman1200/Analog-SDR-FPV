@@ -304,8 +304,10 @@ internal object DiagnosticsSession {
                         val snapshot = capture.finish(actualEnd, mode = mode,
                             stopReason = if (mode == DiagnosticCaptureMode.FIVE_SECONDS) "time_limit" else nativeStopReason)
                             ?: throw java.io.IOException("Diagnostic capture state expired")
-                        log("diagnostics: ${mode.label} capture ended ($nativeStopReason); finalizing raw data and exporting archive")
-                        notifyUser("Diagnostic capture ended; saving files…")
+                        val actualDurationMs = (snapshot.endElapsedRealtimeNs - snapshot.startElapsedRealtimeNs) / 1_000_000L
+                        val captureDetails = "${mode.label}, ${actualDurationMs} ms, ${snapshot.stopReason}"
+                        log("diagnostics: $captureDetails; finalizing raw data and exporting archive")
+                        notifyUser("Capture ended ($captureDetails); saving files…")
                         // Native raw data stays in RAM throughout capture. This call runs on the
                         // diagnostics HandlerThread and performs the first disk write only after 5 s.
                         val rawFile = File(appContext.cacheDir, "diagnostic-raw-$startNs.bin")
@@ -343,11 +345,11 @@ internal object DiagnosticsSession {
                         val captureIncomplete = !rawLossless || bankDrops > 0L || byteDrops > 0L || gaps > 0L ||
                             !rawSummaryObject.optBoolean("complete", true)
                         if (internalTelemetryPath == null) {
-                            notifyUser(if (captureIncomplete) "Saved $result; raw capture is INCOMPLETE; internal telemetry copy failed"
-                                else "Saved $result; internal telemetry copy failed")
+                            notifyUser(if (captureIncomplete) "Saved $result; raw capture INCOMPLETE ($captureDetails); internal telemetry copy failed"
+                                else "Saved $result ($captureDetails); internal telemetry copy failed")
                         } else {
-                            notifyUser(if (captureIncomplete) "Saved $result; raw capture is INCOMPLETE"
-                                else "Saved $result and internal telemetry copy")
+                            notifyUser(if (captureIncomplete) "Saved $result; raw capture INCOMPLETE ($captureDetails)"
+                                else "Saved $result ($captureDetails) and internal telemetry copy")
                         }
                     } catch (e: Exception) {
                         // If the post-capture dump itself failed, release the retained native RAM
