@@ -24,6 +24,7 @@ struct OpticalCorrelationResult {
   bool low_snr = false;
   bool unstable_plateau = false;
   bool multiple_crossings = false;
+  bool slow_ramp = false;
 };
 
 class OpticalSequenceCorrelator {
