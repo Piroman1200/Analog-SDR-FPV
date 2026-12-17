@@ -205,6 +205,12 @@ internal object DiagnosticZipExporter {
         rawSummary: JSONObject,
     ): String = JSONObject()
         .put("event", "diagnostic_capture_summary")
+        .put("capture_mode", snapshot.mode.name.lowercase())
+        .put("capture_stop_reason", snapshot.stopReason)
+        .put("capture_duration_actual_ns", snapshot.endElapsedRealtimeNs - snapshot.startElapsedRealtimeNs)
+        .put("dongle_target_payload_bytes", rawSummary.optLong("target_payload_bytes"))
+        .put("dongle_effective_payload_bytes_per_second", rawSummary.optDouble("effective_payload_bytes_per_second"))
+        .put("dongle_capture_complete", rawSummary.optBoolean("complete", false))
         .put("elapsed_realtime_start_ns", snapshot.startElapsedRealtimeNs)
         .put("elapsed_realtime_end_ns", snapshot.endElapsedRealtimeNs)
         .put("telemetry_sample_count", snapshot.sampleCount)
@@ -232,7 +238,8 @@ internal object DiagnosticZipExporter {
         - dongle-output.bin: consecutive SDFP v2 records. Each record starts with a 64-byte little-endian
           header: magic "SDFP", version 2, header length, payload length, stream generation, bank sequence,
           first-retained-sample std::chrono::steady_clock timestamp, sample rate, hardware centre, carrier shift, gain and
-          flags (bit 0 marks a generation/sequence discontinuity; bit 1 marks a sample-time discontinuity). The header is followed by exact packed
+          flags (bit 0 marks a generation/sequence discontinuity; bit 1 marks a sample-time discontinuity; bit 2 marks
+          the final record at the exact 24 MiB payload boundary). The header is followed by exact packed
           Bank.data bytes.
         - README.txt: this document.
 
