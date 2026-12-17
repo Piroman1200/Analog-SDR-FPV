@@ -559,8 +559,20 @@ void Radio::close() {
   _stop = true;
   _qcv.notify_all();
   if (_rx) _rx->stop();
-  // A disconnect/retune must not leave a stale capture active or retain its multi-gigabyte RAM reservation.
-  diagnostic_finish("", nullptr);
+  // A receiver stop ends capture but preserves already staged bytes for the diagnostics worker to export.
+  // Freeing the buffer here would silently erase a valid partial capture before Android can record its stop reason.
+  {
+    std::lock_guard<std::mutex> capture_lock(_diagnostic_m);
+    if (_diagnostic_active.exchange(false, std::memory_order_seq_cst)) {
+      const int64_t stopped_ns = std::chrono::duration_cast<std::chrono::nanoseconds>(
+          std::chrono::steady_clock::now().time_since_epoch()).count();
+      _diagnostic_end_ns.store(stopped_ns, std::memory_order_relaxed);
+      _diagnostic_stop_reason.store(3, std::memory_order_relaxed);
+    }
+    while (_diagnostic_producers.load(std::memory_order_seq_cst) != 0 ||
+           _diagnostic_timing_producers.load(std::memory_order_seq_cst) != 0)
+      std::this_thread::yield();
+  }
   if (_dsp.joinable()) _dsp.join();
   end_hdz();
   _decq.wake();
