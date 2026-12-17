@@ -285,12 +285,18 @@ internal class OpticalLatencyOverlay(
         captureSummary = buildString {
             append(if (accepted) "Run accepted ($completed completed).\n" else "Run rejected. " + failureReasons.joinToString("; ") + ".\n")
             append(metric("First changed row (line-quantized)", first, firstObserved)).append('\n')
-            append(metric("Full frame (two opposite-parity fields)", full, fullObserved)).append('\n')
-            append("Full frame is about one video frame later than first change (PAL 40 ms, NTSC 33 ms). Compare a first-visible-change camera count with First changed row. Both end at the decoder line timestamp, not at display of the received picture.\n")
+            append(metric("Full-frame change", full, fullObserved)).append('\\n')
+            append("\\nSAMPLE COUNTS\\n")
+            append("First-change observations: $firstObserved\\n")
+            append("Full-frame observations: $fullObserved\\n")
+            append("Rejected video rows: ${stats?.optLong("rejectedObservations") ?: 0L}\\n")
+            append("Display transitions: ${stats?.optInt("transitionsRecorded") ?: 0} accepted, ${stats?.optInt("transitionsRejected") ?: 0} rejected\\n")
+            append("Source/decoder interruptions: ${stats?.optInt("invalidatedRuns") ?: 0}\\n")
+            append("\\n95% spread is a robust estimate (2.96 × MAD), not an empirical percentile.\\n")
             val timestampSource = if (lastResultUsedPresentFence == true)
-                "SurfaceFlinger present-fence timestamp (compositor presentation proxy)"
+                "SurfaceFlinger present-fence"
             else "HWUI frame-commit proxy"
-            append("Timestamp: $timestampSource; not a direct panel-pixel photodiode measurement. Scope: optical loopback.")
+            append("Timestamp: $timestampSource. Optical loopback estimate; not a direct panel-to-camera measurement.")
         }
         status.post { if (isAttachedToWindow) showRunResult(captureSummary) }
         start.text = "Start"
