@@ -285,6 +285,7 @@ internal class OpticalLatencyOverlay(
             else "HWUI frame-commit proxy"
             append("Timestamp: $timestampSource; not a direct panel-pixel photodiode measurement. Scope: optical loopback.")
             append(displayScheduleSummary())
+            append(hostPipelineSummary()).append('\n')
         }
         status.post { if (isAttachedToWindow) showRunResult(captureSummary) }
         start.text = "Start"
@@ -342,7 +343,7 @@ internal class OpticalLatencyOverlay(
                     val bankSequence = pipeline.optLong("bankSequence")
                     val bankGeneration = pipeline.optLong("bankGeneration")
                     val key = "$bankGeneration:$bankSequence"
-                    if (bankSequence != 0L && bankGeneration != 0L && !pipelineSamples.containsKey(key)) {
+                    if (!pipelineSamples.containsKey(key)) {
                         val callback = pipeline.optLong("bankCallbackNs")
                         val enqueue = pipeline.optLong("bankEnqueueNs")
                         val dsp = pipeline.optLong("dspDequeueNs")
@@ -405,6 +406,25 @@ internal class OpticalLatencyOverlay(
             "Timestamp source is kept consistent within each run; start a bounded run to calculate an optical-loopback estimate."
         val summary = "$instructions\n\n$captureSummary"
         status.post { if (isAttachedToWindow && !resultDisplayed && !target.isRunning) status.text = summary }
+    }
+
+    private fun hostPipelineSummary(): String {
+        fun median(index: Int): Double? {
+            val values = pipelineSamples.values.map { it[index] }.sorted()
+            if (values.isEmpty()) return null
+            val middle = values.size / 2
+            val ns = if (values.size % 2 == 0)
+                (values[middle - 1].toDouble() + values[middle].toDouble()) * 0.5
+            else values[middle].toDouble()
+            return ns / 1e6
+        }
+        val names = listOf("callback→enqueue", "bank queue", "demod service", "decode queue", "decoder→line callback")
+        val stages = names.mapIndexedNotNull { index, name ->
+            median(index)?.let { "$name %.2f ms".format(java.util.Locale.US, it) }
+        }
+        return "Host pipeline (${pipelineSamples.size} unique emitting banks): " +
+            stages.ifEmpty { listOf("timings unavailable") }.joinToString(" · ") +
+            ". Host durations are diagnostic only; not added to source-time latency."
     }
 
     private fun displayScheduleSummary(): String {
