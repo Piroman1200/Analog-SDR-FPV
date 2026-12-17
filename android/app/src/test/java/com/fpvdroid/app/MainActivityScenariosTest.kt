@@ -93,20 +93,16 @@ class MainActivityScenariosTest : AppHarness() {
         val preview = fake.last("setPreview")
         advance(500)
         assertEquals(preview, fake.last("setPreview"))
-        // The timer is sampled by the existing target-state callback, not by a periodic
-        // Choreographer/Handler loop. Move its monotonic origin, then simulate that event.
+        // Robolectric does not generate hardware display vsyncs automatically. Advance its
+        // monotonic clock and explicitly deliver the scheduled frame callback.
+        ShadowSystemClock.advanceBy(Duration.ofMillis(500))
         val overlay = actionGroup.parent as OpticalLatencyOverlay
-        val startedAt = OpticalLatencyOverlay::class.java
-            .getDeclaredField("runStartedElapsedRealtimeMs").apply { isAccessible = true }
-        startedAt.setLong(overlay, android.os.SystemClock.elapsedRealtime() - 500L)
-        val stateChanged = OpticalLatencyOverlay::class.java
-            .getDeclaredMethod("updateActionTextContrast", Boolean::class.javaPrimitiveType)
-            .apply { isAccessible = true }
-        stateChanged.invoke(overlay, true)
-        assertNotEquals("elapsed timer refreshes on an existing target transition",
+        val timerCallback = OpticalLatencyOverlay::class.java
+            .getDeclaredField("elapsedTimerFrameCallback").apply { isAccessible = true }
+            .get(overlay) as android.view.Choreographer.FrameCallback
+        timerCallback.doFrame(android.os.SystemClock.elapsedRealtimeNanos())
+        assertNotEquals("elapsed timer refreshes on a display frame between target transitions",
             initialElapsedText, elapsedTime.text.toString())
-        assertFalse("elapsed timer does not own a per-vsync callback",
-            OpticalLatencyOverlay::class.java.declaredFields.any { it.name == "elapsedTimerFrameCallback" })
 
         assertEquals("Cancel", start.text.toString())
         assertTrue("Exit remains available while a run is active", views().filterIsInstance<TextView>().any {
