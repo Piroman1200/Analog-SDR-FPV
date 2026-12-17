@@ -10,7 +10,8 @@ import android.os.Environment
 import android.os.StatFs
 
 /**
- * Explicitly triggered five-second diagnostic session. There is deliberately no rolling history:
+ * Explicitly triggered diagnostic session. Time mode lasts five seconds; byte mode lasts until the
+ * native raw-payload budget is reached or input stops. There is deliberately no rolling history:
  * samples before begin() are never retained or exported.
  */
 internal enum class DiagnosticCaptureMode(val nativeId: Int, val label: String, val durationNanos: Long?) {
