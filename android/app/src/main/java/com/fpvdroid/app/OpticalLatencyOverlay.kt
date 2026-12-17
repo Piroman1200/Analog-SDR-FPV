@@ -60,8 +60,8 @@ internal class OpticalLatencyOverlay(
     private val requestToVsyncMs = ArrayList<Double>()
     private val vsyncToPresentMs = ArrayList<Double>()
     private var presentationDrops = 0L
-    // One timing sample per emitting bank, not per decoded row. Bounded to avoid diagnostic memory growth.
-    private val pipelineSamples = LinkedHashMap<String, LongArray>()
+    // One timing sample per emitting bank, not per decoded row; aggregation is independently unit-tested.
+    private val pipelineSamples = OpticalPipelineAccumulator()
     private val adapterClockSamples = ArrayList<Triple<Double, Double, Double>>() // cumulative sample index, host ns, nominal sample rate
     private var adapterClockGeneration: Long? = null
     private val adapterClockBankKeys = LinkedHashSet<String>()
@@ -387,42 +387,37 @@ internal class OpticalLatencyOverlay(
                     val bankSequence = pipeline.optLong("bankSequence")
                     val bankGeneration = pipeline.optLong("bankGeneration")
                     val key = "$bankGeneration:$bankSequence"
-                    if (!pipelineSamples.containsKey(key)) {
-                        val callback = pipeline.optLong("bankCallbackNs")
-                        val bankSampleCount = pipeline.optLong("bankSampleCount")
-                        val sampleRateHz = pipeline.optDouble("sampleRateHz", 0.0)
-                        if (callback > 0L && bankSequence > 0L && bankSampleCount > 0L && sampleRateHz > 0.0) {
-                            if (adapterClockGeneration != bankGeneration) {
-                                adapterClockGeneration = bankGeneration
-                                adapterClockSamples.clear()
-                                adapterClockBankKeys.clear()
-                            }
-                            if (adapterClockBankKeys.add(key)) {
-                                adapterClockSamples.add(Triple(
-                                    bankSequence.toDouble() * bankSampleCount.toDouble(),
-                                    callback.toDouble(), sampleRateHz,
-                                ))
-                                if (adapterClockSamples.size > 256) adapterClockSamples.removeAt(0)
-                                if (adapterClockBankKeys.size > 512) adapterClockBankKeys.remove(adapterClockBankKeys.first())
-                            }
+                    val callback = pipeline.optLong("bankCallbackNs")
+                    val bankSampleCount = pipeline.optLong("bankSampleCount")
+                    val sampleRateHz = pipeline.optDouble("sampleRateHz", 0.0)
+                    if (callback > 0L && bankSequence > 0L && bankSampleCount > 0L && sampleRateHz > 0.0) {
+                        if (adapterClockGeneration != bankGeneration) {
+                            adapterClockGeneration = bankGeneration
+                            adapterClockSamples.clear()
+                            adapterClockBankKeys.clear()
                         }
-                        val enqueue = pipeline.optLong("bankEnqueueNs")
-                        val dsp = pipeline.optLong("dspDequeueNs")
-                        val demodStart = pipeline.optLong("demodStartNs")
-                        val demodEnd = pipeline.optLong("demodCompleteNs")
-                        val decodeEnqueue = pipeline.optLong("decodeEnqueueNs")
-                        val decodeDequeue = pipeline.optLong("decodeDequeueNs")
-                        val decodeStart = pipeline.optLong("decodeStartNs")
-                        val lineCallback = pipeline.optLong("lineCallbackNs")
-                        val intervals = longArrayOf(
-                            enqueue - callback, dsp - enqueue, demodEnd - demodStart,
-                            decodeDequeue - decodeEnqueue, lineCallback - decodeStart,
-                        )
-                        if (intervals.all { it > 0L }) {
-                            pipelineSamples[key] = intervals
-                            if (pipelineSamples.size > 256) pipelineSamples.remove(pipelineSamples.keys.first())
+                        if (adapterClockBankKeys.add(key)) {
+                            adapterClockSamples.add(Triple(
+                                bankSequence.toDouble() * bankSampleCount.toDouble(),
+                                callback.toDouble(), sampleRateHz,
+                            ))
+                            if (adapterClockSamples.size > 256) adapterClockSamples.removeAt(0)
+                            if (adapterClockBankKeys.size > 512) adapterClockBankKeys.remove(adapterClockBankKeys.first())
                         }
                     }
+                    pipelineSamples.add(
+                        bankGeneration = bankGeneration,
+                        bankSequence = bankSequence,
+                        callbackNs = callback,
+                        enqueueNs = pipeline.optLong("bankEnqueueNs"),
+                        dspDequeueNs = pipeline.optLong("dspDequeueNs"),
+                        demodStartNs = pipeline.optLong("demodStartNs"),
+                        demodCompleteNs = pipeline.optLong("demodCompleteNs"),
+                        decodeEnqueueNs = pipeline.optLong("decodeEnqueueNs"),
+                        decodeDequeueNs = pipeline.optLong("decodeDequeueNs"),
+                        decodeStartNs = pipeline.optLong("decodeStartNs"),
+                        lineCallbackNs = pipeline.optLong("lineCallbackNs"),
+                    )
                 }
             }
         }
@@ -432,16 +427,15 @@ internal class OpticalLatencyOverlay(
             for (i in 0 until presentations.length()) {
                 val event = presentations.optJSONObject(i) ?: continue
                 if (event.optBoolean("presentFence")) presentFenceCommits++ else commitProxyCommits++
-                val requestToVsync = event.optDouble("requestToVsyncMs", Double.NaN)
-                val vsyncToPresent = event.optDouble("vsyncToPresentMs", Double.NaN)
-                if (requestToVsync.isFinite() && requestToVsync >= 0.0) {
-                    requestToVsyncMs.add(requestToVsync)
-                    if (requestToVsyncMs.size > 256) requestToVsyncMs.removeAt(0)
-                }
-                if (vsyncToPresent.isFinite() && vsyncToPresent >= 0.0) {
-                    vsyncToPresentMs.add(vsyncToPresent)
-                    if (vsyncToPresentMs.size > 256) vsyncToPresentMs.removeAt(0)
-                }
+                val intervals = opticalPresentationIntervals(
+                    event.optLong("requestTimeNs"),
+                    event.optLong("frameTimeNs"),
+                    event.optLong("presentationTimeNs"),
+                ) ?: continue
+                requestToVsyncMs.add(intervals.requestToVsyncMs)
+                if (requestToVsyncMs.size > 256) requestToVsyncMs.removeAt(0)
+                vsyncToPresentMs.add(intervals.vsyncToPresentMs)
+                if (vsyncToPresentMs.size > 256) vsyncToPresentMs.removeAt(0)
             }
         }
         presentationDrops = root.optLong("presentationDrops")
@@ -501,20 +495,11 @@ internal class OpticalLatencyOverlay(
     }
 
     private fun hostPipelineSummary(): String {
-        fun median(index: Int): Double? {
-            val values = pipelineSamples.values.map { it[index] }.sorted()
-            if (values.isEmpty()) return null
-            val middle = values.size / 2
-            val ns = if (values.size % 2 == 0)
-                (values[middle - 1].toDouble() + values[middle].toDouble()) * 0.5
-            else values[middle].toDouble()
-            return ns / 1e6
-        }
         val names = listOf("callback→enqueue", "bank queue", "demod service", "decode queue", "decoder→line callback")
         val stages = names.mapIndexedNotNull { index, name ->
-            median(index)?.let { "$name %.2f ms".format(java.util.Locale.US, it) }
+            pipelineSamples.medianMs(index)?.let { "$name %.2f ms".format(java.util.Locale.US, it) }
         }
-        return "Host pipeline (${pipelineSamples.size} unique emitting banks): " +
+        return "Host pipeline (${pipelineSamples.size()} unique emitting banks): " +
             stages.ifEmpty { listOf("timings unavailable") }.joinToString(" · ") +
             ". Host durations are diagnostic only; not added to source-time latency."
     }
