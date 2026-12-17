@@ -93,19 +93,20 @@ class MainActivityScenariosTest : AppHarness() {
         val preview = fake.last("setPreview")
         advance(500)
         assertEquals(preview, fake.last("setPreview"))
-        // Robolectric does not generate display vsyncs automatically. Move the timer's
-        // monotonic start point rather than advancing the global shadow clock: advancing it
-        // would also dispatch unrelated target/watchdog callbacks in this scenario.
+        // The timer is sampled by the existing target-state callback, not by a periodic
+        // Choreographer/Handler loop. Move its monotonic origin, then simulate that event.
         val overlay = actionGroup.parent as OpticalLatencyOverlay
         val startedAt = OpticalLatencyOverlay::class.java
             .getDeclaredField("runStartedElapsedRealtimeMs").apply { isAccessible = true }
         startedAt.setLong(overlay, android.os.SystemClock.elapsedRealtime() - 500L)
-        val timerCallback = OpticalLatencyOverlay::class.java
-            .getDeclaredField("elapsedTimerFrameCallback").apply { isAccessible = true }
-            .get(overlay) as android.view.Choreographer.FrameCallback
-        timerCallback.doFrame(android.os.SystemClock.elapsedRealtimeNanos())
-        assertNotEquals("elapsed timer refreshes on a display frame between target transitions",
+        val stateChanged = OpticalLatencyOverlay::class.java
+            .getDeclaredMethod("updateActionTextContrast", Boolean::class.javaPrimitiveType)
+            .apply { isAccessible = true }
+        stateChanged.invoke(overlay, true)
+        assertNotEquals("elapsed timer refreshes on an existing target transition",
             initialElapsedText, elapsedTime.text.toString())
+        assertFalse("elapsed timer does not own a per-vsync callback",
+            OpticalLatencyOverlay::class.java.declaredFields.any { it.name == "elapsedTimerFrameCallback" })
 
         assertEquals("Cancel", start.text.toString())
         assertTrue("Exit remains available while a run is active", views().filterIsInstance<TextView>().any {
