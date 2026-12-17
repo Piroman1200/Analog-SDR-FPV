@@ -256,10 +256,19 @@ internal class OpticalLatencyOverlay(
             else "MAD / spread unavailable (one accepted run)"
             // Keep formatted sub-strings as arguments: interpolating dispersion first would
             // feed its literal "95%" back into String.format as a conversion token.
+            val characterization = "baseline MAD %.1f, plateau MAD %.1f, contrast %.1f luma; departure %.1f ms, settled %.1f ms".format(
+                java.util.Locale.US, value.optDouble("baselineMad"), value.optDouble("plateauMad"),
+                value.optDouble("contrast"), value.optDouble("departureMs"), value.optDouble("settledMs"))
+            val warnings = buildList {
+                if (value.optBoolean("lowSnr")) add("low SNR")
+                if (value.optBoolean("unstablePlateau")) add("unstable post-transition plateau")
+                if (value.optBoolean("ambiguous")) add("ambiguous PRBS correlation")
+            }
+            val warningText = if (warnings.isEmpty()) "quality checks passed" else "WARNING: " + warnings.joinToString(", ")
             return String.format(
                 java.util.Locale.US,
-                "$label: %.1f ms median, %s, n=%d accepted runs; %s",
-                value.optDouble("medianMs"), dispersion, acceptedRuns, quality,
+                "$label: %.1f ms median, %s, n=%d accepted runs; %s; %s; %s",
+                value.optDouble("medianMs"), dispersion, acceptedRuns, quality, characterization, warningText,
             )
         }
         val accepted = result.optBoolean("accepted")
