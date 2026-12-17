@@ -117,10 +117,11 @@ public:
   // path in a loop of its own; one pass ahead of it, the sync path's low-pass in a spare lane, is kepyur's,
   // gilankpam/kepyur 3c9f51d.)
   // t_end: when the block's last sample was taken (steady clock, s; 0: not known), for the frames' LineTimes.
-  void push_block(const float *d, size_t cnt, double t_end, double source_t_end) {
+  void push_block(const float *d, size_t cnt, double t_end, double source_t_end, const PipelineTiming &timing) {
     blk_end = n + cnt;
     blk_t = t_end;
     source_blk_t = source_t_end;
+    pipeline_timing = timing;
     float mb[kPiece];  // the sync path
     while (cnt > 0) {
       const size_t pn = std::min(cnt, kPiece);
@@ -164,6 +165,7 @@ private:
   // ... and the block: n after its last sample, and when that one was taken (0: not known)
   uint64_t blk_end = 0;
   double blk_t = 0, source_blk_t = 0;
+  PipelineTiming pipeline_timing{};
   // overdue_at: the line_start and T it was worked out for
   bool od_valid = false;
   double od_ls = 0, od_T = 0;
@@ -607,6 +609,7 @@ private:
       done.completion_line_index = l.decoder_line_index; done.samples_valid = samples_valid;
       done.hsync_locked = l.hsync_locked; done.holdover = l.holdover;
       done.colour_valid = l.colour.on; done.pal_v_switched = done.colour_valid && l.colour.v_switched;
+      done.pipeline_timing = pipeline_timing;
       line_sink(done);
     }
     row_drawn(l.k);
@@ -651,6 +654,7 @@ private:
           done.completion_line_index = l.decoder_line_index; done.samples_valid = completed.samples_valid;
           done.hsync_locked = completed.hsync_locked; done.holdover = completed.holdover;
           done.colour_valid = completed.colour_valid; done.pal_v_switched = done.colour_valid && completed.pal_v_switched;
+          done.pipeline_timing = pipeline_timing;
           line_sink(done);
         }
         row_drawn(above);
@@ -971,7 +975,7 @@ DecoderStats FrontEnd::stats() const {
 
 void FrontEnd::set_line_sink_identity(const LineSinkIdentity &identity) { _dec->set_line_sink_identity(identity); }
 
-void FrontEnd::decode(const std::vector<float> &d, double t_end) {
+void FrontEnd::decode(const std::vector<float> &d, double t_end, const PipelineTiming &timing) {
   // Keep the legacy LineTimes timestamp unchanged; source-line time gets a separate FIR-delay correction.
   if (_chan) _dec->filtered_by(_chan->in_use());
   double source_t_end = t_end;
@@ -982,7 +986,7 @@ void FrontEnd::decode(const std::vector<float> &d, double t_end) {
     if (_decimate) source_t_end -= 11.0 / _fs_in;  // 23-tap halfband: 11 raw-IQ samples
     if (_chan) source_t_end -= 11.0 / _fs_out;     // 23-tap channel filter: 11 discriminator samples
   }
-  _dec->push_block(d.data(), d.size(), t_end, source_t_end);
+  _dec->push_block(d.data(), d.size(), t_end, source_t_end, timing);
   if (_chan) _chan->steer(_dec->sync(), static_cast<double>(d.size()) / _fs_out);
 }
 
