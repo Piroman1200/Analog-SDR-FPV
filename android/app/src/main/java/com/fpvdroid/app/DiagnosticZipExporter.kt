@@ -209,9 +209,10 @@ internal object DiagnosticZipExporter {
         fpvDROID ten-second diagnostic capture
 
         Contents
-        - manifest.json: schema, device/build metadata, capture interval, file sizes and drop counts.
-        - telemetry.jsonl: one JSON object per status/latency sample, timestamped with Android elapsedRealtimeNanos,
-          followed by a diagnostic_capture_summary event.
+        - manifest.json: schema, device/build metadata, exact raw sample count and sample-time coverage, payload/framed byte counts, SHA-256, integrity checks and drop counts.
+        - telemetry.jsonl: timestamped status/latency snapshots at 100 ms cadence, with per-stage and per-line timing,
+          queue/drop counters, render metrics and once-per-second CPU-frequency/thermal observations, followed
+          by a diagnostic_capture_summary event.
         - dongle-output.bin: consecutive SDFP v2 records. Each record starts with a 64-byte little-endian
           header: magic "SDFP", version 2, header length, payload length, stream generation, bank sequence,
           first-retained-sample std::chrono::steady_clock timestamp, sample rate, hardware centre, carrier shift, gain and
@@ -228,21 +229,21 @@ internal object DiagnosticZipExporter {
         8192 samples per 64 KiB bank and a maximum 40 MS/s rate. The resulting raw-payload upper bound is
         3.2 GB for ten seconds; framed bank headers and a 32 MiB metadata margin are added to the reserved
         capacity. Before capture, native code checks MemAvailable and reserves the full capacity plus a
-        64 MiB safety margin. If that cannot be done, capture is rejected before it starts.
+        256 MiB safety margin. If that cannot be done, capture is rejected before it starts.
         
         The complete raw capture remains in preallocated RAM throughout the interval. No raw file writes,
         compression, checksumming or writer-thread draining occur while the receiver is running. After the
         ten-second interval, the diagnostics worker writes the buffer to a temporary file, atomically
-        renames it, hashes it and streams it into the ZIP. There is no fixed 8 MiB cap. Bank sequence and
+        renames it, hashes it and streams it into the ZIP. There is no fixed raw-byte cap. Bank sequence and
         generation discontinuities, malformed bank sizes and any capacity overflow are counted; any
         nonzero loss means the capture is incomplete and must not be labelled lossless.
 
         This is packed dongle output at the radio stream boundary, not raw USB transfer packets and not the
         legacy unpacked .cs16 IQ format. The raw file SHA-256 is recorded in manifest.json. The status snapshots
         include stream, DSP/decode, fusion queue/overflow, row/field/contribution and frame-gate counters;
-        render submissions/swaps and end-to-end latency are captured separately. Per-stage decoder A/B,
-        fusion and frame-output timings include count, average, worst, approximate histogram P95 and last
-        observed CPU core. Once-per-second environment samples include per-core frequency and thermal data
+        render submissions/swaps and end-to-end latency are captured separately. Per-stage decoder A/B block, decoder A/B line handoff, fusion and frame-output timings include count, average,
+        worst, approximate histogram P95 and last observed CPU core. Queue state includes capacity, sampled
+        average depth and high-water marks for the bank-to-DSP, DSP-to-decoder and fusion A/B queues. Once-per-second environment samples include per-core frequency and thermal data
         where the OS exposes them. Unsupported fields are explicitly listed in the manifest. Android
         elapsedRealtimeNanos and native steady_clock are distinct clock domains. Internal capture-to-display
         timing is not end-to-end optical latency.
