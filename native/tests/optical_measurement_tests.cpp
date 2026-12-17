@@ -12,7 +12,8 @@ namespace {
 struct Scene {
   double dark = 16, light = 235, noise = 0, drift = 0;
   bool target = true, restart = false;
-  double field_s = 0.02, line_s = 64e-6, delay_s = 0.150;\n  double ramp_s = 0, flicker = 0;
+  double field_s = 0.02, line_s = 64e-6, delay_s = 0.150;
+  double ramp_s = 0, flicker = 0;
   int rows = 288;
 };
 struct Run { bool accepted; kp::OpticalSessionSummary s; };
@@ -175,7 +176,8 @@ int main() {
   }
   ok = rejects("no target", {80, 80, 5, 0, false}) && ok;
   ok = rejects("source restart", {16, 235, 0, 0, true, true}) && ok;
-  ok = characterizes_transitions() && ok;\n  ok = rejects_invalid_raster_metadata() && ok;
+  ok = characterizes_transitions() && ok;
+  ok = rejects_invalid_raster_metadata() && ok;
   ok = keeps_state_safe() && ok;
   return ok ? 0 : 1;
 }
