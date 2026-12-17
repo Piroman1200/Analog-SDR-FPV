@@ -294,23 +294,28 @@ uint64_t diagnostic_process_memory_budget_bytes() {
 #endif  // defined(__linux__)
 }  // namespace
 
-std::string Radio::diagnostic_start() {
+std::string Radio::diagnostic_start(int mode) {
   {
     std::lock_guard<std::mutex> state(_m);
     if (!_open) return "receiver_closed";
   }
+  if (mode != 0 && mode != 1) return "invalid_mode";
+  const bool byte_mode = mode == 1;
+  const size_t capacity = byte_mode ? kDiagnostic24MiBCapacityBytes : kDiagnosticCapacityBytes;
+  const uint64_t payload_limit = byte_mode ? kDiagnosticByteBudgetBytes :
+      kDiagnosticMaxSampleRate * kDiagnosticBytesPerSample * 5ULL;
   std::lock_guard<std::mutex> lock(_diagnostic_m);
   _diagnostic_active.store(false, std::memory_order_seq_cst);
   while (_diagnostic_producers.load(std::memory_order_seq_cst) != 0 ||
          _diagnostic_timing_producers.load(std::memory_order_seq_cst) != 0)
     std::this_thread::yield();
 
-  // Refuse before capture unless the complete five-second maximum-rate buffer plus a 256 MiB
-  // operating margin is available. The capture itself never grows or reallocates this vector.
+  // Refuse before capture unless the selected mode's complete staging buffer plus a 256 MiB
+  // operating margin is available. The 24 MiB mode never reserves the five-second buffer.
   constexpr uint64_t kMemorySafetyMargin = 256ULL * 1024ULL * 1024ULL;
   #if defined(__linux__)
   const uint64_t available_budget = diagnostic_process_memory_budget_bytes();
-  const uint64_t required_budget = kDiagnosticCapacityBytes + kMemorySafetyMargin;
+  const uint64_t required_budget = static_cast<uint64_t>(capacity) + kMemorySafetyMargin;
   if (available_budget < required_budget) {
     KP_LOGI("diagnostics: start rejected: insufficient memory budget=%llu required=%llu",
             static_cast<unsigned long long>(available_budget),
@@ -324,7 +329,7 @@ std::string Radio::diagnostic_start() {
     std::vector<uint8_t> fresh;
     // resize value-initializes and touches the complete buffer before the recording trigger. The
     // USB callback only memcpy()s into already committed storage; it never grows the vector.
-    fresh.resize(kDiagnosticCapacityBytes);
+    fresh.resize(capacity);
     _diagnostic_bytes.swap(fresh);
     _diagnostic_size = 0;
     _diagnostic_payload_bytes = 0;
@@ -335,7 +340,7 @@ std::string Radio::diagnostic_start() {
     _diagnostic_last_sample_period_ns = 0;
   } catch (const std::bad_alloc &) {
     KP_LOGI("diagnostics: start rejected: raw staging allocation failed (%llu bytes)",
-            static_cast<unsigned long long>(kDiagnosticCapacityBytes));
+            static_cast<unsigned long long>(capacity));
     return "allocation_failed";
   } catch (const std::exception &error) {
     KP_LOGI("diagnostics: start rejected: raw staging allocation error: %s", error.what());
@@ -365,13 +370,20 @@ std::string Radio::diagnostic_start() {
   _diagnostic_frame_output.reset();
   _diagnostic_sequence_gaps.store(0, std::memory_order_relaxed);
   _diagnostic_have_saved = false;
+  _diagnostic_mode.store(mode, std::memory_order_relaxed);
+  _diagnostic_stop_reason.store(0, std::memory_order_relaxed);
+  _diagnostic_payload_limit_bytes.store(payload_limit, std::memory_order_relaxed);
   const auto now = std::chrono::steady_clock::now().time_since_epoch();
   const int64_t start_ns = std::chrono::duration_cast<std::chrono::nanoseconds>(now).count();
   _diagnostic_start_ns.store(start_ns, std::memory_order_relaxed);
-  _diagnostic_end_ns.store(start_ns + static_cast<int64_t>(kDiagnosticDurationNs), std::memory_order_relaxed);
+  _diagnostic_end_ns.store(byte_mode ? 0 : start_ns + static_cast<int64_t>(kDiagnosticDurationNs),
+                           std::memory_order_relaxed);
+  _diagnostic_last_bank_ns.store(start_ns, std::memory_order_relaxed);
   _diagnostic_active.store(true, std::memory_order_seq_cst);
-  KP_LOGI("diagnostics: raw IQ capture started (capacity=%llu bytes)",
-          static_cast<unsigned long long>(kDiagnosticCapacityBytes));
+  KP_LOGI("diagnostics: %s raw capture started (capacity=%llu bytes, payload limit=%llu bytes)",
+          byte_mode ? "24 MiB" : "five-second",
+          static_cast<unsigned long long>(capacity),
+          static_cast<unsigned long long>(payload_limit));
   return "ok";
 }
 
@@ -390,6 +402,8 @@ bool Radio::diagnostic_finish(const std::string &path, uint64_t *written_bytes) 
     _diagnostic_first_sample_ns = 0;
     _diagnostic_last_sample_ns = 0;
     _diagnostic_last_sample_period_ns = 0;
+    if (_diagnostic_stop_reason.load(std::memory_order_relaxed) == 0)
+      _diagnostic_stop_reason.store(4, std::memory_order_relaxed);
     return true;  // cancel/stop without exporting a raw file
   }
   const std::string temporary = path + ".tmp";
@@ -543,6 +557,8 @@ void Radio::on_bank(const uint8_t *b, size_t n, const wsdr::BankMeta &m) {
   const double now = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
   // when its last sample was taken: now, less the adapter's own shipping time (the USB transfer is not counted)
   const double t_sampled = now - m.end_us * 1e-6;
+  if (_diagnostic_active.load(std::memory_order_acquire))
+    _diagnostic_last_bank_ns.store(static_cast<int64_t>(now * 1e9), std::memory_order_relaxed);
   thread_local StreamThread self;  // at this thread's first bank (every open's receiver has a thread of its own)
   if (ThreadCost cost; self.tick(now, &cost)) _stream_account.note(cost, now, _banks.load());
   std::vector<uint8_t> v;
@@ -586,6 +602,8 @@ void Radio::on_bank(const uint8_t *b, size_t n, const wsdr::BankMeta &m) {
           std::chrono::steady_clock::now().time_since_epoch()).count();
       const int64_t start_ns = _diagnostic_start_ns.load(std::memory_order_relaxed);
       const int64_t end_ns = _diagnostic_end_ns.load(std::memory_order_relaxed);
+      const bool byte_mode = _diagnostic_mode.load(std::memory_order_relaxed) == 1;
+      const uint64_t payload_limit = _diagnostic_payload_limit_bytes.load(std::memory_order_relaxed);
       const int64_t last_sample_ns = static_cast<int64_t>(t_sampled * 1e9);
       if (!std::isfinite(m.fs) || m.fs <= 0.0 || m.fs > kDiagnosticMaxSampleRate || n == 0 ||
           !diagnostic_raw_bank_size_valid(n, kDiagnosticMaxBankSamples, kDiagnosticBytesPerSample) ||
@@ -594,12 +612,22 @@ void Radio::on_bank(const uint8_t *b, size_t n, const wsdr::BankMeta &m) {
         _diagnostic_dropped_bytes.fetch_add(n + kDiagnosticHeaderBytes, std::memory_order_relaxed);
       } else {
         const uint64_t sample_count = n / kDiagnosticBytesPerSample;
+        const int64_t clip_end_ns = byte_mode ? last_sample_ns + 1'000'000'000LL : end_ns;
         const DiagnosticSampleWindow window = diagnostic_clip_sample_window(
-            sample_count, last_sample_ns, m.fs, start_ns, end_ns);
+            sample_count, last_sample_ns, m.fs, start_ns, clip_end_ns);
         const uint64_t first_index = window.first_index;
-        const uint64_t end_index = window.end_index;
+        uint64_t end_index = window.end_index;
+        const uint64_t time_window_samples = end_index > first_index ? end_index - first_index : 0;
+        const uint64_t remaining_payload = _diagnostic_payload_bytes < payload_limit
+            ? payload_limit - _diagnostic_payload_bytes : 0;
+        const uint64_t budget_samples = byte_mode ? remaining_payload / kDiagnosticBytesPerSample
+                                                  : time_window_samples;
+        end_index = std::min<uint64_t>(end_index, first_index + budget_samples);
         const uint64_t kept_samples = end_index > first_index ? end_index - first_index : 0;
         const size_t payload_size = static_cast<size_t>(kept_samples * kDiagnosticBytesPerSample);
+        const bool budget_boundary = byte_mode && payload_size > 0 &&
+            _diagnostic_payload_bytes + payload_size == payload_limit &&
+            (first_index + kept_samples < window.end_index);
         if (payload_size > 0) {
           uint32_t flags = 0;
           if (_diagnostic_have_saved) {
@@ -613,6 +641,7 @@ void Radio::on_bank(const uint8_t *b, size_t n, const wsdr::BankMeta &m) {
           const int64_t first_kept_ns = last_sample_ns - static_cast<int64_t>(
               (static_cast<double>(sample_count - 1 - first_index) * 1e9) / m.fs);
           const int64_t sample_period_ns = static_cast<int64_t>(1e9 / m.fs);
+          if (budget_boundary) flags |= 4u;  // final record is clipped exactly at the 24 MiB payload boundary
           if (_diagnostic_sample_count > 0 && !diagnostic_sample_times_contiguous(
                   _diagnostic_last_sample_ns, _diagnostic_last_sample_period_ns,
                   first_kept_ns, sample_period_ns)) {
@@ -634,13 +663,21 @@ void Radio::on_bank(const uint8_t *b, size_t n, const wsdr::BankMeta &m) {
             _diagnostic_last_saved_seq = m.seq;
             _diagnostic_last_saved_gen = m.gen;
             _diagnostic_have_saved = true;
+            if (byte_mode && _diagnostic_payload_bytes >= payload_limit) {
+              _diagnostic_end_ns.store(now_ns, std::memory_order_relaxed);
+              _diagnostic_stop_reason.store(2, std::memory_order_relaxed);
+              _diagnostic_active.store(false, std::memory_order_seq_cst);
+            }
           } else {
             _diagnostic_dropped.fetch_add(1, std::memory_order_relaxed);
             _diagnostic_dropped_bytes.fetch_add(record_bytes, std::memory_order_relaxed);
           }
         }
       }
-      if (now_ns >= end_ns) _diagnostic_active.store(false, std::memory_order_seq_cst);
+      if (!byte_mode && now_ns >= end_ns && _diagnostic_active.load(std::memory_order_relaxed)) {
+        _diagnostic_stop_reason.store(1, std::memory_order_relaxed);
+        _diagnostic_active.store(false, std::memory_order_seq_cst);
+      }
     }
     _diagnostic_producers.fetch_sub(1, std::memory_order_seq_cst);
   }
