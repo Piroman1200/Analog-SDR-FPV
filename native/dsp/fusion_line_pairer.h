@@ -2,6 +2,7 @@
 // Original SDR FPV implementation. Rows are copied into preallocated queue storage; no decoder PLL is modified.
 #pragma once
 #include <algorithm>
+#include <atomic>
 #include <array>
 #include <atomic>
 #include <cmath>
@@ -40,6 +41,8 @@ template <size_t Capacity>
 class FusionLineQueue {
   static_assert(Capacity >= 2);
  public:
+  void set_diagnostics_enabled(bool enabled) noexcept { _diagnostics_enabled.store(enabled, std::memory_order_relaxed); }
+
   bool push(const CompletedLine &line, double arrival_time_s = std::numeric_limits<double>::quiet_NaN()) noexcept {
     // Generation is control-plane metadata, not row payload. Observe it before validating the
     // payload so even a malformed first callback after a restart flushes rows from the old
@@ -64,20 +67,20 @@ class FusionLineQueue {
         !std::isfinite(line.source_line_time_estimate) ||
         !std::isfinite(line.row_completion_time_estimate) ||
         line.row_completion_time_estimate < line.source_line_time_estimate) {
-      _invalid.fetch_add(1, std::memory_order_relaxed);
-      _invalid_payload.fetch_add(1, std::memory_order_relaxed);
+      if (_diagnostics_enabled.load(std::memory_order_relaxed)) _invalid.fetch_add(1, std::memory_order_relaxed);
+      if (_diagnostics_enabled.load(std::memory_order_relaxed)) _invalid_payload.fetch_add(1, std::memory_order_relaxed);
       return false;
     }
     // Decoder callbacks are ordered. Reject time regressions within one runtime generation:
     // otherwise the pairer can mistake an old row for the oldest pending row and discard good data.
     if (_producer_has_time && line.source_line_time_estimate < _producer_last_source_time) {
       _invalid.fetch_add(1, std::memory_order_relaxed);
-      _source_time_regressions.fetch_add(1, std::memory_order_relaxed);
+      if (_diagnostics_enabled.load(std::memory_order_relaxed)) _source_time_regressions.fetch_add(1, std::memory_order_relaxed);
       return false;
     }
     if (_producer_has_time && line.row_completion_time_estimate < _producer_last_completion_time) {
       _invalid.fetch_add(1, std::memory_order_relaxed);
-      _completion_time_regressions.fetch_add(1, std::memory_order_relaxed);
+      if (_diagnostics_enabled.load(std::memory_order_relaxed)) _completion_time_regressions.fetch_add(1, std::memory_order_relaxed);
       return false;
     }
     // Track every valid callback, including rows rejected for capacity, so a later callback
@@ -88,13 +91,14 @@ class FusionLineQueue {
     const size_t head = _head.load(std::memory_order_relaxed);
     const size_t tail = _tail.load(std::memory_order_acquire);
     if (head - tail >= Capacity) {
-      _overflow.fetch_add(1, std::memory_order_relaxed);
+      if (_diagnostics_enabled.load(std::memory_order_relaxed)) _overflow.fetch_add(1, std::memory_order_relaxed);
       if (std::isfinite(arrival_time_s) && arrival_time_s >= 0.0 &&
           arrival_time_s <= static_cast<double>(std::numeric_limits<int64_t>::max()) * 1e-9) {
         // Convert to the nearest nanosecond; truncation can lose 1 ns when a decimal
         // timestamp is represented just below its exact binary value.
-        _last_overflow_time_ns.store(static_cast<int64_t>(std::llround(arrival_time_s * 1e9)),
-                                     std::memory_order_release);
+        if (_diagnostics_enabled.load(std::memory_order_relaxed))
+          _last_overflow_time_ns.store(static_cast<int64_t>(std::llround(arrival_time_s * 1e9)),
+                                       std::memory_order_release);
       }
       return false;
     }
@@ -117,9 +121,11 @@ class FusionLineQueue {
     slot.record.arrival_time_s = arrival_time_s;  // NaN means caller supplied no common host-clock arrival time
     slot.record.valid = true;
     const size_t occupancy = head + 1 - tail;
-    size_t high = _high_watermark.load(std::memory_order_relaxed);
-    while (occupancy > high &&
-           !_high_watermark.compare_exchange_weak(high, occupancy, std::memory_order_relaxed)) {}
+    if (_diagnostics_enabled.load(std::memory_order_relaxed)) {
+      size_t high = _high_watermark.load(std::memory_order_relaxed);
+      while (occupancy > high &&
+             !_high_watermark.compare_exchange_weak(high, occupancy, std::memory_order_relaxed)) {}
+    }
     _head.store(head + 1, std::memory_order_release);
     return true;
   }
@@ -173,6 +179,7 @@ class FusionLineQueue {
   std::atomic<int64_t> _last_overflow_time_ns{0};
   std::atomic<uint64_t> _source_time_regressions{0}, _completion_time_regressions{0};
   std::atomic<uint64_t> _generation_epoch{0};
+  std::atomic<bool> _diagnostics_enabled{true};
 };
 
 // Convert source A's line-origin clock to B's timestamp domain:
