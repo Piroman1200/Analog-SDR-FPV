@@ -1107,9 +1107,11 @@ void Radio::decode_loop(unsigned path) {
     _worker_load[path].store(busy / ((now - t0) / 1000.0), std::memory_order_relaxed);
     {
       std::lock_guard<std::mutex> l(_m);
-      _dload = _worker_load[0].load(std::memory_order_relaxed) +
-               _worker_load[1].load(std::memory_order_relaxed) +
-               _worker_load[2].load(std::memory_order_relaxed);
+      // FallbackPolicy's busy threshold is defined for the busiest processing thread,
+      // not total core-equivalent utilization across parallel workers.
+      _dload = std::max({_worker_load[0].load(std::memory_order_relaxed),
+                         _worker_load[1].load(std::memory_order_relaxed),
+                         _worker_load[2].load(std::memory_order_relaxed)});
     }
     busy = 0;
     t0 = now;
@@ -1186,9 +1188,11 @@ void Radio::fusion_loop() {
     _worker_load[2].store(busy / ((now - t0) / 1000.0), std::memory_order_relaxed);
     {
       std::lock_guard<std::mutex> l(_m);
-      _dload = _worker_load[0].load(std::memory_order_relaxed) +
-               _worker_load[1].load(std::memory_order_relaxed) +
-               _worker_load[2].load(std::memory_order_relaxed);
+      // FallbackPolicy's busy threshold is defined for the busiest processing thread,
+      // not total core-equivalent utilization across parallel workers.
+      _dload = std::max({_worker_load[0].load(std::memory_order_relaxed),
+                         _worker_load[1].load(std::memory_order_relaxed),
+                         _worker_load[2].load(std::memory_order_relaxed)});
     }
     busy = 0;
     t0 = now;
