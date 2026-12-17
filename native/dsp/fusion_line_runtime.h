@@ -15,8 +15,10 @@ namespace kp::fusion {
 
 enum class FusionRuntimeOutput { None, Fused, SingleA, SingleB, Held };
 
+inline constexpr std::size_t kFusionLineQueueCapacity = 32;
+
 struct FusionRuntimeConfig {
-  FusionLinePairer<8>::Config pairing{};
+  FusionLinePairer<kFusionLineQueueCapacity>::Config pairing{};
   QualityOptions quality{};
   LineRegistrationOptions registration{};
   SelectorOptions selector{};
@@ -96,7 +98,7 @@ struct FusionRuntimeDiagnostics {
 // released, so a concurrent decoder restart cannot publish a stale fused row.
 class FusionLineRuntime {
  public:
-  static constexpr std::size_t kQueueCapacity = 32;
+  static constexpr std::size_t kQueueCapacity = kFusionLineQueueCapacity;
 
   explicit FusionLineRuntime(FusionClockCalibration a_to_b,
                              FusionRuntimeConfig config = {});
