@@ -10,6 +10,7 @@
 #include <cstdio>
 #if defined(__linux__)
 #include <sched.h>
+#include <unistd.h>
 #endif
 
 #include "log.h"
@@ -231,8 +232,13 @@ bool Radio::diagnostic_finish(const std::string &path, uint64_t *written_bytes) 
   const size_t expected = _diagnostic_size;
   const size_t written = expected == 0 ? 0 : std::fwrite(_diagnostic_bytes.data(), 1, expected, out);
   const bool flushed = std::fflush(out) == 0;
+#if defined(__linux__)
+  const bool synced = flushed && ::fsync(::fileno(out)) == 0;
+#else
+  const bool synced = flushed;
+#endif
   const bool closed = std::fclose(out) == 0;
-  if (written != expected || !flushed || !closed || std::rename(temporary.c_str(), path.c_str()) != 0) {
+  if (written != expected || !flushed || !synced || !closed || std::rename(temporary.c_str(), path.c_str()) != 0) {
     std::remove(temporary.c_str());
     return false;
   }
