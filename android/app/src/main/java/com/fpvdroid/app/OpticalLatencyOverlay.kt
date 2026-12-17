@@ -64,7 +64,7 @@ internal class OpticalLatencyOverlay(
     private val pipelineSamples = LinkedHashMap<String, LongArray>()
     private val adapterClockSamples = ArrayList<Triple<Double, Double, Double>>() // cumulative sample index, host ns, nominal sample rate
     private var adapterClockGeneration: Long? = null
-    private val adapterClockBankKeys = HashSet<String>()
+    private val adapterClockBankKeys = LinkedHashSet<String>()
     @Volatile private var resultDisplayed = false
     private var lastResultUsedPresentFence: Boolean? = null
     private var runStartedWallClockMs = 0L
@@ -399,6 +399,7 @@ internal class OpticalLatencyOverlay(
                                     callback.toDouble(), sampleRateHz,
                                 ))
                                 if (adapterClockSamples.size > 256) adapterClockSamples.removeAt(0)
+                                if (adapterClockBankKeys.size > 512) adapterClockBankKeys.remove(adapterClockBankKeys.first())
                             }
                         }
                         val enqueue = pipeline.optLong("bankEnqueueNs")
