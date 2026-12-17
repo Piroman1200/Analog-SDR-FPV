@@ -661,7 +661,7 @@ void Radio::on_bank(const uint8_t *b, size_t n, const wsdr::BankMeta &m) {
     }
   }
 
-  // During the explicit five-second session, append directly into the fully preallocated RAM
+  // During either explicit diagnostic mode, append directly into its fully preallocated RAM
   // staging vector. No worker thread drains it and no disk operation occurs until diagnostic_finish().
   if (_diagnostic_active.load(std::memory_order_seq_cst)) {
     _diagnostic_producers.fetch_add(1, std::memory_order_seq_cst);
