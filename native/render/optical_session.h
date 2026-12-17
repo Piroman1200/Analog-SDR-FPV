@@ -11,6 +11,7 @@ struct OpticalMetricSummary {
 struct OpticalSessionSummary {
   OpticalMetricSummary first_pixel{};
   OpticalMetricSummary full_frame{};
+  OpticalMetricSummary paired_average{};  // mean of first/full values from the same transition
   size_t completed_runs = 0;
 };
 
