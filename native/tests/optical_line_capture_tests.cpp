@@ -25,6 +25,16 @@ kp::CompletedLine line(std::array<uint32_t, 64> &pixels) {
   out.source_line_time_valid = true;
   out.row_completion_time_estimate = 1.27;
   out.row_completion_time_valid = true;
+  out.pipeline_timing.bank_sequence = 0x12345678;
+  out.pipeline_timing.bank_generation = 17;
+  out.pipeline_timing.bank_callback_ns = 1000000;
+  out.pipeline_timing.bank_enqueue_ns = 1100000;
+  out.pipeline_timing.dsp_dequeue_ns = 1300000;
+  out.pipeline_timing.demod_start_ns = 1400000;
+  out.pipeline_timing.demod_complete_ns = 1800000;
+  out.pipeline_timing.decode_enqueue_ns = 1810000;
+  out.pipeline_timing.decode_dequeue_ns = 1900000;
+  out.pipeline_timing.decode_start_ns = 1910000;
   out.samples_valid = true;
   out.hsync_locked = true;
   return out;
@@ -45,6 +55,15 @@ bool captures_luma_and_metadata() {
   if (!check((sample.flags & 0x66u) == 0x66u, "identity, sync and timestamp validity flags are preserved")) return false;
   if (!check(sample.source_line_time_s == 1.25 && sample.row_completion_time_s == 1.27,
              "source and completion timestamps remain distinct")) return false;
+  const auto &timing = sample.pipeline_timing;
+  if (!check(timing.bank_sequence == 0x12345678 && timing.bank_generation == 17,
+             "the emitting bank identity is preserved")) return false;
+  if (!check(timing.bank_callback_ns == 1000000 && timing.bank_enqueue_ns == 1100000 &&
+             timing.dsp_dequeue_ns == 1300000 && timing.demod_start_ns == 1400000 &&
+             timing.demod_complete_ns == 1800000 && timing.decode_enqueue_ns == 1810000 &&
+             timing.decode_dequeue_ns == 1900000 && timing.decode_start_ns == 1910000,
+             "each host pipeline boundary is copied without changing its clock values")) return false;
+  if (!check(sample.capture_callback_ns > 0, "capture callback receives a monotonic timestamp")) return false;
   return check(sample.luma[0] < 8 && sample.luma[8] > 245 && sample.luma[31] < 8,
                "thirty-two horizontal luma bins preserve a narrow bright central patch");
 }
