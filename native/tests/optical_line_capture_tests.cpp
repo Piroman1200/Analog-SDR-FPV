@@ -1,8 +1,12 @@
 #include "optical_line_capture.h"
+#include "decode_queue.h"
 
 #include <array>
+#include <atomic>
+#include <chrono>
 #include <cstdint>
 #include <iostream>
+#include <utility>
 
 namespace {
 bool check(bool ok, const char *what) {
@@ -84,6 +88,37 @@ bool captures_luma_and_metadata() {
              "host pipeline events remain ordered in their shared monotonic clock domain")) return false;
   return check(sample.luma[0] < 8 && sample.luma[8] > 245 && sample.luma[31] < 8,
                "thirty-two horizontal luma bins preserve a narrow bright central patch");
+}
+bool decode_queue_stamps_actual_enqueue_and_respects_opt_in() {
+  kp::DecodeQueue queue;
+  std::atomic<bool> stop{false};
+  auto traced = queue.blank();
+  const int64_t callback_ns = std::chrono::duration_cast<std::chrono::nanoseconds>(
+      std::chrono::steady_clock::now().time_since_epoch()).count();
+  traced.pipeline_timing.bank_sequence = 42;
+  traced.pipeline_timing.bank_generation = 3;
+  traced.pipeline_timing.bank_callback_ns = callback_ns;
+  queue.push(std::move(traced));
+
+  kp::DemodBlock decoded;
+  if (!check(queue.pop(decoded, 0, stop), "traced decode block is dequeued")) return false;
+  if (!check(decoded.pipeline_timing.bank_sequence == 42 &&
+             decoded.pipeline_timing.bank_generation == 3,
+             "bank identity survives decode queue insertion")) return false;
+  if (!check(decoded.pipeline_timing.decode_enqueue_ns >= callback_ns &&
+             decoded.pipeline_timing.decode_enqueue_ns > 0,
+             "decode enqueue timestamp is taken at actual queue insertion")) return false;
+  queue.recycle(std::move(decoded));
+
+  auto untraced = queue.blank();
+  untraced.pipeline_timing.bank_sequence = 43;
+  queue.push(std::move(untraced));
+  if (!check(queue.pop(decoded, 0, stop), "untraced decode block is dequeued")) return false;
+  if (!check(decoded.pipeline_timing.bank_sequence == 43 &&
+             decoded.pipeline_timing.decode_enqueue_ns == 0,
+             "untraced blocks retain identity without collecting timing")) return false;
+  queue.recycle(std::move(decoded));
+  return true;
 }
 bool bounded_overflow_and_invalid_rows() {
   kp::OpticalLineCapture capture;
@@ -193,9 +228,9 @@ bool disabled_capture_is_inert() {
 }
 }
 int main() {
-  if (!captures_luma_and_metadata() || !bounded_overflow_and_invalid_rows() ||
-      !every_completed_line_is_preserved() || !sustained_pal_ntsc_rate_drain_has_headroom() ||
-      !disabled_capture_is_inert()) return 1;
+  if (!captures_luma_and_metadata() || !decode_queue_stamps_actual_enqueue_and_respects_opt_in() ||
+      !bounded_overflow_and_invalid_rows() || !every_completed_line_is_preserved() ||
+      !sustained_pal_ntsc_rate_drain_has_headroom() || !disabled_capture_is_inert()) return 1;
   std::cout << "Optical line capture tests passed\n";
   return 0;
 }
