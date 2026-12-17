@@ -626,6 +626,7 @@ JNIEXPORT jstring JNICALL Java_com_fpvdroid_app_Native_finishOpticalMeasurement(
   out += ",\"completedRuns\":" + std::to_string(summary.completed_runs);
   out += ",\"firstChangedRow\":" + metric_json(summary.first_pixel);
   out += ",\"fullFrame\":" + metric_json(summary.full_frame);
+  out += ",\"pairedAverage\":" + metric_json(summary.paired_average);
   const auto &total_stats = g_optical_measurement->stats();
   OpticalMeasurementStats stats;
   stats.lines_in = total_stats.lines_in - g_optical_stats_baseline.lines_in;
