@@ -1364,6 +1364,7 @@ void Radio::decode_loop(unsigned path) {
   std::shared_ptr<FusionDecodeContext> current_fusion;
   double busy = 0;
   int64_t t0 = now_ms();
+  bool diagnostic_was_active = false;
   auto publish_load = [&](int64_t now) {
     if (now - t0 < 1000) return;
     if (cores.look()) _cores_back++;
@@ -1486,6 +1487,12 @@ void Radio::fusion_loop() {
     t0 = now;
   };
   while (!_stop) {
+    const bool diagnostic_active_now = _diagnostic_active.load(std::memory_order_acquire);
+    if (diagnostic_active_now && !diagnostic_was_active && current) {
+      current->runtime.reset_diagnostics();
+      current->assembler.reset_diagnostics();
+    }
+    diagnostic_was_active = diagnostic_active_now;
     FusionWork work;
     if (!_fusionq.pop(work, 200, _stop)) {
       // As with the decoder lanes, inactivity is a zero-load sample, not a reason to
