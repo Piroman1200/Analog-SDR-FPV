@@ -299,14 +299,18 @@ internal class OpticalLatencyOverlay(
         val expectedBottom = displayLatency.optDouble("expected_bottom_ms", 0.0)
         val displayFrontBuffer = displayLatency.optBoolean("front")
         val displayRefresh = displayLatency.optDouble("refresh_hz", 0.0)
+        val shownPair = displayLatency.optDouble("shown_pair_ms", 0.0)
+        val shownPairP95 = displayLatency.optDouble("shown_pair_p95_ms", 0.0)
+        val expectedPair = displayLatency.optDouble("expected_pair_ms", 0.0)
+        val expectedPairP95 = displayLatency.optDouble("expected_pair_p95_ms", 0.0)
         val receivedPresentationSummary = when {
-            displayTop > 0.0 && displayBottom > 0.0 ->
-                "Received video SurfaceView → display (concurrent ~1 s window): display-reported shown top %.1f ms, bottom %.1f ms%s."
-                    .format(java.util.Locale.US, displayTop, displayBottom,
-                        if (displayRefresh > 0) " at %.1f Hz".format(java.util.Locale.US, displayRefresh) else "")
-            expectedTop > 0.0 && expectedBottom > 0.0 ->
-                "Received video SurfaceView → display (concurrent ~1 s window): compositor/front-buffer estimate top %.1f ms, bottom %.1f ms%s; no per-frame displayed timestamp was available."
-                    .format(java.util.Locale.US, expectedTop, expectedBottom,
+            shownPair > 0.0 ->
+                "Received video SurfaceView → display (concurrent ~1 s window): same-present top/bottom mean %.1f ms (paired p95 %.1f ms); independent endpoint medians top %.1f ms, bottom %.1f ms%s."
+                    .format(java.util.Locale.US, shownPair, shownPairP95, displayTop, displayBottom,
+                        if (displayRefresh > 0) " at %.1f Hz" .format(java.util.Locale.US, displayRefresh) else "")
+            expectedPair > 0.0 ->
+                "Received video SurfaceView → display (concurrent ~1 s window): per-present compositor/front-buffer estimate, paired top/bottom mean %.1f ms (p95 %.1f ms); independent endpoint estimates top %.1f ms, bottom %.1f ms%s; no per-frame displayed timestamp was available."
+                    .format(java.util.Locale.US, expectedPair, expectedPairP95, expectedTop, expectedBottom,
                         if (displayFrontBuffer) " (front-buffer mode)" else "")
             else ->
                 "Received video SurfaceView → display: unavailable in the concurrent latency window; no display-reported frame timestamp was available."
