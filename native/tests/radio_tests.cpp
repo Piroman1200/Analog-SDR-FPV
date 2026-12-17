@@ -28,6 +28,7 @@
 #include "hdz_gain.h"
 #include "log.h"
 #include "recording.h"
+#include "radio.h"
 #include "steps.h"
 
 using namespace kp;
