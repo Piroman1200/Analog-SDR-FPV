@@ -236,13 +236,15 @@ internal object DiagnosticsSession {
                 val nativeStartState = runCatching { org.json.JSONObject(diagnosticState()) }.getOrNull()
                 val nativeElapsedAtStart = nativeStartState?.optLong("elapsed_ns", 0L) ?: 0L
                 val startNs = (androidNowNs - nativeElapsedAtStart).coerceAtLeast(0L)
+                val startWallClockMs = System.currentTimeMillis() -
+                    ((androidNowNs - startNs).coerceAtLeast(0L) / 1_000_000L)
                 if (nativeStartState?.optBoolean("active", true) == false) {
                     diagnosticFinish("")
                     notifyUser("The receiver stopped before diagnostic capture could begin")
                     finishWorker(thread)
                     return@post
                 }
-                if (!capture.begin(startNs)) {
+                if (!capture.begin(startNs, wallClockMillis = startWallClockMs)) {
                     diagnosticFinish("")
                     notifyUser("Could not start diagnostic capture")
                     finishWorker(thread)
@@ -299,7 +301,10 @@ internal object DiagnosticsSession {
                             (startNs + nativeElapsed).coerceIn(startNs, now) else now
                         val stopReason = if (nativeActive && mode == DiagnosticCaptureMode.FIVE_SECONDS)
                             "time_limit" else nativeStopReason
-                        val snapshot = capture.finish(actualEnd, mode = mode, stopReason = stopReason)
+                        val actualEndWallClockMs = System.currentTimeMillis() -
+                            ((now - actualEnd).coerceAtLeast(0L) / 1_000_000L)
+                        val snapshot = capture.finish(actualEnd, wallClockMillis = actualEndWallClockMs,
+                            mode = mode, stopReason = stopReason)
                             ?: throw java.io.IOException("Diagnostic capture state expired")
                         val actualDurationMs = (snapshot.endElapsedRealtimeNs - snapshot.startElapsedRealtimeNs) / 1_000_000L
                         val captureDetails = "${mode.label}, ${actualDurationMs} ms, ${snapshot.stopReason}"
