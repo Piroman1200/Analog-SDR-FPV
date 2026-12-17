@@ -555,8 +555,17 @@ JNIEXPORT jstring JNICALL Java_com_fpvdroid_app_Native_opticalLines(JNIEnv *env,
     if (i) out += ",";
     out += "{\"white\":";
     out += event.white ? "true" : "false";
-    out += ",\"frameTimeNs\":" + std::to_string(event.frame_time_ns) +
+    out += ",\"requestTimeNs\":" + std::to_string(event.request_time_ns) +
+           ",\"frameTimeNs\":" + std::to_string(event.frame_time_ns) +
            ",\"presentationTimeNs\":" + std::to_string(event.presentation_time_ns) +
+           ",\"requestToVsyncMs\":" +
+               (event.frame_time_ns >= event.request_time_ns
+                    ? std::to_string(static_cast<double>(event.frame_time_ns - event.request_time_ns) * 1e-6)
+                    : "null") +
+           ",\"vsyncToPresentMs\":" +
+               (event.presentation_time_ns >= event.frame_time_ns
+                    ? std::to_string(static_cast<double>(event.presentation_time_ns - event.frame_time_ns) * 1e-6)
+                    : "null") +
            ",\"presentFence\":";
     out += event.present_fence ? "true}" : "false}";
   }
