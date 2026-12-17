@@ -12,6 +12,7 @@ import org.junit.Test
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.IOException
+import java.io.File
 import java.util.zip.CRC32
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
@@ -293,14 +294,14 @@ class DiagnosticsSessionLifecycleTest {
             diagnosticStart = { starts.incrementAndGet(); true },
             status = { "{}" },
             latency = { "{}" },
-            diagnosticFinish = { finishes.incrementAndGet(); byteArrayOf(1, 2, 3) },
+            diagnosticFinish = { path -> finishes.incrementAndGet(); if (path.isNotEmpty()) File(path).writeBytes(byteArrayOf(1, 2, 3)); 3L },
             droppedBanks = { 0L },
             droppedBytes = { 0L },
             sequenceGaps = { 0L },
             log = {},
             durationNanos = 1L,
             pollIntervalMillis = 5L,
-            publishArchive = { _, _, _, _, _ -> publishes.incrementAndGet(); completed.countDown(); "test.zip" },
+            publishArchive = { _, rawFile, _, _, _ -> assertEquals(3L, rawFile.length()); publishes.incrementAndGet(); completed.countDown(); "test.zip" },
             elapsedRealtimeNanos = { testClock.getAndAdd(50_000_000L) },
         ))
 
@@ -312,7 +313,7 @@ class DiagnosticsSessionLifecycleTest {
             diagnosticStart = { starts.incrementAndGet(); true },
             status = { "{}" },
             latency = { "{}" },
-            diagnosticFinish = { finishes.incrementAndGet(); byteArrayOf() },
+            diagnosticFinish = { path -> finishes.incrementAndGet(); if (path.isNotEmpty()) File(path).writeBytes(byteArrayOf()); 0L },
             droppedBanks = { 0L },
             droppedBytes = { 0L },
             sequenceGaps = { 0L },
