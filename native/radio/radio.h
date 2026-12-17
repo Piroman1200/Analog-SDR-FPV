@@ -55,8 +55,22 @@ namespace kp {
 
 struct FusionDecodeContext {
   explicit FusionDecodeContext(FrameSink sink)
-      : runtime(FusionClockCalibration{}), output_sink(std::move(sink)) { assembler.prepare(DecoderOpts{}.width); }
+      : runtime(FusionClockCalibration{}),
+        output_sink([this, sink = std::move(sink)](const Frame &frame) {
+          // A worker can already be inside assembler.push() when the DSP thread replaces this
+          // generation. Serialize publication with deactivate(): after it returns, this context
+          // can no longer publish a frame from the old watch.
+          std::lock_guard<std::mutex> lock(output_mutex);
+          if (active.load(std::memory_order_acquire)) sink(frame);
+        }) {
+    assembler.prepare(DecoderOpts{}.width);
+  }
+  void deactivate() {
+    std::lock_guard<std::mutex> lock(output_mutex);
+    active.store(false, std::memory_order_release);
+  }
   std::atomic<bool> active{true};
+  std::mutex output_mutex;
   fusion::FusionLineRuntime runtime;
   fusion::FusionFieldAssembler assembler;
   FrameSink output_sink;
