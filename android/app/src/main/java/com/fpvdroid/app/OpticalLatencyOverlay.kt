@@ -285,14 +285,14 @@ internal class OpticalLatencyOverlay(
         captureSummary = buildString {
             append(if (accepted) "Run accepted ($completed completed).\n" else "Run rejected. " + failureReasons.joinToString("; ") + ".\n")
             append(metric("First changed row (line-quantized)", first, firstObserved)).append('\n')
-            append(metric("Full-frame change", full, fullObserved)).append('\\n')
-            append("\\nSAMPLE COUNTS\\n")
-            append("First-change observations: $firstObserved\\n")
-            append("Full-frame observations: $fullObserved\\n")
-            append("Rejected video rows: ${stats?.optLong("rejectedObservations") ?: 0L}\\n")
-            append("Display transitions: ${stats?.optInt("transitionsRecorded") ?: 0} accepted, ${stats?.optInt("transitionsRejected") ?: 0} rejected\\n")
-            append("Source/decoder interruptions: ${stats?.optInt("invalidatedRuns") ?: 0}\\n")
-            append("\\n95% spread is a robust estimate (2.96 × MAD), not an empirical percentile.\\n")
+            append(metric("Full-frame change", full, fullObserved)).append('\n')
+            append("\nSAMPLE COUNTS\n")
+            append("First-change observations: $firstObserved\n")
+            append("Full-frame observations: $fullObserved\n")
+            append("Rejected video rows: ${stats?.optLong("rejectedObservations") ?: 0L}\n")
+            append("Display transitions: ${stats?.optInt("transitionsRecorded") ?: 0} accepted, ${stats?.optInt("transitionsRejected") ?: 0} rejected\n")
+            append("Source/decoder interruptions: ${stats?.optInt("invalidatedRuns") ?: 0}\n")
+            append("\n95% spread is a robust estimate (2.96 × MAD), not an empirical percentile.\n")
             val timestampSource = if (lastResultUsedPresentFence == true)
                 "SurfaceFlinger present-fence"
             else "HWUI frame-commit proxy"
