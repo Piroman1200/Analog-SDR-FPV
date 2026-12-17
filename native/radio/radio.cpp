@@ -640,7 +640,7 @@ void Radio::dsp_loop() {
       }
       _fe.reset();
       _fe_b.reset();
-      if (_fusion_context) _fusion_context->active.store(false, std::memory_order_release);
+      if (_fusion_context) _fusion_context->deactivate();
     _fusion_context.reset();
       _line_identity_b = {};
       _watch_gen = ~0u;
@@ -768,6 +768,8 @@ void Radio::new_front_end(const Bank &b) {
   if (++_decoder_instance_generation == 0) ++_decoder_instance_generation;
   _line_identity = {static_cast<uint64_t>(b.gen), _decoder_instance_generation, true};
   if (fusion_paths()) {
+    // Retire the previous watch before replacing its context; queued work may still hold it.
+    if (_fusion_context) _fusion_context->deactivate();
     // The A/B antenna lanes share one RF tune but are decoded independently. Each FrontEnd owns
     // its own sync/flywheel/decoder; only completed RGB rows cross into the fusion queues.
     _fusion_context = std::make_shared<FusionDecodeContext>(_gate.sink());
