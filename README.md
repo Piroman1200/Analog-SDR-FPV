@@ -69,6 +69,12 @@ The Android app, native code, web target, test tools and third-party submodules 
 
 Build prerequisites, toolchain configuration, submodule setup and exact commands are maintained in the development guide rather than duplicated here. This keeps the instructions tied to the actual build configuration.
 
+## Git and integration workflow
+
+All feature work is developed on dedicated branches and submitted as focused PRs targeting `main`. **There is no separate testing branch: `main` is the shared integration and testing baseline. PRs are merged after software checks and required independent review so that changes can be tested together on `main`.** Hardware/device validation is recorded and performed after integration; it is not a reason to leave an otherwise merge-ready PR in draft. Integration regressions are fixed through follow-up PRs targeting `main`.
+
+See the [Git and integration workflow](docs/git-workflow.md) for merge gates, draft-status rules and the complete lifecycle.
+
 ## Reporting results
 
 Useful bug reports and performance comparisons should include:
