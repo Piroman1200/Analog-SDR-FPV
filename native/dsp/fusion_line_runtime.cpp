@@ -667,8 +667,8 @@ FusionRuntimeResult FusionLineRuntime::process(double now, std::span<uint32_t> o
       _fallback_source_locked = false;
       note_output_row(result);
       remember_output(result, std::span<const uint32_t>(output.data(), static_cast<std::size_t>(result.width)), !choose_a);
-      record_contribution(now, choose_a ? static_cast<uint64_t>(chosen.row->width) : 0,
-                          choose_a ? 0 : static_cast<uint64_t>(chosen.row->width));
+      record_contribution(now, choose_a ? static_cast<uint64_t>(chosen_width) : 0,
+                          choose_a ? 0 : static_cast<uint64_t>(chosen_width));
       return result;
     }
     FusionRuntimeResult next_row{};
