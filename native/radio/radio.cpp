@@ -641,7 +641,7 @@ void Radio::dsp_loop() {
       _fe.reset();
       _fe_b.reset();
       if (_fusion_context) _fusion_context->deactivate();
-    _fusion_context.reset();
+      _fusion_context.reset();
       _line_identity_b = {};
       _watch_gen = ~0u;
       end_hdz();
@@ -1101,9 +1101,27 @@ void Radio::decode_loop(unsigned path) {
   std::shared_ptr<FusionDecodeContext> current_fusion;
   double busy = 0;
   int64_t t0 = now_ms();
+  auto publish_load = [&](int64_t now) {
+    if (now - t0 < 1000) return;
+    if (cores.look()) _cores_back++;
+    _worker_load[path].store(busy / ((now - t0) / 1000.0), std::memory_order_relaxed);
+    {
+      std::lock_guard<std::mutex> l(_m);
+      _dload = _worker_load[0].load(std::memory_order_relaxed) +
+               _worker_load[1].load(std::memory_order_relaxed) +
+               _worker_load[2].load(std::memory_order_relaxed);
+    }
+    busy = 0;
+    t0 = now;
+  };
   while (!_stop) {
     DemodBlock blk;
-    if (!queue.pop(blk, 200, _stop)) continue;
+    if (!queue.pop(blk, 200, _stop)) {
+      // An idle lane must publish zero load too; otherwise its last busy sample stays in
+      // _dload after leaving Fusion and can spuriously trigger the stream fallback policy.
+      publish_load(now_ms());
+      continue;
+    }
     const auto ta = std::chrono::steady_clock::now();
     if (blk.fe != current) {
       current = blk.fe;
@@ -1152,16 +1170,7 @@ void Radio::decode_loop(unsigned path) {
     }
     queue.recycle(std::move(blk));
     busy += std::chrono::duration<double>(std::chrono::steady_clock::now() - ta).count();
-    if (t - t0 >= 1000) {
-      if (cores.look()) _cores_back++;
-      _worker_load[path].store(busy / ((t - t0) / 1000.0), std::memory_order_relaxed);
-      std::lock_guard<std::mutex> l(_m);
-      _dload = _worker_load[0].load(std::memory_order_relaxed) +
-               _worker_load[1].load(std::memory_order_relaxed) +
-               _worker_load[2].load(std::memory_order_relaxed);
-      busy = 0;
-      t0 = t;
-    }
+    publish_load(t);
   }
 }
 
@@ -1171,9 +1180,27 @@ void Radio::fusion_loop() {
   std::shared_ptr<FusionDecodeContext> current;
   double busy = 0;
   int64_t t0 = now_ms();
+  auto publish_load = [&](int64_t now) {
+    if (now - t0 < 1000) return;
+    if (cores.look()) _cores_back++;
+    _worker_load[2].store(busy / ((now - t0) / 1000.0), std::memory_order_relaxed);
+    {
+      std::lock_guard<std::mutex> l(_m);
+      _dload = _worker_load[0].load(std::memory_order_relaxed) +
+               _worker_load[1].load(std::memory_order_relaxed) +
+               _worker_load[2].load(std::memory_order_relaxed);
+    }
+    busy = 0;
+    t0 = now;
+  };
   while (!_stop) {
     FusionWork work;
-    if (!_fusionq.pop(work, 200, _stop)) continue;
+    if (!_fusionq.pop(work, 200, _stop)) {
+      // As with the decoder lanes, inactivity is a zero-load sample, not a reason to
+      // retain the previous interval's CPU usage indefinitely.
+      publish_load(now_ms());
+      continue;
+    }
     const auto ta = std::chrono::steady_clock::now();
     if (work.context != current) {
       if (current) current->assembler.reset();
@@ -1220,17 +1247,7 @@ void Radio::fusion_loop() {
       _fusion_status = FusionStatus{};
     }
     busy += std::chrono::duration<double>(std::chrono::steady_clock::now() - ta).count();
-    const int64_t t = now_ms();
-    if (t - t0 >= 1000) {
-      if (cores.look()) _cores_back++;
-      _worker_load[2].store(busy / ((t - t0) / 1000.0), std::memory_order_relaxed);
-      std::lock_guard<std::mutex> l(_m);
-      _dload = _worker_load[0].load(std::memory_order_relaxed) +
-               _worker_load[1].load(std::memory_order_relaxed) +
-               _worker_load[2].load(std::memory_order_relaxed);
-      busy = 0;
-      t0 = t;
-    }
+    publish_load(now_ms());
   }
 }
 
