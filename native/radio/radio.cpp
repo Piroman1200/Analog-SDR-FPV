@@ -1502,6 +1502,7 @@ void Radio::fusion_loop() {
       if (work.gap) _gate.gap(now_ms());
       const double now_s = std::chrono::duration<double>(
           std::chrono::steady_clock::now().time_since_epoch()).count();
+      current->assembler.set_diagnostics_enabled(_diagnostic_active.load(std::memory_order_acquire));
       for (int rows = 0; rows < 16; ++rows) {
         fusion::FusionRuntimeResult result{};
         current->runtime.set_diagnostics_enabled(_diagnostic_active.load(std::memory_order_acquire));
