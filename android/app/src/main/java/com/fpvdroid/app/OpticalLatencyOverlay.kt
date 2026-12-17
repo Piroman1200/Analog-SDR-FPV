@@ -145,7 +145,7 @@ internal class OpticalLatencyOverlay(
     }
     private val elapsedTime = TextView(context).apply {
         contentDescription = "Latency test elapsed time"
-        text = "00:00.000"
+        text = "00:000"
         textSize = 30f
         typeface = android.graphics.Typeface.MONOSPACE
         setTextColor(Color.WHITE)
