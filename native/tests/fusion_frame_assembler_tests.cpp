@@ -138,15 +138,25 @@ bool mid_field_acquisition_and_identity_changes_recover_without_mixing() {
   if (!check(assembler.next_row() == 8 && assembler.diagnostics().aborted_fields == 0,
              "completed previous field is not counted as an abort")) return false;
   if (!check(assembler.diagnostics().filled_rows == 12,
-             "new identity seeds its own seven-row prefix")) return false;
-  for (int i = 8; i < 32; ++i) {
+             "parity transition seeds its own seven-row prefix")) return false;
+
+  // A shared input-generation transition can also happen between rows. The new
+  // generation must replace the partial field, not inherit any of its pixels.
+  next.picture_row = 8;
+  next.input_generation++;
+  pixels.fill(0xff222222u);
+  if (!check(assembler.push(next, pixels.data(), sink),
+             "accept a new input generation at a mid-field row")) return false;
+  if (!check(assembler.next_row() == 9 && assembler.diagnostics().aborted_fields == 1,
+             "generation transition aborts the previous partial field")) return false;
+  for (int i = 9; i < 32; ++i) {
     pixels.fill(0xff222222u);
     next.picture_row = i;
     if (!check(assembler.push(next, pixels.data(), sink),
-               "continue the new field after its mid-field identity transition")) return false;
+               "continue the new generation after its mid-field start")) return false;
   }
   return check(snapshots.back()[4 * 12] == 0xff222222u,
-               "identity transition prefix is populated from the new field");
+               "generation transition prefix contains only new-generation pixels");
 }
 
 bool early_clean_boundary_counts_the_previous_partial_field_as_aborted() {
@@ -394,20 +404,26 @@ bool pal_field_completes_with_nine_percent_missing_rows() {
 }
 
 
-bool parity_change_mid_field_aborts() {
+bool duplicate_and_backwards_rows_still_require_a_clean_boundary() {
   kp::fusion::FusionFieldAssembler assembler;
   assembler.prepare(4);
   std::array<uint32_t, 4> pixels{};
   kp::FrameSink sink = [](const kp::Frame &) {};
-  if (!check(assembler.push(row(0), pixels.data(), sink), "start field before parity change")) return false;
-  auto changed = row(1);
-  changed.field_parity = 1;
-  if (!check(!assembler.push(changed, pixels.data(), sink),
-             "reject parity change away from row-zero boundary")) return false;
+  if (!check(assembler.push(row(0), pixels.data(), sink), "start a field")) return false;
+  auto duplicate = row(0);
+  duplicate.decoder_generation++;
+  if (!check(!assembler.push(duplicate, pixels.data(), sink),
+             "reject duplicate row zero within the same output identity")) return false;
+  if (!check(!assembler.push(row(1), pixels.data(), sink),
+             "require row zero after a duplicate abort")) return false;
+  auto next = row(0);
+  next.field_parity = 1;
+  if (!check(assembler.push(next, pixels.data(), sink),
+             "recover at the next clean row-zero boundary")) return false;
   const auto &d = assembler.diagnostics();
-  return check(d.aborted_fields == 1 && d.field_start_rejections == 1 &&
-               d.waiting_for_row_zero,
-               "parity transition aborts the old field and requires clean restart");
+  return check(d.row_order_rejections == 1 && d.field_start_rejections == 1 &&
+               d.aborted_fields == 1 && !d.waiting_for_row_zero,
+               "duplicate/backwards rows remain strict while clean recovery is allowed");
 }
 
 }  // namespace
@@ -426,7 +442,7 @@ int main() {
       !gap_above_threshold_still_aborts() ||
       !live_gap_limit_fills_32_rows_but_rejects_larger_gaps() ||
       !pal_field_completes_with_nine_percent_missing_rows() ||
-      !parity_change_mid_field_aborts()) return 1;
+      !duplicate_and_backwards_rows_still_require_a_clean_boundary()) return 1;
   std::cout << "Fusion frame assembler tests passed\n";
   return 0;
 }
