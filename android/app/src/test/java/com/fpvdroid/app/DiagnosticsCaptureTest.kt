@@ -416,10 +416,10 @@ class DiagnosticsSessionLifecycleTest {
             diagnosticStart = { "unexpected fallback" },
             diagnosticStartForMode = { mode -> assertEquals(1, mode); "ok" },
             diagnosticState = {
-                if (stateCalls.incrementAndGet() == 1)
-                    """{"active":true,"elapsed_ns":0,"stop_reason":"running"}"""
-                else
-                    """{"active":false,"elapsed_ns":75_000_000,"stop_reason":"input_stalled"}"""
+                when (stateCalls.incrementAndGet()) {
+                    1, 2 -> """{"active":true,"elapsed_ns":0,"stop_reason":"running"}"""
+                    else -> """{"active":false,"elapsed_ns":125_000_000,"stop_reason":"input_stalled"}"""
+                }
             },
             status = { "{}" },
             latency = { "{}" },
@@ -435,6 +435,7 @@ class DiagnosticsSessionLifecycleTest {
             storagePreflight = false,
             publishArchive = { snapshot, rawFile, rawSummary, _, _, _ ->
                 assertEquals(0L, rawFile.length())
+                assertTrue(snapshot.sampleCount > 0)
                 assertTrue(rawSummary.contains("input_stalled"))
                 assertEquals(DiagnosticCaptureMode.TWENTY_FOUR_MIB, snapshot.mode)
                 publishedReason = snapshot.stopReason
