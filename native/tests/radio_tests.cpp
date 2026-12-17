@@ -1412,6 +1412,41 @@ static void diagnostic_sdfp_v2_preserves_packed_sample_words_and_bounds_capacity
   CHECK(rejected_used == 0);
 }
 
+static void diagnostic_sample_window_and_raw_bank_validation() {
+  CHECK(diagnostic_raw_bank_size_valid(64 * 1024, 8192, 8));
+  CHECK(!diagnostic_raw_bank_size_valid(64 * 1024 - 8, 8192, 8));
+  const auto window = diagnostic_clip_sample_window(10, 1900, 10'000'000.0, 1250, 1650);
+  CHECK(window.first_index == 3);
+  CHECK(window.end_index == 7);
+  const auto outside = diagnostic_clip_sample_window(10, 1900, 10'000'000.0, 2100, 2200);
+  CHECK(outside.first_index == outside.end_index);
+  CHECK(diagnostic_sample_times_contiguous(1000, 100, 1102, 100));
+  CHECK(!diagnostic_sample_times_contiguous(1000, 100, 2100, 100));
+}
+
+static void diagnostic_sdfp_v2_record_preserves_payload_and_header() {
+  std::array<uint8_t, 128> destination{};
+  const std::array<uint8_t, 8> payload{0, 1, 2, 3, 4, 5, 6, 7};
+  size_t used = 0;
+  CHECK(diagnostic_append_sdfp_v2_record(destination.data(), destination.size(), used,
+      7, 42, 123456789, 40'000'000.0, 5'760'000'000.0, -1'000'000.0, 12.0f,
+      0, payload.data(), payload.size()));
+  CHECK(used == 72);
+  uint32_t magic = 0;
+  uint16_t version = 0;
+  uint32_t payload_bytes = 0;
+  std::memcpy(&magic, destination.data(), sizeof(magic));
+  std::memcpy(&version, destination.data() + 4, sizeof(version));
+  std::memcpy(&payload_bytes, destination.data() + 8, sizeof(payload_bytes));
+  CHECK(magic == 0x50464453);
+  CHECK(version == 2);
+  CHECK(payload_bytes == payload.size());
+  CHECK(std::memcmp(destination.data() + 64, payload.data(), payload.size()) == 0);
+  CHECK(!diagnostic_append_sdfp_v2_record(destination.data(), destination.size(), used,
+      7, 43, 123456800, 40'000'000.0, 5'760'000'000.0, -1'000'000.0, 12.0f,
+      0, payload.data(), payload.size()));
+}
+
 static void diagnostic_metrics_emit_embeddable_json() {
   kp::DiagnosticStageTiming timing;
   const std::string empty = timing.json();
@@ -1440,6 +1475,8 @@ int main(int argc, char **argv) {
     time_combiner();
     return 0;
   }
+  diagnostic_sample_window_and_raw_bank_validation();
+  diagnostic_sdfp_v2_record_preserves_payload_and_header();
   diagnostic_metrics_emit_embeddable_json();
   diagnostic_raw_capture_clips_exact_sample_boundaries();
   diagnostic_raw_capture_detects_sample_time_gaps();
