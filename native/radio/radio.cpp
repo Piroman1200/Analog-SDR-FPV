@@ -443,7 +443,7 @@ void Radio::on_bank(const uint8_t *b, size_t n, const wsdr::BankMeta &m) {
         const uint64_t end_index = window.end_index;
         const uint64_t kept_samples = end_index > first_index ? end_index - first_index : 0;
         const size_t payload_size = static_cast<size_t>(kept_samples * kDiagnosticBytesPerSample);
-        if (payload_size > 0 && clipped_start_ns < end_ns && bank_first_ns < end_ns) {
+        if (payload_size > 0) {
           uint32_t flags = 0;
           if (_diagnostic_have_saved) {
             if (m.gen != _diagnostic_last_saved_gen) {
