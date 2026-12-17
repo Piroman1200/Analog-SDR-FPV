@@ -1544,19 +1544,21 @@ void Radio::fusion_loop() {
       if (t - _fusion_status_t_ms >= 250) {
         FusionStatus snapshot;
         snapshot.active = true;
-        snapshot.queue_depth_a = current->runtime.queue_depth_a();
-        snapshot.queue_depth_b = current->runtime.queue_depth_b();
-        snapshot.overflow_a = current->runtime.overflow_a();
-        snapshot.overflow_b = current->runtime.overflow_b();
-        snapshot.queue_high_water_a = current->runtime.queue_high_water_a();
-        snapshot.queue_high_water_b = current->runtime.queue_high_water_b();
-        snapshot.last_overflow_time_a_ns = current->runtime.last_overflow_time_a_ns();
-        snapshot.last_overflow_time_b_ns = current->runtime.last_overflow_time_b_ns();
         snapshot.clock_state = current->runtime.clock_lock_status(now_s).state;
         snapshot.diagnostics = current->runtime.diagnostics();
-        snapshot.assembler = current->assembler.diagnostics();
-        snapshot.frame_gate_forwarded = _gate.forwarded();
-        snapshot.frame_gate_hidden = _gate.hidden();
+        if (_diagnostic_active.load(std::memory_order_acquire)) {
+          snapshot.queue_depth_a = current->runtime.queue_depth_a();
+          snapshot.queue_depth_b = current->runtime.queue_depth_b();
+          snapshot.overflow_a = current->runtime.overflow_a();
+          snapshot.overflow_b = current->runtime.overflow_b();
+          snapshot.queue_high_water_a = current->runtime.queue_high_water_a();
+          snapshot.queue_high_water_b = current->runtime.queue_high_water_b();
+          snapshot.last_overflow_time_a_ns = current->runtime.last_overflow_time_a_ns();
+          snapshot.last_overflow_time_b_ns = current->runtime.last_overflow_time_b_ns();
+          snapshot.assembler = current->assembler.diagnostics();
+          snapshot.frame_gate_forwarded = _gate.forwarded();
+          snapshot.frame_gate_hidden = _gate.hidden();
+        }
         {
           std::lock_guard<std::mutex> l(_m);
           _fusion_status = snapshot;
