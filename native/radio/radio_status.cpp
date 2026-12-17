@@ -175,6 +175,13 @@ std::string Radio::status_json() {
     << ",\"assembler_last_reject\":" << _fusion_status.assembler.last_reject
     << ",\"frame_gate_forwarded\":" << _fusion_status.frame_gate_forwarded
     << ",\"frame_gate_hidden\":" << _fusion_status.frame_gate_hidden << "}";
+  if (_diagnostic_active.load(std::memory_order_acquire)) {
+    o << ",\"diagnostic_stage_timing\":{"
+      << "\"decoder_a\":" << _diagnostic_decoder_a.json()
+      << ",\"decoder_b\":" << _diagnostic_decoder_b.json()
+      << ",\"fusion\":" << _diagnostic_fusion.json()
+      << ",\"frame_output\":" << _diagnostic_frame_output.json() << "}";
+  }
   o << ",\"test\":" << (_test_result.empty() ? "null" : _test_result);
   o << ",\"pilots\":[";
   const auto &pilots = _pilots.list();
