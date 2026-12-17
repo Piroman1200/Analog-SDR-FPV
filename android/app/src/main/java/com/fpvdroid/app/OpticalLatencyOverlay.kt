@@ -1,6 +1,7 @@
 package com.fpvdroid.app
 
 import android.content.Context
+import android.view.Choreographer
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
@@ -172,6 +173,13 @@ internal class OpticalLatencyOverlay(
             .apply { rightMargin = dp(16); bottomMargin = controlsMinimumHeight() + dp(26) + dp(48) })
     }
 
+    // Choreographer schedules one update per display vsync, matching the display refresh rate.
+    private val elapsedTimerFrameCallback: Choreographer.FrameCallback = Choreographer.FrameCallback {
+        if (!target.isRunning || elapsedTime.visibility != VISIBLE) return@FrameCallback
+        updateElapsedTimeText()
+        Choreographer.getInstance().postFrameCallback(elapsedTimerFrameCallback)
+    }
+
     private fun updateElapsedTimeText() {
         val elapsedMs = (SystemClock.elapsedRealtime() - runStartedElapsedRealtimeMs).coerceAtLeast(0L)
         val seconds = elapsedMs / 1_000L
@@ -180,11 +188,14 @@ internal class OpticalLatencyOverlay(
     }
 
     private fun startElapsedTimer() {
+        Choreographer.getInstance().removeFrameCallback(elapsedTimerFrameCallback)
         elapsedTime.visibility = VISIBLE
         updateElapsedTimeText()
+        Choreographer.getInstance().postFrameCallback(elapsedTimerFrameCallback)
     }
 
     private fun stopElapsedTimer() {
+        Choreographer.getInstance().removeFrameCallback(elapsedTimerFrameCallback)
         elapsedTime.visibility = GONE
     }
 
@@ -195,13 +206,8 @@ internal class OpticalLatencyOverlay(
         exit.setTextColor(textColor)
         start.setShadowLayer(0f, 0f, 0f, Color.TRANSPARENT)
         exit.setShadowLayer(0f, 0f, 0f, Color.TRANSPARENT)
-        if (!target.isRunning) {
-            stopElapsedTimer()
-        } else if (elapsedTime.visibility == VISIBLE) {
-            // TargetView invokes this callback only for its existing state changes.
-            // Sample elapsed time here; do not schedule a timer or redraw loop.
-            updateElapsedTimeText()
-        }
+        if (!target.isRunning) stopElapsedTimer()
+        else if (elapsedTime.visibility != VISIBLE) startElapsedTimer()
     }
 
     private fun setRunUi(active: Boolean) {
