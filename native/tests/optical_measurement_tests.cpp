@@ -100,10 +100,11 @@ bool characterizes_transitions() {
   const bool low_ok = low.accepted && low.s.first_pixel.latest.valid &&
                       low.s.first_pixel.latest.low_snr;
   Scene flicker;
-  flicker.flicker = 8;
+  flicker.flicker = 50;
   const Run flick = run(flicker);
   const bool flicker_ok = flick.accepted && flick.s.first_pixel.latest.valid &&
-                          flick.s.first_pixel.latest.departure_ms > 0;
+                          flick.s.first_pixel.latest.departure_ms > 0 &&
+                          flick.s.first_pixel.latest.unstable_plateau;
   std::cout << ((slow_ok && low_ok && flicker_ok) ? "ok   " : "FAIL ")
             << "slow-ramp departure/settled, low-SNR warning and flicker tolerance\\n";
   return slow_ok && low_ok && flicker_ok;
