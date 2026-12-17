@@ -13,6 +13,7 @@
 #include <vector>
 
 #include "decoder_tests.h"
+#include "diagnostic_metrics.h"
 #include "fusion_line_runtime.h"
 
 namespace {
@@ -38,6 +39,56 @@ struct Path {
       : delay_samples(delay), timestamp_drift(drift), callback_delay_s(callback_delay),
         noise_sd(noise_level), seed(random_seed), rng(random_seed) {}
 };
+
+int16_t signed_12(uint64_t value) {
+  const int sample = static_cast<int>(value & 0x0fff);
+  return static_cast<int16_t>((sample & 0x0800) ? sample - 4096 : sample);
+}
+
+uint16_t pack_12(float value) {
+  const long rounded = std::lround(value);
+  const long clipped = std::clamp(rounded, -2048L, 2047L);
+  return static_cast<uint16_t>(static_cast<int16_t>(clipped)) & 0x0fff;
+}
+
+// Serialize the two spatial RX paths into the same 64-bit word layout as RTL8812BU Bank.data.
+std::vector<uint8_t> make_sdfp_v2_block(const std::vector<cf> &a, const std::vector<cf> &b,
+                                        uint64_t sequence, int64_t first_sample_ns) {
+  if (a.size() != b.size()) return {};
+  std::vector<uint8_t> packed(a.size() * 8);
+  for (size_t i = 0; i < a.size(); ++i) {
+    const uint64_t word =
+        static_cast<uint64_t>(pack_12(a[i].real())) |
+        (static_cast<uint64_t>(pack_12(a[i].imag())) << 12) |
+        (static_cast<uint64_t>(pack_12(b[i].real())) << 24) |
+        (static_cast<uint64_t>(pack_12(b[i].imag())) << 36);
+    std::memcpy(packed.data() + i * 8, &word, sizeof(word));
+  }
+  std::vector<uint8_t> record(64 + packed.size());
+  size_t used = 0;
+  if (!kp::diagnostic_append_sdfp_v2_record(
+          record.data(), record.size(), used, 1, sequence, first_sample_ns,
+          kFs, 5.0e6, 0.0, 0.0f, 0, packed.data(), packed.size()) || used != record.size()) return {};
+  return record;
+}
+
+bool decode_sdfp_v2_block(const std::vector<uint8_t> &record, std::vector<cf> &a, std::vector<cf> &b) {
+  if (record.size() < 64 || record[0] != 'S' || record[1] != 'D' ||
+      record[2] != 'F' || record[3] != 'P' || record[4] != 2 || record[5] != 0) return false;
+  uint32_t payload_bytes = 0;
+  std::memcpy(&payload_bytes, record.data() + 8, sizeof(payload_bytes));
+  if (payload_bytes != record.size() - 64 || (payload_bytes % 8) != 0) return false;
+  const size_t count = payload_bytes / 8;
+  a.resize(count);
+  b.resize(count);
+  for (size_t i = 0; i < count; ++i) {
+    uint64_t word = 0;
+    std::memcpy(&word, record.data() + 64 + i * 8, sizeof(word));
+    a[i] = cf(static_cast<float>(signed_12(word)), static_cast<float>(signed_12(word >> 12)));
+    b[i] = cf(static_cast<float>(signed_12(word >> 24)), static_cast<float>(signed_12(word >> 36)));
+  }
+  return true;
+}
 
 std::vector<cf> make_iq_block(const Signal &signal, size_t first, size_t count, Path &path) {
   std::vector<cf> iq(count);
@@ -135,8 +186,15 @@ bool replay_standard(const Tv &tv) {
 
   for (size_t at = 0; at < signal.d.size(); at += block_size) {
     const size_t count = std::min(block_size, signal.d.size() - at);
-    auto iq_a = make_iq_block(signal, at, count, path_a);
-    auto iq_b = make_iq_block(signal, at, count, path_b);
+    const auto source_iq_a = make_iq_block(signal, at, count, path_a);
+    const auto source_iq_b = make_iq_block(signal, at, count, path_b);
+    const auto record = make_sdfp_v2_block(source_iq_a, source_iq_b, at / block_size,
+                                           static_cast<int64_t>((at + count - 1) * 1e9 / kFs));
+    std::vector<cf> iq_a, iq_b;
+    if (record.empty() || !decode_sdfp_v2_block(record, iq_a, iq_b)) {
+      std::fprintf(stderr, "SDFP v2 raw block did not replay\n");
+      return false;
+    }
     std::vector<float> demod_a, demod_b;
     fe_a->demod(iq_a.data(), iq_a.size(), demod_a);
     fe_b->demod(iq_b.data(), iq_b.size(), demod_b);
