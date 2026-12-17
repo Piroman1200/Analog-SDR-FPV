@@ -116,9 +116,12 @@ std::string latency_json(const LatencyStats &s) {
   std::snprintf(b, sizeof b,
                 "{\"presents_s\":%.0f,\"shown_s\":%.0f,\"queued_top_ms\":%.1f,\"queued_bottom_ms\":%.1f,"
                 "\"shown_top_ms\":%.1f,\"shown_bottom_ms\":%.1f,\"shown_top_p95_ms\":%.1f,"
-                "\"expected_top_ms\":%.1f,\"expected_bottom_ms\":%.1f,\"refresh_hz\":%.1f,\"front\":%s}",
+                "\"shown_pair_ms\":%.1f,\"shown_pair_p95_ms\":%.1f,"
+                "\"expected_top_ms\":%.1f,\"expected_bottom_ms\":%.1f,\"expected_pair_ms\":%.1f,"
+                "\"expected_pair_p95_ms\":%.1f,\"refresh_hz\":%.1f,\"front\":%s}",
                 s.presents * per_s, s.shown * per_s, s.handed.top, s.handed.bottom, s.displayed.top,
-                s.displayed.bottom, s.displayed_top_p95, s.expected.top, s.expected.bottom, s.refresh_hz,
+                s.displayed.bottom, s.displayed_top_p95, s.displayed_pair_ms, s.displayed_pair_p95_ms,
+                s.expected.top, s.expected.bottom, s.expected_pair_ms, s.expected_pair_p95_ms, s.refresh_hz,
                 s.front ? "true" : "false");
   return b;
 }
