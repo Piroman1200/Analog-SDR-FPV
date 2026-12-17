@@ -35,6 +35,8 @@ kp::CompletedLine line(std::array<uint32_t, 64> &pixels) {
   out.pipeline_timing.decode_enqueue_ns = 1810000;
   out.pipeline_timing.decode_dequeue_ns = 1900000;
   out.pipeline_timing.decode_start_ns = 1910000;
+  out.pipeline_timing.line_callback_ns = 2000000;
+  out.line_grid_sample = 2500.5;
   out.samples_valid = true;
   out.hsync_locked = true;
   return out;
@@ -61,9 +63,10 @@ bool captures_luma_and_metadata() {
   if (!check(timing.bank_callback_ns == 1000000 && timing.bank_enqueue_ns == 1100000 &&
              timing.dsp_dequeue_ns == 1300000 && timing.demod_start_ns == 1400000 &&
              timing.demod_complete_ns == 1800000 && timing.decode_enqueue_ns == 1810000 &&
-             timing.decode_dequeue_ns == 1900000 && timing.decode_start_ns == 1910000,
+             timing.decode_dequeue_ns == 1900000 && timing.decode_start_ns == 1910000 &&
+             timing.line_callback_ns == 2000000,
              "each host pipeline boundary is copied without changing its clock values")) return false;
-  if (!check(sample.capture_callback_ns > 0, "capture callback receives a monotonic timestamp")) return false;
+  if (!check(sample.line_grid_sample == 2500.5, "the decoder sample-grid coordinate is preserved")) return false;
   return check(sample.luma[0] < 8 && sample.luma[8] > 245 && sample.luma[31] < 8,
                "thirty-two horizontal luma bins preserve a narrow bright central patch");
 }
