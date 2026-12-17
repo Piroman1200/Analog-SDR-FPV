@@ -643,6 +643,7 @@ class MainActivity : Activity(), MenuView.Listener, UsbLink.Events {
             { engine.startOpticalMeasurement() },
             { engine.abortOpticalMeasurement() },
             { engine.finishOpticalMeasurement() },
+            { engine.latency() },
             { stopOpticalLatencyPreview() },
             { startedAt, testMode, resultJson, telemetryJsonl ->
                 Thread({
