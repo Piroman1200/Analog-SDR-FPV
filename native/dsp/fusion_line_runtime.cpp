@@ -176,18 +176,22 @@ void FusionLineRuntime::record_quality(double now_seconds, const FusionLineProce
   const int64_t slot = static_cast<int64_t>(std::floor(now_seconds * 100.0));
   auto &bucket = _contribution_buckets[static_cast<std::size_t>(slot % static_cast<int64_t>(kContributionBuckets))];
   if (bucket.slot != slot) return;  // record_contribution() owns expiry and slot initialization.
-  if (result.quality_regions > 0) {
+  if (result.source_quality_a_valid) {
     bucket.quality_a_sum += result.source_quality_a;
-    bucket.quality_b_sum += result.source_quality_b;
-    bucket.quality_gain_sum += result.quality_gain;
     ++bucket.quality_a_samples;
-    ++bucket.quality_b_samples;
-    ++bucket.quality_gain_samples;
     _diagnostics.window_quality_a_sum += result.source_quality_a;
-    _diagnostics.window_quality_b_sum += result.source_quality_b;
-    _diagnostics.window_quality_gain_sum += result.quality_gain;
     ++_diagnostics.window_quality_a_samples;
+  }
+  if (result.source_quality_b_valid) {
+    bucket.quality_b_sum += result.source_quality_b;
+    ++bucket.quality_b_samples;
+    _diagnostics.window_quality_b_sum += result.source_quality_b;
     ++_diagnostics.window_quality_b_samples;
+  }
+  if (result.source_quality_a_valid || result.source_quality_b_valid) {
+    bucket.quality_gain_sum += result.quality_gain;
+    ++bucket.quality_gain_samples;
+    _diagnostics.window_quality_gain_sum += result.quality_gain;
     ++_diagnostics.window_quality_gain_samples;
   }
   // Every paired-row attempt contributes to this denominator. A failed registration or
