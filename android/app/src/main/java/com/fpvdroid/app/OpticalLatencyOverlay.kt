@@ -49,7 +49,8 @@ internal class OpticalLatencyOverlay(
     private val onExportLatency: (startedAtWallClockMs: Long, mode: String, resultJson: String, telemetryJsonl: String?) -> Unit,
     private val onFrameCommit: (white: Boolean, frameTimeNs: Long, presentationTimeNs: Long, presentFence: Boolean) -> Unit,
 ) : FrameLayout(context) {
-    private val target = TargetView(context, onFrameCommit, ::completeRun, ::handleRunError)
+    private var targetWhite = false
+    private val target = TargetView(context, ::updateActionTextContrast, onFrameCommit, ::completeRun, ::handleRunError)
     private val instructions = "OPTICAL LOOPBACK TEST\nThe full-screen target alternates black and white at a capped rate of no more than eight state changes per second. Do not use if photosensitive; stop at any time.\nAim the camera at the centre of the screen. Keep the target visible, avoid reflections and hold still. The lower-left live-video inset is masked from the target.\n\nThe test finds the parts of the camera image that follow the pattern, so black and white need not be exact. A run is bounded to 112 presented transitions. First-change timing is line-quantized; full-frame completion requires two adjacent opposite-parity fields. API 35+ uses a valid SurfaceFlinger present fence when available and falls back to an explicitly labelled HWUI frame-commit proxy if the fence is unavailable."
     private var captureSummary = "Decoder telemetry: waiting for decoded raster rows."
     @Volatile private var generation: Pair<Long, Long>? = null
@@ -82,8 +83,8 @@ internal class OpticalLatencyOverlay(
         setTextColor(Color.WHITE)
         setShadowLayer(dp(2).toFloat(), 0f, 0f, Color.BLACK)
         gravity = android.view.Gravity.CENTER
-        setPadding(dp(18), dp(12), dp(18), dp(12))
-        background = outlinedButton(dp(18f))
+        setPadding(dp(36), dp(24), dp(36), dp(24))
+        background = actionButton(Color.GREEN, dp(18f))
         isClickable = true
         isFocusable = true
         setOnClickListener {
@@ -104,6 +105,7 @@ internal class OpticalLatencyOverlay(
             }
             setRunUi(active = true)
             telemetryOption.isEnabled = false
+            updateActionTextContrast(false)
             target.startSequence()
         }
     }
@@ -112,14 +114,15 @@ internal class OpticalLatencyOverlay(
         textSize = 14f
         setTextColor(Color.WHITE)
         gravity = android.view.Gravity.CENTER
-        setPadding(dp(14), dp(10), dp(14), dp(10))
-        background = outlinedButton(dp(14f))
+        setPadding(dp(28), dp(20), dp(28), dp(20))
+        background = actionButton(Color.RED, dp(14f))
         setShadowLayer(dp(2).toFloat(), 0f, 0f, Color.BLACK)
         isClickable = true
         isFocusable = true
         setOnClickListener {
             if (target.isRunning) {
                 target.stopSequence()
+                updateActionTextContrast(false)
                 onAbortMeasurement()
             }
             onExit()
@@ -153,15 +156,36 @@ internal class OpticalLatencyOverlay(
             .apply { rightMargin = dp(16); bottomMargin = controlsMinimumHeight() + dp(26) + dp(48) })
     }
 
+    private fun updateActionTextContrast(targetIsWhite: Boolean) {
+        targetWhite = targetIsWhite
+        val textColor = if (targetIsWhite) Color.BLACK else Color.WHITE
+        start.setTextColor(textColor)
+        exit.setTextColor(textColor)
+        start.setShadowLayer(0f, 0f, 0f, Color.TRANSPARENT)
+        exit.setShadowLayer(0f, 0f, 0f, Color.TRANSPARENT)
+    }
+
     private fun setRunUi(active: Boolean) {
         status.visibility = if (active) GONE else VISIBLE
         start.text = if (active) "Cancel" else "Start"
+        start.background = actionButton(if (active) Color.YELLOW else Color.GREEN, dp(18f))
+        exit.background = actionButton(Color.RED, dp(14f))
+        updateActionTextContrast(targetWhite)
         telemetryOption.isEnabled = !active
         telemetryOption.visibility = if (active) GONE else VISIBLE
         exit.text = "Exit test"
     }
 
-    /** Transparent fill with a dual-contrast outline visible on either target phase. */
+    /** Half-opacity fill with an opaque border in the same state color. */
+    private fun actionButton(color: Int, radiusPx: Float): Drawable =
+        GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = radiusPx
+            setColor((color and 0x00ffffff) or 0x80000000.toInt())
+            setStroke(dp(2), color)
+        }
+
+    /** Existing telemetry control outline. */
     private fun outlinedButton(radiusPx: Float): Drawable {
         fun outline(color: Int, strokePx: Int) = GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
@@ -206,9 +230,8 @@ internal class OpticalLatencyOverlay(
             showRunResult("Test failed\n\n$captureSummary")
         }
         start.text = "Retry measurement"
-        start.background = outlinedButton(dp(18f))
-        start.setTextColor(Color.WHITE)
-        start.setShadowLayer(dp(2).toFloat(), 0f, 0f, Color.BLACK)
+        start.background = actionButton(Color.GREEN, dp(18f))
+        updateActionTextContrast(targetWhite)
         start.isEnabled = true
         start.alpha = 1f
         telemetryOption.isEnabled = true
@@ -262,17 +285,23 @@ internal class OpticalLatencyOverlay(
         captureSummary = buildString {
             append(if (accepted) "Run accepted ($completed completed).\n" else "Run rejected. " + failureReasons.joinToString("; ") + ".\n")
             append(metric("First changed row (line-quantized)", first, firstObserved)).append('\n')
-            append(metric("Full frame (two opposite-parity fields)", full, fullObserved)).append('\n')
-            append("Full frame is about one video frame later than first change (PAL 40 ms, NTSC 33 ms). Compare a first-visible-change camera count with First changed row. Both end at the decoder line timestamp, not at display of the received picture.\n")
+            append(metric("Full-frame change", full, fullObserved)).append('\n')
+            append("\nSAMPLE COUNTS\n")
+            append("First-change observations: $firstObserved\n")
+            append("Full-frame observations: $fullObserved\n")
+            append("Rejected video rows: ${stats?.optLong("rejectedObservations") ?: 0L}\n")
+            append("Display transitions: ${stats?.optInt("transitionsRecorded") ?: 0} accepted, ${stats?.optInt("transitionsRejected") ?: 0} rejected\n")
+            append("Source/decoder interruptions: ${stats?.optInt("invalidatedRuns") ?: 0}\n")
+            append("\n95% spread is a robust estimate (2.96 × MAD), not an empirical percentile.\n")
             val timestampSource = if (lastResultUsedPresentFence == true)
-                "SurfaceFlinger present-fence timestamp (compositor presentation proxy)"
+                "SurfaceFlinger present-fence"
             else "HWUI frame-commit proxy"
-            append("Timestamp: $timestampSource; not a direct panel-pixel photodiode measurement. Scope: optical loopback.")
+            append("Timestamp: $timestampSource. Optical loopback estimate; not a direct panel-to-camera measurement.")
         }
         status.post { if (isAttachedToWindow) showRunResult(captureSummary) }
         start.text = "Start"
-        start.background = rounded(Skin.ACCENT, dp(18f))
-        start.setTextColor(Skin.ON_LIGHT)
+        start.background = actionButton(Color.GREEN, dp(18f))
+        updateActionTextContrast(targetWhite)
         start.isEnabled = true
         start.alpha = 1f
         telemetryOption.isEnabled = true
@@ -349,6 +378,7 @@ internal class OpticalLatencyOverlay(
 
     private class TargetView(
         context: Context,
+        private val onTargetStateChanged: (Boolean) -> Unit,
         private val onFrameCommit: (Boolean, Long, Long, Boolean) -> Unit,
         private val onRunComplete: (usedPresentFence: Boolean) -> Unit,
         private val onRunError: (String) -> Unit,
@@ -406,6 +436,7 @@ internal class OpticalLatencyOverlay(
                         return@postFrameCallback
                     }
                     white = nextWhite
+                    onTargetStateChanged(white)
                     val committedState = white
                     // minSdk is 29: registerFrameCommitCallback is available on every supported device.
                     val transitionId = ++nextTransitionId
@@ -519,6 +550,7 @@ internal class OpticalLatencyOverlay(
             handler.postDelayed(startupWatchdog, 2_000L)
             rng = 0x6D2B79F5
             white = false
+            onTargetStateChanged(false)
             invalidate()
             acceptedTransitions = 0
             handler.removeCallbacks(transition)
@@ -553,6 +585,7 @@ internal class OpticalLatencyOverlay(
             handler.removeCallbacks(transitionWatchdog)
             handler.removeCallbacks(startupWatchdog)
             white = false
+            onTargetStateChanged(false)
             invalidate()
             return usedPresentFence
         }
