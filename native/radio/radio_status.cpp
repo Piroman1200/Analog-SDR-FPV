@@ -179,6 +179,8 @@ std::string Radio::status_json() {
     o << ",\"diagnostic_stage_timing\":{"
       << "\"decoder_a\":" << _diagnostic_decoder_a.json()
       << ",\"decoder_b\":" << _diagnostic_decoder_b.json()
+      << ",\"decoder_line_a\":" << _diagnostic_decoder_line_a.json()
+      << ",\"decoder_line_b\":" << _diagnostic_decoder_line_b.json()
       << ",\"fusion\":" << _diagnostic_fusion.json()
       << ",\"frame_output\":" << _diagnostic_frame_output.json() << "}";
   }
