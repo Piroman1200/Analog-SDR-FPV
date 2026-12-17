@@ -101,12 +101,13 @@ class MainActivityScenariosTest : AppHarness() {
         val initialElapsedText = elapsedTime.text.toString()
         // The closing menu must not move the video out from under the test's transparent window.
         val preview = fake.last("setPreview")
-        advance(500)
         assertEquals(preview, fake.last("setPreview"))
-        // Robolectric does not generate hardware display vsyncs automatically. Advance its
-        // monotonic clock and explicitly deliver the scheduled frame callback.
-        ShadowSystemClock.advanceBy(Duration.ofMillis(500))
+        // Exercise the elapsed-time formatter without advancing Robolectric's global clock:
+        // doing so would also fire the PRBS sequence's Handler callbacks and complete the run.
         val overlay = actionGroup.parent as OpticalLatencyOverlay
+        OpticalLatencyOverlay::class.java.getDeclaredField("runStartedElapsedRealtimeMs")
+            .apply { isAccessible = true }
+            .setLong(overlay, android.os.SystemClock.elapsedRealtime() - 500L)
         val timerCallback = OpticalLatencyOverlay::class.java
             .getDeclaredField("elapsedTimerFrameCallback").apply { isAccessible = true }
             .get(overlay) as android.view.Choreographer.FrameCallback
