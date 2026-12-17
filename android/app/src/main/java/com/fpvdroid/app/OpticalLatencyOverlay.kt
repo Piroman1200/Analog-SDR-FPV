@@ -62,6 +62,7 @@ internal class OpticalLatencyOverlay(
     private var presentationDrops = 0L
     // One timing sample per emitting bank, not per decoded row. Bounded to avoid diagnostic memory growth.
     private val pipelineSamples = LinkedHashMap<String, LongArray>()
+    private val adapterClockSamples = ArrayList<Pair<Double, Double>>() // adapter us -> host monotonic ns
     @Volatile private var resultDisplayed = false
     private var lastResultUsedPresentFence: Boolean? = null
     private var runStartedWallClockMs = 0L
@@ -98,6 +99,7 @@ internal class OpticalLatencyOverlay(
             }
             runStartedWallClockMs = System.currentTimeMillis()
             pipelineSamples.clear()
+            adapterClockSamples.clear()
             requestToVsyncMs.clear()
             vsyncToPresentMs.clear()
             if (!onStartMeasurement()) {
@@ -318,6 +320,7 @@ internal class OpticalLatencyOverlay(
             append("Source-clock calibration: unavailable; no USB/acquisition offset correction is applied.\\n")
             append(displayScheduleSummary())
             append(hostPipelineSummary()).append('\n')
+            append(adapterClockSummary()).append('\n')
         }
         status.post { if (isAttachedToWindow) showRunResult(captureSummary) }
         start.text = "Start"
@@ -377,6 +380,11 @@ internal class OpticalLatencyOverlay(
                     val key = "$bankGeneration:$bankSequence"
                     if (!pipelineSamples.containsKey(key)) {
                         val callback = pipeline.optLong("bankCallbackNs")
+                        val adapterEndUs = pipeline.optLong("adapterEndUs")
+                        if (callback > 0L && adapterEndUs > 0L) {
+                            adapterClockSamples.add(adapterEndUs.toDouble() to callback.toDouble())
+                            if (adapterClockSamples.size > 256) adapterClockSamples.removeAt(0)
+                        }
                         val enqueue = pipeline.optLong("bankEnqueueNs")
                         val dsp = pipeline.optLong("dspDequeueNs")
                         val demodStart = pipeline.optLong("demodStartNs")
@@ -438,6 +446,35 @@ internal class OpticalLatencyOverlay(
             "Timestamp source is kept consistent within each run; start a bounded run to calculate an optical-loopback estimate."
         val summary = "$instructions\n\n$captureSummary"
         status.post { if (isAttachedToWindow && !resultDisplayed && !target.isRunning) status.text = summary }
+    }
+
+    private fun adapterClockSummary(): String {
+        if (adapterClockSamples.size < 8) {
+            return "Adapter clock rate: unavailable (need at least 8 paired adapter/host timestamps)."
+        }
+        val originX = adapterClockSamples.first().first
+        val originY = adapterClockSamples.first().second
+        val xs = adapterClockSamples.map { it.first - originX }
+        val ys = adapterClockSamples.map { it.second - originY }
+        val meanX = xs.average()
+        val meanY = ys.average()
+        var covariance = 0.0
+        var variance = 0.0
+        for (i in xs.indices) {
+            val dx = xs[i] - meanX
+            covariance += dx * (ys[i] - meanY)
+            variance += dx * dx
+        }
+        if (variance <= 0.0) return "Adapter clock rate: unavailable (adapter timestamps did not advance)."
+        val slopeNsPerUs = covariance / variance
+        val ppm = (slopeNsPerUs / 1000.0 - 1.0) * 1e6
+        val residuals = xs.indices.map { ys[it] - (meanY + slopeNsPerUs * (xs[it] - meanX)) }.sorted()
+        val center = residuals[residuals.size / 2]
+        val deviations = residuals.map { kotlin.math.abs(it - center) }.sorted()
+        val madMs = deviations[deviations.size / 2] / 1e6
+        return "Adapter clock-rate fit: %.1f ppm from nominal 1 MHz, residual MAD %.3f ms (n=%d). " +
+            "This estimates rate/drift only; callback/USB transport delay is inseparable from clock offset. No offset correction is applied."
+            .format(java.util.Locale.US, ppm, madMs, adapterClockSamples.size)
     }
 
     private fun hostPipelineSummary(): String {
