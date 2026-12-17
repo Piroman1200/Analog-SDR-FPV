@@ -241,6 +241,8 @@ internal object DiagnosticsSession {
                     try {
                         val snapshot = capture.finish(now)
                             ?: throw java.io.IOException("Diagnostic capture state expired")
+                        log("diagnostics: five-second capture window ended; finalizing raw data and exporting archive")
+                        notifyUser("Five-second capture complete; saving diagnostic files…")
                         // Native raw data stays in RAM throughout capture. This call runs on the
                         // diagnostics HandlerThread and performs the first disk write only after 5 s.
                         val rawFile = File(appContext.cacheDir, "diagnostic-raw-$startNs.bin")
