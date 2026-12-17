@@ -169,6 +169,7 @@ class Settings(private val prefs: SharedPreferences) {
         Pref(enumValues<E>().firstOrNull { it.name == prefs.getString(key, null) } ?: default) { putString(key, it.name) }
 
     companion object {
+        const val RETUNE_RANGE_MHZ = 2.0
         const val MIN_TUNE_MHZ = 5300.0
         const val MAX_TUNE_MHZ = 6000.0
         const val MAX_FREQUENCY_CORRECTION_MHZ = 5f
