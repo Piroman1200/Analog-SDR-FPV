@@ -78,7 +78,7 @@ Capture a small configurable number of consecutive output frames/fields (default
 
 The diagnostic package must contain **10 seconds of lossless raw input**, not screenshots, decoded frames, or a lossy video encoding.
 
-- Retain the most recent ten seconds in a bounded ring buffer and freeze it on manual trigger or diagnostic-event trigger.
+- Capture raw input only during the explicitly requested ten-second recording interval. Do not maintain an always-on raw-input ring buffer before or after that interval; doing so would impose continuous copy/buffer overhead while comprehensive recording is inactive. Start and stop capture with the same recording state that gates comprehensive telemetry.
 - Preserve the original sample values and ordering for each available input path (A and B); do not normalize, resample, quantize again, or otherwise transform samples beyond the source's native capture representation.
 - Include sample format, signedness, endianness, sample rate, centre frequency, tuning offset, source/path identity, sequence/generation and monotonic timestamps.
 - If the source provides already-quantized integer IQ, write those exact integer samples. If the source API exposes floating-point samples only, document that representation and prove round-trip fidelity to the source values.
@@ -94,7 +94,7 @@ Keep the existing JSON telemetry export compatible where practical. Add a versio
 
 - No artificial cap on the application's worker-thread count.
 - No synchronous file I/O, unbounded allocations or contended global locks on real-time processing paths.
-- Comprehensive diagnostic capture must be opt-in or event-triggered with explicit user-visible state and storage-space checks.
+- Comprehensive diagnostic capture must be explicitly user-started, visibly active for its ten-second interval, and subject to storage-space checks. Do not start it automatically from diagnostic events.
 - When comprehensive recording is inactive, its instrumentation must be absent from the hot path or reduced to a branch with no diagnostic work.
 - If capture cannot sustain the required input rate, report an incomplete capture rather than silently dropping data.
 
@@ -103,7 +103,7 @@ Keep the existing JSON telemetry export compatible where practical. Add a versio
 - The live Fusion menu contains only the lightweight operational metrics listed above and does not expose the comprehensive diagnostic dataset.
 - Tests verify comprehensive instrumentation is inactive by default and does not collect detailed samples or allocate/serialize diagnostic data outside a recording.
 - Tests verify enabling and stopping the 10-second recording gates detailed instrumentation correctly.
-- Tests verify exact ten-second sample accounting, A/B path separation, ring-buffer wraparound, trigger freeze, clock monotonicity, and explicit gap/drop reporting.
+- Tests verify exact ten-second sample accounting, A/B path separation, no raw capture or ring-buffer maintenance while inactive, capture start/stop boundaries, clock monotonicity, and explicit gap/drop reporting.
 - Tests verify stage timing aggregation, queue high-water marks, frame/row/contribution accounting, lifetime statistics and field-event correlation.
 - Tests verify manifest settings/build fingerprint and unavailable-field semantics.
 - Tests verify frame capture ordering and that capture does not block the render path.
