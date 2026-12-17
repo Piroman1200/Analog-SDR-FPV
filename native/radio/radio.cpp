@@ -200,6 +200,10 @@ bool Radio::diagnostic_start() {
   _diagnostic_dropped_bytes.store(0, std::memory_order_relaxed);
   _diagnostic_decoder_a.reset();
   _diagnostic_decoder_b.reset();
+  _diagnostic_bank_queue.reset();
+  _diagnostic_decode_queue.reset();
+  _diagnostic_decode_dropped_a.store(0, std::memory_order_relaxed);
+  _diagnostic_decode_dropped_b.store(0, std::memory_order_relaxed);
   _diagnostic_decoder_line_a.reset();
   _diagnostic_decoder_line_b.reset();
   _diagnostic_fusion.reset();
@@ -381,6 +385,7 @@ void Radio::on_bank(const uint8_t *b, size_t n, const wsdr::BankMeta &m) {
       _dropped++;
     }
     _q.push_back(Bank{std::move(v), m.seq, m.gen, m.fs, m.centre_hz, m.shift_hz, t_sampled, m.gain_db});
+    if (_diagnostic_active.load(std::memory_order_acquire)) _diagnostic_bank_queue.observe(_q.size());
   }
 
   // During the explicit ten-second session, append directly into the fully preallocated RAM
@@ -1096,7 +1101,10 @@ void Radio::demod_for_decoder(bool gap, double t_sampled) {
   blk.t_sampled = t_sampled;
   _fe->set_picture(_picture.load(std::memory_order_relaxed));  // whatever set_picture() last said, block by block
   _fe->demod(_iq.data(), _iq.size(), blk.d);
-  _decq.push(std::move(blk));
+  _decq.push(std::move(blk), [this](const DemodBlock &lost) {
+    if (_diagnostic_active.load(std::memory_order_relaxed))
+      _diagnostic_decode_dropped_a.fetch_add(1, std::memory_order_relaxed);
+  });
 }
 
 // Both independent decoder instances consume the same bank interval, but never share demodulator or PLL state.
@@ -1112,7 +1120,10 @@ void Radio::demod_for_fusion_decoders(bool gap, double t_sampled) {
   a.t_sampled = t_sampled;
   _fe->set_picture(picture);
   _fe->demod(_iq.data(), _iq.size(), a.d);
-  _decq.push(std::move(a));
+  _decq.push(std::move(a), [this](const DemodBlock &lost) {
+    if (_diagnostic_active.load(std::memory_order_relaxed))
+      _diagnostic_decode_dropped_a.fetch_add(1, std::memory_order_relaxed);
+  });
 
   DemodBlock b = _decq.blank();
   b.fe = _fe_b;
@@ -1123,7 +1134,10 @@ void Radio::demod_for_fusion_decoders(bool gap, double t_sampled) {
   b.t_sampled = t_sampled;
   _fe_b->set_picture(picture);
   _fe_b->demod(_iqb.data(), _iqb.size(), b.d);
-  _decq.push(std::move(b));
+  _decq.push(std::move(b), [this](const DemodBlock &lost) {
+    if (_diagnostic_active.load(std::memory_order_relaxed))
+      _diagnostic_decode_dropped_b.fetch_add(1, std::memory_order_relaxed);
+  });
 }
 
 void Radio::decode_loop() {
@@ -1138,6 +1152,8 @@ void Radio::decode_loop() {
     DemodBlock blk;
     if (!_decq.pop(blk, 200, _stop)) continue;
     const auto ta = std::chrono::steady_clock::now();
+    if (_diagnostic_active.load(std::memory_order_acquire))
+      _diagnostic_decode_queue.observe(_decq.size());
     const unsigned path = std::min<unsigned>(blk.fusion_path, 1);
     auto &cur = current[path];
     auto &cur_line_identity = current_identity[path];
