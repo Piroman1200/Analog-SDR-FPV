@@ -284,11 +284,15 @@ void Radio::open(int fd) {
     _rx = std::move(rx);
   }
   _decq.reset_dropped();
+  _decq_b.reset_dropped();
+  for (auto &load : _worker_load) load.store(0, std::memory_order_relaxed);
   _gate.reset();
   _faults_seen = 0;
   _started = false;
   _dsp = std::thread([this] { dsp_loop(); });
-  _decoder = std::thread([this] { decode_loop(); });
+  _decoder = std::thread([this] { decode_loop(0); });
+  _decoder_b = std::thread([this] { decode_loop(1); });
+  _fusion_worker = std::thread([this] { fusion_loop(); });
   _rx->start([this](const uint8_t *b, size_t n, const wsdr::BankMeta &m) { on_bank(b, n, m); });
   _started = true;
 }
@@ -300,8 +304,15 @@ void Radio::close() {
   if (_dsp.joinable()) _dsp.join();
   end_hdz();
   _decq.wake();
+  _decq_b.wake();
+  _fusionq.wake();
   if (_decoder.joinable()) _decoder.join();
+  if (_decoder_b.joinable()) _decoder_b.join();
+  _fusionq.wake();
+  if (_fusion_worker.joinable()) _fusion_worker.join();
   _decq.clear();
+  _decq_b.clear();
+  _fusionq.clear();
   _fe.reset();
   _fe_b.reset();
   _fusion_context.reset();
@@ -629,6 +640,7 @@ void Radio::dsp_loop() {
       }
       _fe.reset();
       _fe_b.reset();
+      if (_fusion_context) _fusion_context->deactivate();
       _fusion_context.reset();
       _line_identity_b = {};
       _watch_gen = ~0u;
@@ -756,6 +768,8 @@ void Radio::new_front_end(const Bank &b) {
   if (++_decoder_instance_generation == 0) ++_decoder_instance_generation;
   _line_identity = {static_cast<uint64_t>(b.gen), _decoder_instance_generation, true};
   if (fusion_paths()) {
+    // Retire the previous watch before replacing its context; queued work may still hold it.
+    if (_fusion_context) _fusion_context->deactivate();
     // The A/B antenna lanes share one RF tune but are decoded independently. Each FrontEnd owns
     // its own sync/flywheel/decoder; only completed RGB rows cross into the fusion queues.
     _fusion_context = std::make_shared<FusionDecodeContext>(_gate.sink());
@@ -778,6 +792,7 @@ void Radio::new_front_end(const Bank &b) {
           context->runtime.push_b(line, arrival);
         }, _line_identity_b);
   } else {
+    if (_fusion_context) _fusion_context->deactivate();
     _fusion_context.reset();
     _fe_b.reset();
     _line_identity_b = {};
@@ -829,6 +844,7 @@ bool Radio::blocks_lost(const Bank &b, int64_t t_ms) {
 void Radio::fall_back(double hz) {
   _fe.reset();
   _fe_b.reset();
+  if (_fusion_context) _fusion_context->deactivate();
   _fusion_context.reset();
   _watch_gen = ~0u;
   tune(hz, 2, true);  // as a watch: off-centre tuning picks the centre for 20 MS/s
@@ -986,9 +1002,21 @@ void Radio::watch_from_words(const Bank &b, double at_db, int64_t t_ms) {
 // by the same. A change starts the combiner afresh.
 void Radio::take_diversity(double fs) {
   const Diversity requested = _diversity.load();
-  const Diversity d = requested == Diversity::Fusion && _paths < 2 ? Diversity::Off : requested;
-  if (requested == Diversity::Fusion && _paths < 2)
-    KP_LOGW("radio: fusion diversity unavailable (adapter exposes fewer than two antenna paths)");
+  const unsigned reported_processors = std::thread::hardware_concurrency();
+  // Unknown capacity must use the conservative single-core policy, not silently enable Fusion.
+  const unsigned processors = reported_processors == 0 ? 1 : reported_processors;
+  Diversity d = requested;
+  // Leave the DSP/USB path headroom: two cores support only one decoded lane,
+  // three support the legacy pre-demodulator combiner, and four are the minimum
+  // for two decoders plus the independent fusion worker.
+  if (processors <= 2 && d == Diversity::Combine) d = Diversity::Best;
+  if (processors <= 2 && d == Diversity::Fusion) d = Diversity::Best;
+  else if (processors == 3 && d == Diversity::Fusion) d = Diversity::Combine;
+  if (d == Diversity::Fusion && _paths < 2) d = Diversity::Off;
+  if (d != requested)
+    KP_LOGW("radio: diversity %s reduced to %s for %u logical processors%s",
+            diversity_name(requested), diversity_name(d), processors,
+            _paths < 2 ? " (adapter has one antenna path)" : "");
   if (d == _bank_diversity) return;
   _bank_diversity = d;
   _combiner.reset(fs, d == Diversity::Best);
@@ -1062,117 +1090,179 @@ void Radio::demod_for_fusion_decoders(bool gap, double t_sampled) {
   b.t_sampled = t_sampled;
   _fe_b->set_picture(picture);
   _fe_b->demod(_iqb.data(), _iqb.size(), b.d);
-  _decq.push(std::move(b));
+  _decq_b.push(std::move(b));
 }
 
-void Radio::decode_loop() {
-  boost_thread("decode");
-  CoreKeeper cores("decode", _fast_cores);
-  std::shared_ptr<FrontEnd> current[2];
-  LineSinkIdentity current_identity[2]{};
+void Radio::decode_loop(unsigned path) {
+  const bool antenna_b = path == 1;
+  boost_thread(antenna_b ? "decode-b" : "decode-a");
+  CoreKeeper cores(antenna_b ? "decode-b" : "decode-a", _fast_cores);
+  DecodeQueue &queue = antenna_b ? _decq_b : _decq;
+  std::shared_ptr<FrontEnd> current;
+  LineSinkIdentity current_identity{};
   std::shared_ptr<FusionDecodeContext> current_fusion;
   double busy = 0;
   int64_t t0 = now_ms();
+  auto publish_load = [&](int64_t now) {
+    if (now - t0 < 1000) return;
+    if (cores.look()) _cores_back++;
+    _worker_load[path].store(busy / ((now - t0) / 1000.0), std::memory_order_relaxed);
+    {
+      std::lock_guard<std::mutex> l(_m);
+      // FallbackPolicy's busy threshold is defined for the busiest processing thread,
+      // not total core-equivalent utilization across parallel workers.
+      _dload = std::max({_worker_load[0].load(std::memory_order_relaxed),
+                         _worker_load[1].load(std::memory_order_relaxed),
+                         _worker_load[2].load(std::memory_order_relaxed)});
+    }
+    busy = 0;
+    t0 = now;
+  };
   while (!_stop) {
     DemodBlock blk;
-    if (!_decq.pop(blk, 200, _stop)) continue;
+    if (!queue.pop(blk, 200, _stop)) {
+      // An idle lane must publish zero load too; otherwise its last busy sample stays in
+      // _dload after leaving Fusion and can spuriously trigger the stream fallback policy.
+      publish_load(now_ms());
+      continue;
+    }
     const auto ta = std::chrono::steady_clock::now();
-    const unsigned path = std::min<unsigned>(blk.fusion_path, 1);
-    auto &cur = current[path];
-    auto &cur_line_identity = current_identity[path];
-    if (blk.fe != cur) {
-      cur = blk.fe;
-      cur_line_identity = {};
-      if (path == 0) {
+    if (blk.fe != current) {
+      current = blk.fe;
+      current_identity = {};
+      if (!antenna_b) {
         _frames_at_last = 0;
         _fps_t0_ms = now_ms();
-        // Keep the legacy status tied to decoder A when fusion is enabled.
         std::lock_guard<std::mutex> l(_m);
         _vstats = DecoderStats{};
         _fps = 0;
       }
     }
     if (blk.line_identity.valid &&
-        (!cur_line_identity.valid ||
-         blk.line_identity.input_stream_generation != cur_line_identity.input_stream_generation ||
-         blk.line_identity.decoder_instance_generation != cur_line_identity.decoder_instance_generation)) {
-      cur->set_line_sink_identity(blk.line_identity);
-      cur_line_identity = blk.line_identity;
+        (!current_identity.valid ||
+         blk.line_identity.input_stream_generation != current_identity.input_stream_generation ||
+         blk.line_identity.decoder_instance_generation != current_identity.decoder_instance_generation)) {
+      current->set_line_sink_identity(blk.line_identity);
+      current_identity = blk.line_identity;
     }
-    if (blk.gap) _gate.gap(now_ms());
-    cur->decode(blk.d, blk.t_sampled);
-
-    if (blk.fusion_context && path == 1) {
-      // A and B blocks are queued consecutively for each bank. Wait until B has also
-      // decoded before consuming either line queue, so A is not mistaken for a missing
-      // B lane merely because its block was processed first. Only this worker owns the
-      // assembler; process repeatedly to drain rows completed by both blocks;
-      // each iteration is bounded and performs no allocation.
-      auto context = blk.fusion_context;
-      if (context != current_fusion) {
-        if (current_fusion) current_fusion->assembler.reset();
-        current_fusion = context;
-      }
-      const double now_s = std::chrono::duration<double>(
-          std::chrono::steady_clock::now().time_since_epoch()).count();
-      for (int rows = 0; rows < 16; ++rows) {
-        const auto result = context->runtime.process(now_s, context->output);
-        if (result.output == fusion::FusionRuntimeOutput::None) break;
-        const PictureOpts picture = _picture.load(std::memory_order_relaxed);
-        if (!context->assembler.push(result, context->output.data(), context->output_sink,
-                                     picture.strips, picture.smooth_lines)) {
-          // A decoder-row gap or identity change can tear a field without a USB-bank gap.
-          // Tell FrameGate too: otherwise already-emitted strips remain mixed with stale rows.
-          _gate.gap(now_ms());
-        }
-      }
-    } else if (!blk.fusion_context && current_fusion) {
-      current_fusion->assembler.reset();
+    if (blk.gap && !blk.fusion_context) _gate.gap(now_ms());
+    current->decode(blk.d, blk.t_sampled);
+    if (blk.fusion_context && blk.fusion_context->active.load(std::memory_order_acquire)) {
+      // A and B callbacks feed separate SPSC row queues. Wake the fusion worker
+      // after either decoder finishes so a late A row is processed immediately;
+      // waking only from B can leave a newly completed A row waiting for the
+      // next B block and can expire the pair-wait window prematurely.
+      if (!antenna_b) current_fusion = blk.fusion_context;
+      _fusionq.push_merging(
+          FusionWork{blk.fusion_context, blk.gap},
+          [](FusionWork &pending, FusionWork &next) {
+            if (pending.context != next.context) return false;
+            pending.gap |= next.gap;
+            return true;
+          },
+          [](FusionWork &lost, FusionWork &next) {
+            if (lost.context == next.context) next.gap |= lost.gap;
+          });
+    } else if (!antenna_b && !blk.fusion_context && current_fusion) {
+      // The A lane is back on the legacy path. Ask the fusion worker to discard
+      // the previous assembler before any subsequent single-source output.
+      _fusionq.push_merging(
+          FusionWork{nullptr, false},
+          [](FusionWork &pending, FusionWork &next) { return !pending.context && !next.context; },
+          [](FusionWork &, FusionWork &) {});
       current_fusion.reset();
     }
-
-    busy += std::chrono::duration<double>(std::chrono::steady_clock::now() - ta).count();
     const int64_t t = now_ms();
-    if (blk.fusion_context && t - _fusion_status_t_ms >= 250) {
-      FusionStatus snapshot;
-      snapshot.active = true;
-      snapshot.queue_depth_a = blk.fusion_context->runtime.queue_depth_a();
-      snapshot.queue_depth_b = blk.fusion_context->runtime.queue_depth_b();
-      snapshot.overflow_a = blk.fusion_context->runtime.overflow_a();
-      snapshot.overflow_b = blk.fusion_context->runtime.overflow_b();
-      snapshot.queue_high_water_a = blk.fusion_context->runtime.queue_high_water_a();
-      snapshot.queue_high_water_b = blk.fusion_context->runtime.queue_high_water_b();
-      snapshot.last_overflow_time_a_ns = blk.fusion_context->runtime.last_overflow_time_a_ns();
-      snapshot.last_overflow_time_b_ns = blk.fusion_context->runtime.last_overflow_time_b_ns();
-      const double status_now_s = std::chrono::duration<double>(
-          std::chrono::steady_clock::now().time_since_epoch()).count();
-      snapshot.clock_state = blk.fusion_context->runtime.clock_lock_status(status_now_s).state;
-      snapshot.diagnostics = blk.fusion_context->runtime.diagnostics();
-      snapshot.assembler = blk.fusion_context->assembler.diagnostics();
-      snapshot.frame_gate_forwarded = _gate.forwarded();
-      snapshot.frame_gate_hidden = _gate.hidden();
-      {
-        std::lock_guard<std::mutex> l(_m);
-        _fusion_status = snapshot;
-      }
-      _fusion_status_t_ms = t;
-    }
-    if (path == 0 && t - _fps_t0_ms >= 1000) {
-      const auto stats = cur->stats();
+    if (!antenna_b && t - _fps_t0_ms >= 1000) {
+      const auto stats = current->stats();
       std::lock_guard<std::mutex> l(_m);
       _vstats = stats;
       _fps = static_cast<float>((stats.frames - _frames_at_last) * 1000.0 / (t - _fps_t0_ms));
       _frames_at_last = stats.frames;
       _fps_t0_ms = t;
     }
-    _decq.recycle(std::move(blk));
-    if (t - t0 >= 1000) {
-      if (cores.look()) _cores_back++;
+    queue.recycle(std::move(blk));
+    busy += std::chrono::duration<double>(std::chrono::steady_clock::now() - ta).count();
+    publish_load(t);
+  }
+}
+
+void Radio::fusion_loop() {
+  boost_thread("fusion");
+  CoreKeeper cores("fusion", _fast_cores);
+  std::shared_ptr<FusionDecodeContext> current;
+  double busy = 0;
+  int64_t t0 = now_ms();
+  auto publish_load = [&](int64_t now) {
+    if (now - t0 < 1000) return;
+    if (cores.look()) _cores_back++;
+    _worker_load[2].store(busy / ((now - t0) / 1000.0), std::memory_order_relaxed);
+    {
       std::lock_guard<std::mutex> l(_m);
-      _dload = busy / ((t - t0) / 1000.0);
-      busy = 0;
-      t0 = t;
+      // FallbackPolicy's busy threshold is defined for the busiest processing thread,
+      // not total core-equivalent utilization across parallel workers.
+      _dload = std::max({_worker_load[0].load(std::memory_order_relaxed),
+                         _worker_load[1].load(std::memory_order_relaxed),
+                         _worker_load[2].load(std::memory_order_relaxed)});
     }
+    busy = 0;
+    t0 = now;
+  };
+  while (!_stop) {
+    FusionWork work;
+    if (!_fusionq.pop(work, 200, _stop)) {
+      // As with the decoder lanes, inactivity is a zero-load sample, not a reason to
+      // retain the previous interval's CPU usage indefinitely.
+      publish_load(now_ms());
+      continue;
+    }
+    const auto ta = std::chrono::steady_clock::now();
+    if (work.context != current) {
+      if (current) current->assembler.reset();
+      current = work.context;
+    }
+    if (current && current->active.load(std::memory_order_acquire)) {
+      if (work.gap) _gate.gap(now_ms());
+      const double now_s = std::chrono::duration<double>(
+          std::chrono::steady_clock::now().time_since_epoch()).count();
+      for (int rows = 0; rows < 16; ++rows) {
+        const auto result = current->runtime.process(now_s, current->output);
+        if (result.output == fusion::FusionRuntimeOutput::None) break;
+        const PictureOpts picture = _picture.load(std::memory_order_relaxed);
+        if (!current->assembler.push(result, current->output.data(), current->output_sink,
+                                     picture.strips, picture.smooth_lines)) {
+          _gate.gap(now_ms());
+        }
+      }
+      const int64_t t = now_ms();
+      if (t - _fusion_status_t_ms >= 250) {
+        FusionStatus snapshot;
+        snapshot.active = true;
+        snapshot.queue_depth_a = current->runtime.queue_depth_a();
+        snapshot.queue_depth_b = current->runtime.queue_depth_b();
+        snapshot.overflow_a = current->runtime.overflow_a();
+        snapshot.overflow_b = current->runtime.overflow_b();
+        snapshot.queue_high_water_a = current->runtime.queue_high_water_a();
+        snapshot.queue_high_water_b = current->runtime.queue_high_water_b();
+        snapshot.last_overflow_time_a_ns = current->runtime.last_overflow_time_a_ns();
+        snapshot.last_overflow_time_b_ns = current->runtime.last_overflow_time_b_ns();
+        snapshot.clock_state = current->runtime.clock_lock_status(now_s).state;
+        snapshot.diagnostics = current->runtime.diagnostics();
+        snapshot.assembler = current->assembler.diagnostics();
+        snapshot.frame_gate_forwarded = _gate.forwarded();
+        snapshot.frame_gate_hidden = _gate.hidden();
+        {
+          std::lock_guard<std::mutex> l(_m);
+          _fusion_status = snapshot;
+        }
+        _fusion_status_t_ms = t;
+      }
+    } else {
+      std::lock_guard<std::mutex> l(_m);
+      _fusion_status = FusionStatus{};
+    }
+    busy += std::chrono::duration<double>(std::chrono::steady_clock::now() - ta).count();
+    publish_load(now_ms());
   }
 }
 

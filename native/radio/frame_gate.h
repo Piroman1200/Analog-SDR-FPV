@@ -3,6 +3,7 @@
 #include <atomic>
 #include <cstdint>
 #include <limits>
+#include <mutex>
 #include <utility>
 
 #include "video.h"
@@ -16,8 +17,9 @@ namespace kp {
 // latency, PictureOpts::strips) is hidden from the hole on: none of its frames goes on until kFrames pictures
 // have finished (Frame::finished()).
 //
-// gap() and the frames come from the decode thread; the rest may be called from any thread. The clock is the
-// caller's (ms of one steady clock).
+// During a mode transition, old and new workers can briefly report gaps or finish frames concurrently.
+// Serialize the gate so a gap cannot race a frame decision and the downstream FrameSink remains single-writer.
+// The clock is the caller's (ms of one steady clock).
 class FrameGate {
 public:
   static constexpr int kFrames = 2;
@@ -41,10 +43,11 @@ public:
 private:
   FrameSink _out;
   std::atomic<bool> _on{true};
-  std::atomic<int> _left{0};  // pictures still to hide
+  std::mutex _mutex;  // serializes frame delivery, gap marking and reset across worker transitions
+  int _left = 0;  // pictures still to hide (protected by _mutex)
   std::atomic<uint64_t> _hidden{0};
   std::atomic<uint64_t> _forwarded{0};
-  int64_t _last_ms = std::numeric_limits<int64_t>::min() / 2;  // when frames were last marked (decode thread)
+  int64_t _last_ms = std::numeric_limits<int64_t>::min() / 2;  // last gap accepted (protected by _mutex)
 };
 
 }  // namespace kp

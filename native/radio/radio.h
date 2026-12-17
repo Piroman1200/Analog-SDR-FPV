@@ -55,7 +55,22 @@ namespace kp {
 
 struct FusionDecodeContext {
   explicit FusionDecodeContext(FrameSink sink)
-      : runtime(FusionClockCalibration{}), output_sink(std::move(sink)) { assembler.prepare(DecoderOpts{}.width); }
+      : runtime(FusionClockCalibration{}),
+        output_sink([this, sink = std::move(sink)](const Frame &frame) {
+          // A worker can already be inside assembler.push() when the DSP thread replaces this
+          // generation. Serialize publication with deactivate(): after it returns, this context
+          // can no longer publish a frame from the old watch.
+          std::lock_guard<std::mutex> lock(output_mutex);
+          if (active.load(std::memory_order_acquire)) sink(frame);
+        }) {
+    assembler.prepare(DecoderOpts{}.width);
+  }
+  void deactivate() {
+    std::lock_guard<std::mutex> lock(output_mutex);
+    active.store(false, std::memory_order_release);
+  }
+  std::atomic<bool> active{true};
+  std::mutex output_mutex;
   fusion::FusionLineRuntime runtime;
   fusion::FusionFieldAssembler assembler;
   FrameSink output_sink;
@@ -223,7 +238,8 @@ private:
   enum Path { kPathA = 0, kPathB = 1 };
   static constexpr double kFs = 40e6;  // what scans, sweeps and HDZero watches stream at
   void dsp_loop();
-  void decode_loop();
+  void decode_loop(unsigned path);
+  void fusion_loop();
   void on_bank(const uint8_t *b, size_t n, const wsdr::BankMeta &m);
   // watching: for the carrier being watched (its gain: gain_control.h); as analog, off-centre tuning applies (the
   // hardware centre recomputed for this rate); at 40 MS/s on USB 3 its stream keeps more transfers posted
@@ -350,14 +366,20 @@ private:
   std::atomic<uint64_t> _cores_back{0};
   DecoderHelps _helps;  // set_decoder_help()
 
-  // decode thread: watch mode runs demod on the DSP thread and the video decoder here (two cores)
+  // The DSP, antenna-A decoder, antenna-B decoder and fusion assembler have independent workers.
   FrameGate _gate;  // between the decoders and the frame sink: the frames torn by a hole in the stream stop here
   LineSink _line_sink;  // optional diagnostic observer, called only while explicitly enabled
   LineSinkIdentity _line_identity{};
   uint64_t _decoder_instance_generation = 0;
   std::atomic<bool> _line_capture_enabled{false};
-  std::thread _decoder;
-  DecodeQueue _decq;
+  struct FusionWork {
+    std::shared_ptr<FusionDecodeContext> context;
+    bool gap = false;
+  };
+  std::thread _decoder, _decoder_b, _fusion_worker;
+  DecodeQueue _decq, _decq_b;
+  ThreadQueue<FusionWork> _fusionq{128};
+  std::atomic<double> _worker_load[3]{};
 
   double _dload = 0;
 
