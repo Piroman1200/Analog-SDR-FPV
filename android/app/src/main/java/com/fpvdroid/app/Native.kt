@@ -91,8 +91,8 @@ interface Engine {
     fun setCardLabel(label: String)
     /** Debug: save the next [seconds] of watched IQ as [prefix].cs16 + .json. */
     fun record(seconds: Double, prefix: String)
-    /** Start a fresh ten-second packed dongle-bank capture; false when the radio is not open. */
-    fun diagnosticStart(): Boolean = false
+    /** Start a five-second packed dongle-bank capture; returns "ok" or a stable failure code. */
+    fun diagnosticStart(): String = "receiver_closed"
     /** Stop and dump the complete RAM-staged capture to rawPath after the ten-second window; returns bytes written or -1. */
     fun diagnosticFinish(rawPath: String): Long = -1L
     fun diagnosticSummary(): String = "{}"
@@ -188,7 +188,7 @@ object Native : Engine {
     external override fun setPreview(left: Int, top: Int, right: Int, bottom: Int, radius: Float)
     external override fun setCardLabel(label: String)
     external override fun record(seconds: Double, prefix: String)
-    external override fun diagnosticStart(): Boolean
+    external override fun diagnosticStart(): String
     external override fun diagnosticFinish(rawPath: String): Long
     external override fun diagnosticSummary(): String
     external override fun diagnosticDropped(): Long
