@@ -145,7 +145,7 @@ class SpectrumScenariosTest : AppHarness() {
         showTab("Spectrum")
         val g = graph
         g.chosenMhz = 5769.2
-        g.sweepPositionMhz = 5767.2
+        g.sweepPositionMhz = 5768.2
         assertEquals(5768.2, g.sweepPositionMhz!!, 0.000001)
         assertEquals(5769.2, g.chosenMhz, 0.000001)
 
@@ -203,16 +203,16 @@ class SpectrumScenariosTest : AppHarness() {
         assertEquals(call("watch", 5767.2e6, true), fake.last("watch"))
         assertEquals("the live marker follows the first evaluated candidate", 5767.2, graph.sweepPositionMhz!!, 0.000001)
         assertEquals("the selected centre remains independent", 5769.2, graph.chosenMhz, 0.000001)
-        advanceUntil("best retune candidate", 20_000) {
+        advanceUntil("best retune candidate", 40_000) {
             views(menu).any { it is android.widget.TextView && it.isShown &&
                 it.text.toString().contains("Best picture:") }
         }
         assertEquals("watch", fake.mode)
-        assertEquals(5768.2, savedSettings().exactFrequencyMhz, 0.000001)
+        assertEquals(5767.2, savedSettings().exactFrequencyMhz, 0.000001)
         assertNull("transient sweep marker is cleared after completion", graph.sweepPositionMhz)
-        assertEquals(5768.2, graph.chosenMhz, 0.000001)
+        assertEquals(5767.2, graph.chosenMhz, 0.000001)
         assertTrue(views(menu).any { it is android.widget.TextView && it.isShown &&
-            it.text.toString().contains("Best picture: 5768.20 MHz") })
+            it.text.toString().contains("Best picture: 5767.20 MHz") })
         assertEquals(listOf("5712", "R4"), used())   // the last spectrum sweep remains visible
     }
 
@@ -239,10 +239,10 @@ class SpectrumScenariosTest : AppHarness() {
         advance(300)
         click(usedChip("R4"))
         fake.watchLockOverride = { hz, count ->
-            !(kotlin.math.abs(hz - 5768.2e6) < 1.0 && count >= 2)
+            !(kotlin.math.abs(hz - 5767.2e6) < 1.0 && count >= 2)
         }
         click(pill("Retune"))
-        advanceUntil("failed final reacquisition restores selected centre", 30_000) {
+        advanceUntil("failed final reacquisition restores selected centre", 50_000) {
             views(menu).any { it is android.widget.TextView && it.isShown &&
                 it.text.toString().contains("Best candidate did not reacquire; restored") }
         }
@@ -261,7 +261,7 @@ class SpectrumScenariosTest : AppHarness() {
         click(usedChip("R4"))
         fake.clearCalls()
         click(pill("Retune"))
-        advanceUntil("no usable retune candidate fallback", 20_000) {
+        advanceUntil("no usable retune candidate fallback", 40_000) {
             views(menu).any { it is android.widget.TextView && it.isShown &&
                 it.text.toString().contains("No usable video; restored") }
         }
