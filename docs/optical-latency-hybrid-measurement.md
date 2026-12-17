@@ -34,7 +34,7 @@ The upstream repository's license could not be verified (no LICENSE, LICENSE.txt
    - settled: earliest sample inside the plateau band.
    Require monotonic transition direction and reject missing/unstable baseline or plateau windows. Do not use a global threshold shared across all transitions.
 2. **Quality diagnostics.** Count and report low-SNR, ambiguous/multiple-crossing, slow-ramp and unsteady-level observations. These warnings must not be presented as proof of a particular physical cause. Reject a metric if too few clean transitions remain.
-3. **Three comparable metrics.** Keep first-change and full-frame metrics. Add average latency as the mean of paired first/full values from the same target transition; do not average two independently computed medians.
+3. **Three comparable metrics — paired average implemented.** Keep first-change and full-frame metrics. The native analyzer now calculates each average sample from first/full values belonging to the same target transition, exports it through JNI and displays it in Android. It does not average independent medians. Synthetic PAL/NTSC tests assert that the paired average remains between its endpoints. The analyzer still uses its existing midpoint crossing for the first-change endpoint; first-departure versus settled characterization remains outstanding.
 4. **Host pipeline breakdown.** Preserve source-time estimates separately from host monotonic timestamps. Summarize measured bank queue residence, demodulation service, decode queue residence, decoder service and callback completion. Use per-bank identity to avoid counting the same emitting bank repeatedly. These values diagnose host processing; they must not be added to or subtracted from source-time latency without a calibrated clock mapping.
 5. **CPU-to-display breakdown.** Retain Choreographer frame/vsync time and SurfaceFlinger present-fence time. Report the interval between those events separately as display scheduling/composition delay. Add a target-state request timestamp before invalidation so request-to-vsync and vsync-to-present can be separated. The present fence is a compositor presentation proxy, not a photodiode measurement of panel illumination.
 6. **Received preview endpoint.** Do not claim end-to-end glass-to-glass latency until the received SurfaceView frame has a trustworthy presentation timestamp in the same clock domain. Decoder callback, buffer submission and CPU completion are not substitutes for actual display presentation. If that endpoint cannot be instrumented on a device, explicitly report it as unavailable.
@@ -44,7 +44,8 @@ The upstream repository's license could not be verified (no LICENSE, LICENSE.txt
 
 - Synthetic PAL and NTSC tests with known delay, noise, baseline drift, unequal black/white levels, slow ramps, flicker, missing rows, opposite-parity stale data and source/decoder restarts.
 - Verify first-departure <= settled for every accepted transition.
-- Verify average is computed from paired transition samples and lies between the paired first/full values.
+- [x] Verify average is computed from paired transition samples and lies between the paired first/full values (synthetic PAL/NTSC assertions added; execution still pending).
+- [ ] Verify first-departure <= settled for every accepted transition.
 - Verify quality warnings and rejection thresholds on low-SNR and ambiguous fixtures.
 - Verify host timing aggregation deduplicates emitting bank generation/sequence and ignores unavailable zero timestamps.
 - Verify request-to-vsync and vsync-to-present are non-negative, monotonic and kept separate from optical decoder latency.
@@ -53,4 +54,4 @@ The upstream repository's license could not be verified (no LICENSE, LICENSE.txt
 
 ## Current status
 
-PR #194 already adds opt-in host-pipeline timestamp propagation and JSON export. That instrumentation is diagnostic only; it does not yet calibrate source acquisition time or measure the received preview's final panel presentation. The transition characterization, paired average, host-stage summary UI and target request-to-presentation breakdown remain implementation work. This document deliberately records those boundaries rather than claiming the discrepancy is fixed.
+PR #194 already adds opt-in host-pipeline timestamp propagation and JSON export. That instrumentation is diagnostic only; it does not yet calibrate source acquisition time or measure the received preview's final panel presentation. The paired average is implemented. Local baseline/plateau and MAD transition characterization, quality warnings, host-stage summary UI, target request-to-vsync/present breakdown, received-preview presentation endpoint and source-clock calibration remain implementation work. This document deliberately records those boundaries rather than claiming the discrepancy is fixed.
