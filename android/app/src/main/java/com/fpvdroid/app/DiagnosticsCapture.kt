@@ -170,15 +170,17 @@ internal object DiagnosticsSession {
         val capture = DiagnosticsCapture(durationNanos = durationNanos)
         workHandler.post {
             try {
-                val rawCapacityBytes = 40_000_000L * 8L * 10L + 48_829L * 64L + 32L * 1024L * 1024L
-                val cacheAvailable = StatFs(appContext.cacheDir.absolutePath).availableBytes
-                val downloadsPath = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
-                val downloadsAvailable = StatFs(downloadsPath.absolutePath).availableBytes
-                if (cacheAvailable < rawCapacityBytes + 64L * 1024L * 1024L ||
-                    downloadsAvailable < rawCapacityBytes + 64L * 1024L * 1024L) {
-                    notifyUser("Insufficient free storage for a complete ten-second diagnostic capture")
-                    finishWorker(thread)
-                    return@post
+                if (durationNanos >= DiagnosticsCapture.DURATION_NANOS) {
+                    val rawCapacityBytes = 40_000_000L * 8L * 10L + 48_829L * 64L + 32L * 1024L * 1024L
+                    val cacheAvailable = StatFs(appContext.cacheDir.absolutePath).availableBytes
+                    val downloadsPath = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+                    val downloadsAvailable = StatFs(downloadsPath.absolutePath).availableBytes
+                    if (cacheAvailable < rawCapacityBytes + 64L * 1024L * 1024L ||
+                        downloadsAvailable < rawCapacityBytes + 64L * 1024L * 1024L) {
+                        notifyUser("Insufficient free storage for a complete ten-second diagnostic capture")
+                        finishWorker(thread)
+                        return@post
+                    }
                 }
                 if (!diagnosticStart()) {
                     notifyUser("Connect the receiver or free memory for the complete ten-second raw capture")
@@ -220,7 +222,7 @@ internal object DiagnosticsSession {
                         // diagnostics HandlerThread and performs the first disk write only after 10 s.
                         val rawFile = File(appContext.cacheDir, "diagnostic-raw-$startNs.bin")
                         val rawByteCount = diagnosticFinish(rawFile.absolutePath)
-                        if (rawByteCount < 0L || !rawFile.isFile || rawFile.length() != rawByteCount) {
+                        if (rawByteCount <= 0L || !rawFile.isFile || rawFile.length() != rawByteCount) {
                             rawFile.delete()
                             throw java.io.IOException("Could not dump the complete RAM-staged raw capture")
                         }
