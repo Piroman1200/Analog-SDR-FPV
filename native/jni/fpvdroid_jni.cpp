@@ -627,6 +627,15 @@ JNIEXPORT jstring JNICALL Java_com_fpvdroid_app_Native_finishOpticalMeasurement(
     value += ",\"observations\":" + std::to_string(latest.samples);
     value += ",\"agreement\":" + std::to_string(latest.agreement);
     value += ",\"peakMargin\":" + std::to_string(latest.peak_margin);
+    value += ",\"baselineMad\":" + std::to_string(latest.baseline_mad);
+    value += ",\"plateauMad\":" + std::to_string(latest.plateau_mad);
+    value += ",\"contrast\":" + std::to_string(latest.contrast);
+    value += ",\"departureMs\":" + std::to_string(latest.departure_ms);
+    value += ",\"settledMs\":" + std::to_string(latest.settled_ms);
+    value += ",\"lowSnr\":";
+    value += latest.low_snr ? "true" : "false";
+    value += ",\"unstablePlateau\":";
+    value += latest.unstable_plateau ? "true" : "false";
     value += ",\"ambiguous\":";
     value += latest.ambiguous ? "true}" : "false}";
     return value;
