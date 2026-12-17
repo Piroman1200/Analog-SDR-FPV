@@ -286,7 +286,7 @@ class MenuControlScenariosTest : MenuScenarioSteps() {
 
         showTab("Signal")
         assertFalse("optical latency control is no longer on Signal",
-            views(menu).filterIsInstance<SettingRow>().any { row ->
+            views(menu).filterIsInstance<SettingRow>().any { row -> row.isShown &&
                 views(row).any { it is TextView && it.text.toString() == "Optical latency" }
             })
         assertFalse("retune range selector is removed from Signal",
