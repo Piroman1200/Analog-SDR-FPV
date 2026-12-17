@@ -103,8 +103,8 @@ bool test_queue_is_bounded_and_validates_input(){
 }
 
 bool test_runtime_queue_capacity_absorbs_32_row_burst() {
-  static_assert(kp::FusionLineRuntime::kQueueCapacity == 32);
-  kp::FusionLineQueue<kp::FusionLineRuntime::kQueueCapacity> queue;
+  static_assert(kp::fusion::FusionLineRuntime::kQueueCapacity == 32);
+  kp::FusionLineQueue<kp::fusion::FusionLineRuntime::kQueueCapacity> queue;
   std::array<uint32_t, 720> pixels{};
   for (int i = 0; i < 32; ++i) {
     const double t = 10.0 + i * 0.000064;
