@@ -60,7 +60,7 @@ Record last-event timestamps for relevant state transitions, drops, overflows, r
 
 ### 5. CPU placement and thermal state
 
-Record thread name, actual CPU/core observations and configured affinity where supported; per-core frequency; device temperature; and thermal-throttling status/severity. Mark unsupported or unavailable fields explicitly rather than substituting zero.
+Record thread name, actual CPU/core observations and configured affinity where supported; per-core frequency; device temperature; and thermal-throttling status/severity. Mark unsupported or unavailable fields explicitly rather than substituting zero. Current implementation records the last observed CPU core per processing stage and samples per-core current frequencies, Android thermal severity and raw thermal-zone readings once per second where exposed by the OS; unsupported GPU metrics and unavailable thermal fields remain explicitly unavailable.
 
 ### 6. Build and runtime configuration
 
@@ -72,7 +72,7 @@ For each aborted/rejected/incomplete field, record monotonic timestamp, field se
 
 ### 8. Output frame samples
 
-Capture a small configurable number of consecutive output frames/fields (default at least five) with sequence IDs and monotonic timestamps. Capture must not block or copy synchronously on the rendering critical path. Clearly label whether samples are pre- or post-frame-gate and whether they are decoded fields or presented frames.
+Capture a small configurable number of consecutive output frames/fields (default at least five) with sequence IDs and monotonic timestamps. Capture must not block or copy synchronously on the rendering critical path. Clearly label whether samples are pre- or post-frame-gate and whether they are decoded fields or presented frames. This artifact is not yet implemented and remains an explicit outstanding acceptance item.
 
 ## Raw input recording
 
@@ -105,7 +105,7 @@ Keep the existing JSON telemetry export compatible where practical. Add a versio
 - Tests verify comprehensive instrumentation is inactive by default and does not collect detailed samples or allocate/serialize diagnostic data outside a recording.
 - Tests verify enabling and stopping the 10-second recording gates detailed instrumentation correctly.
 - Tests verify exact ten-second sample accounting, A/B path separation, no raw capture or ring-buffer maintenance while inactive, capture start/stop boundaries, clock monotonicity, and explicit gap/drop reporting.
-- Tests verify stage timing aggregation, queue high-water marks, frame/row/contribution accounting, lifetime statistics and field-event correlation.
+- Tests verify stage timing aggregation, queue high-water marks, frame/row/contribution accounting and lifetime statistics. Full per-field event history and raw output-frame samples remain outstanding.
 - Tests verify manifest settings/build fingerprint and unavailable-field semantics.
 - Tests verify frame capture ordering and that capture does not block the render path.
 - Native tests, Android tests and replay validation pass on the final PR head.
@@ -113,4 +113,4 @@ Keep the existing JSON telemetry export compatible where practical. Add a versio
 
 ## Scope note
 
-Implementation status in this PR: the native raw-input path now stages the full ten-second capture in preallocated RAM and performs the raw-file dump only after the interval. The existing comprehensive telemetry dataset still needs the remaining diagnostics-v2 instrumentation and hardware/replay validation before the PR can be considered complete.
+Implementation status in this PR: the native raw-input path stages the full ten-second capture in fully sized/touched RAM and performs the raw-file dump only after the interval. The diagnostics package also records status, latency and render telemetry, gated decoder A/B, fusion and frame-output stage timings, and once-per-second CPU-frequency/thermal observations where available. Raw output-frame samples, a dedicated per-field event timeline, full hardware validation and replay validation remain outstanding; this PR must stay draft until those acceptance items are completed.
