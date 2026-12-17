@@ -26,6 +26,13 @@ void RegionSelector::prepare(std::size_t width) {
 void RegionSelector::reset() {
   _width = 0;
   _regions.clear();
+  _last_selected_quality_sum = 0.0;
+  _last_selected_quality_count = 0;
+}
+
+float RegionSelector::selected_quality_mean() const noexcept {
+  return _last_selected_quality_count == 0 ? 0.0f :
+      static_cast<float>(_last_selected_quality_sum / static_cast<double>(_last_selected_quality_count));
 }
 
 std::size_t RegionSelector::selected_pixels(int source) const noexcept {
@@ -41,6 +48,8 @@ std::size_t RegionSelector::selected_pixels(int source) const noexcept {
 }
 
 bool RegionSelector::fuse(const SourceLine &a, const SourceLine &b, std::span<uint32_t> output) {
+  _last_selected_quality_sum = 0.0;
+  _last_selected_quality_count = 0;
   const std::size_t width = output.size();
   if (width == 0 || a.pixels.size() < width || b.pixels.size() < width) return false;
   const std::size_t region_pixels = static_cast<std::size_t>(_options.region_pixels);
@@ -121,6 +130,13 @@ bool RegionSelector::fuse(const SourceLine &a, const SourceLine &b, std::span<ui
 
     const std::size_t x0 = r * region_pixels;
     const std::size_t n = std::min(region_pixels, width - x0);
+    if (state.selected == 0 && valid_a) {
+      _last_selected_quality_sum += static_cast<double>(a.quality[r]);
+      ++_last_selected_quality_count;
+    } else if (state.selected == 1 && valid_b) {
+      _last_selected_quality_sum += static_cast<double>(b.quality[r]);
+      ++_last_selected_quality_count;
+    }
     if (state.selected == 0)
       std::memcpy(output.data() + x0, pixels_a.data() + x0, n * sizeof(uint32_t));
     else if (state.selected == 1)
