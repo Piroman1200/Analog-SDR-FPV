@@ -1359,6 +1359,56 @@ static void decoder_helps_not_by_other_names() {
   }
 }
 
+static void diagnostic_raw_capture_clips_exact_sample_boundaries() {
+  // Ten samples at 1 GHz occupy [100 ns, 110 ns); the capture window is [103 ns, 107 ns).
+  const auto clipped = diagnostic_clip_sample_window(10, 109, 1.0e9, 103, 107);
+  CHECK(clipped.first_index == 3);
+  CHECK(clipped.end_index == 7);
+
+  const auto full = diagnostic_clip_sample_window(10, 109, 1.0e9, 100, 110);
+  CHECK(full.first_index == 0);
+  CHECK(full.end_index == 10);
+
+  const auto after = diagnostic_clip_sample_window(10, 109, 1.0e9, 111, 120);
+  CHECK(after.first_index == 0);
+  CHECK(after.end_index == 0);
+
+  const auto before = diagnostic_clip_sample_window(10, 109, 1.0e9, 90, 100);
+  CHECK(before.first_index == 0);
+  CHECK(before.end_index == 0);
+}
+
+static void diagnostic_raw_capture_detects_sample_time_gaps() {
+  CHECK(diagnostic_sample_times_contiguous(100, 25, 125, 25));
+  CHECK(!diagnostic_sample_times_contiguous(100, 25, 150, 25)); // one missing sample
+  CHECK(!diagnostic_sample_times_contiguous(100, 25, 100, 25)); // duplicate/overlap
+  CHECK(!diagnostic_sample_times_contiguous(100, 0, 125, 25));  // unknown prior period
+}
+
+static void diagnostic_sdfp_v2_preserves_packed_sample_words_and_bounds_capacity() {
+  // Each 64-bit word contains both spatial RX paths. The recorder must copy the word verbatim.
+  const std::array<uint8_t, 16> packed_words{
+      0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77, 0x88,
+      0x99, 0xaa, 0xbb, 0xcc, 0xdd, 0xee, 0xf0, 0x0f};
+  std::array<uint8_t, 80> record{};
+  size_t used = 0;
+  CHECK(diagnostic_append_sdfp_v2_record(
+      record.data(), record.size(), used, 7, 42, 123456, 40e6, 5.765e9, 6e6, 12.5f,
+      0, packed_words.data(), packed_words.size()));
+  CHECK(used == record.size());
+  CHECK(record[0] == 'S' && record[1] == 'D' && record[2] == 'F' && record[3] == 'P');
+  CHECK(record[4] == 2 && record[5] == 0);
+  CHECK(record[8] == packed_words.size());
+  CHECK(std::equal(packed_words.begin(), packed_words.end(), record.begin() + 64));
+
+  std::array<uint8_t, 79> too_small{};
+  size_t rejected_used = 0;
+  CHECK(!diagnostic_append_sdfp_v2_record(
+      too_small.data(), too_small.size(), rejected_used, 7, 42, 123456, 40e6, 5.765e9, 6e6, 12.5f,
+      0, packed_words.data(), packed_words.size()));
+  CHECK(rejected_used == 0);
+}
+
 static void diagnostic_metrics_emit_embeddable_json() {
   kp::DiagnosticStageTiming timing;
   const std::string empty = timing.json();
@@ -1388,6 +1438,9 @@ int main(int argc, char **argv) {
     return 0;
   }
   diagnostic_metrics_emit_embeddable_json();
+  diagnostic_raw_capture_clips_exact_sample_boundaries();
+  diagnostic_raw_capture_detects_sample_time_gaps();
+  diagnostic_sdfp_v2_preserves_packed_sample_words_and_bounds_capacity();
   hdz_gain_follows_the_level();
   gain_of_an_hdzero_watch();
   decoder_helps_one_row_each();
