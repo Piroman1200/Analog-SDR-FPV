@@ -176,11 +176,13 @@ internal object DiagnosticsSession {
             try {
                 if (durationNanos >= DiagnosticsCapture.DURATION_NANOS) {
                     val rawCapacityBytes = 40_000_000L * 8L * 10L + 48_829L * 64L + 32L * 1024L * 1024L
+                    // Raw staging and the final ZIP coexist until publication completes. Require
+                    // space for both even when cache and Downloads share one underlying volume.
+                    val requiredStorageBytes = rawCapacityBytes * 2L + 128L * 1024L * 1024L
                     val cacheAvailable = StatFs(appContext.cacheDir.absolutePath).availableBytes
                     val downloadsPath = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
                     val downloadsAvailable = StatFs(downloadsPath.absolutePath).availableBytes
-                    if (cacheAvailable < rawCapacityBytes + 64L * 1024L * 1024L ||
-                        downloadsAvailable < rawCapacityBytes + 64L * 1024L * 1024L) {
+                    if (cacheAvailable < requiredStorageBytes || downloadsAvailable < requiredStorageBytes) {
                         notifyUser("Insufficient free storage for a complete ten-second diagnostic capture")
                         finishWorker(thread)
                         return@post
