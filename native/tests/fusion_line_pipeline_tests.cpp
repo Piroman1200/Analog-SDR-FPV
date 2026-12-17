@@ -53,7 +53,14 @@ bool test_pair_processing(){
          check(result.b_offset_pixels==3,"processor reports registration offset")&&
          check(result.output_width==704,"processor emits common registered overlap")&&
          check(result.selected_a_pixels + result.selected_b_pixels == 704,
-               "per-source selected pixel counts cover the fused overlap");
+               "per-source selected pixel counts cover the fused overlap") &&
+         check(result.quality_regions > 0 && result.both_usable_percent > 99.0f,
+               "paired rows report regions where both sources are eligible") &&
+         check(result.source_quality_a >= 0.0f && result.source_quality_a <= 1.0f &&
+               result.source_quality_b >= 0.0f && result.source_quality_b <= 1.0f,
+               "per-source quality estimates stay normalized") &&
+         check(std::isfinite(result.quality_gain) && result.quality_gain >= -1.0f && result.quality_gain <= 1.0f,
+               "fusion quality gain is finite and relative to the better whole-source score");
 }
 bool test_unrelated_host_and_source_clock_epochs(){
   kp::FusionLineQueue<4> qa,qb;
