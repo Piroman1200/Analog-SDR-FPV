@@ -81,6 +81,9 @@ internal class OpticalPipelineAccumulator(
     }
 }
 
+/** Zero denotes a missing timestamp in the diagnostic JSON; signed non-zero nanoTime values are valid. */
+internal fun hasValidMonotonicTimestamp(timestampNs: Long): Boolean = timestampNs != 0L
+
 /** Split the Android target's three monotonic timestamps into independently reportable intervals. */
 internal data class OpticalPresentationIntervals(
     val requestToVsyncMs: Double,
