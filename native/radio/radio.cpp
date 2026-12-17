@@ -393,9 +393,13 @@ void Radio::on_bank(const uint8_t *b, size_t n, const wsdr::BankMeta &m) {
       _pool.push_back(std::move(_q.front().data));
       _q.pop_front();
       _dropped++;
-      if (_diagnostic_active.load(std::memory_order_relaxed)) {
-        _diagnostic_bank_dropped.fetch_add(1, std::memory_order_relaxed);
-        _diagnostic_last_bank_drop_ns.store(diagnostic_now_ns(), std::memory_order_relaxed);
+      if (_diagnostic_active.load(std::memory_order_acquire)) {
+        _diagnostic_timing_producers.fetch_add(1, std::memory_order_seq_cst);
+        if (_diagnostic_active.load(std::memory_order_acquire)) {
+          _diagnostic_bank_dropped.fetch_add(1, std::memory_order_relaxed);
+          _diagnostic_last_bank_drop_ns.store(diagnostic_now_ns(), std::memory_order_relaxed);
+        }
+        _diagnostic_timing_producers.fetch_sub(1, std::memory_order_seq_cst);
       }
     }
     _q.push_back(Bank{std::move(v), m.seq, m.gen, m.fs, m.centre_hz, m.shift_hz, t_sampled, m.gain_db});
@@ -1116,10 +1120,14 @@ void Radio::demod_for_decoder(bool gap, double t_sampled) {
   _fe->set_picture(_picture.load(std::memory_order_relaxed));  // whatever set_picture() last said, block by block
   _fe->demod(_iq.data(), _iq.size(), blk.d);
   _decq.push(std::move(blk), [this](const DemodBlock &) {
-    if (_diagnostic_active.load(std::memory_order_relaxed))
-      _diagnostic_decode_dropped_a.fetch_add(1, std::memory_order_relaxed);
-    if (_diagnostic_active.load(std::memory_order_relaxed))
-      _diagnostic_last_decode_drop_a_ns.store(diagnostic_now_ns(), std::memory_order_relaxed);
+    if (_diagnostic_active.load(std::memory_order_acquire)) {
+      _diagnostic_timing_producers.fetch_add(1, std::memory_order_seq_cst);
+      if (_diagnostic_active.load(std::memory_order_acquire)) {
+        _diagnostic_decode_dropped_a.fetch_add(1, std::memory_order_relaxed);
+        _diagnostic_last_decode_drop_a_ns.store(diagnostic_now_ns(), std::memory_order_relaxed);
+      }
+      _diagnostic_timing_producers.fetch_sub(1, std::memory_order_seq_cst);
+    }
   });
 }
 
@@ -1137,8 +1145,14 @@ void Radio::demod_for_fusion_decoders(bool gap, double t_sampled) {
   _fe->set_picture(picture);
   _fe->demod(_iq.data(), _iq.size(), a.d);
   _decq.push(std::move(a), [this](const DemodBlock &) {
-    if (_diagnostic_active.load(std::memory_order_relaxed))
-      _diagnostic_decode_dropped_a.fetch_add(1, std::memory_order_relaxed);
+    if (_diagnostic_active.load(std::memory_order_acquire)) {
+      _diagnostic_timing_producers.fetch_add(1, std::memory_order_seq_cst);
+      if (_diagnostic_active.load(std::memory_order_acquire)) {
+        _diagnostic_decode_dropped_a.fetch_add(1, std::memory_order_relaxed);
+        _diagnostic_last_decode_drop_a_ns.store(diagnostic_now_ns(), std::memory_order_relaxed);
+      }
+      _diagnostic_timing_producers.fetch_sub(1, std::memory_order_seq_cst);
+    }
   });
 
   DemodBlock b = _decq.blank();
@@ -1151,10 +1165,14 @@ void Radio::demod_for_fusion_decoders(bool gap, double t_sampled) {
   _fe_b->set_picture(picture);
   _fe_b->demod(_iqb.data(), _iqb.size(), b.d);
   _decq.push(std::move(b), [this](const DemodBlock &) {
-    if (_diagnostic_active.load(std::memory_order_relaxed))
-      _diagnostic_decode_dropped_b.fetch_add(1, std::memory_order_relaxed);
-    if (_diagnostic_active.load(std::memory_order_relaxed))
-      _diagnostic_last_decode_drop_b_ns.store(diagnostic_now_ns(), std::memory_order_relaxed);
+    if (_diagnostic_active.load(std::memory_order_acquire)) {
+      _diagnostic_timing_producers.fetch_add(1, std::memory_order_seq_cst);
+      if (_diagnostic_active.load(std::memory_order_acquire)) {
+        _diagnostic_decode_dropped_b.fetch_add(1, std::memory_order_relaxed);
+        _diagnostic_last_decode_drop_b_ns.store(diagnostic_now_ns(), std::memory_order_relaxed);
+      }
+      _diagnostic_timing_producers.fetch_sub(1, std::memory_order_seq_cst);
+    }
   });
 }
 
