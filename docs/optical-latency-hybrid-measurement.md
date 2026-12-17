@@ -1,0 +1,56 @@
+# Optical latency hybrid measurement — implementation scope
+
+## Purpose
+
+The optical loopback result currently has two distinct endpoints: the target's display presentation event and the first/full decoded-raster observations. The first changed row is the appropriate comparison for an external first-visible-change measurement; full-frame completion intentionally includes interlaced-field completion. Neither is the received preview's final on-screen presentation time.
+
+The implementation must not collapse these endpoints into one number or apply an assumed USB/CPU delay correction.
+
+## Upstream reference and reuse boundary
+
+Reference: https://github.com/joshuabardwell/fpv-latency-tool
+
+The upstream repository's license could not be verified (no LICENSE, LICENSE.txt or COPYING file was present at the inspected default-branch paths). Therefore this project must not copy upstream source or substantial implementation text. The following are independently specified measurement concepts, not copied code:
+
+- characterize each transition against its own local pre-transition baseline and post-transition plateau;
+- estimate noise robustly with median absolute deviation (MAD);
+- distinguish first detectable departure from the baseline from the time the signal reaches its settled level;
+- report signal-quality warnings rather than silently accepting ambiguous, low-SNR or slow-ramp edges;
+- report first-pixel, full-frame and their arithmetic mean using the same source transition as the zero point.
+
+## Current implementation that must be preserved
+
+- PRBS correlation over the live decoded raster, including the existing delay search and peak-agreement/peak-margin rejection.
+- First-change and full-frame measurements remain independent.
+- Full-frame completion continues to require the adjacent opposite-parity field; do not regress the stale-field fix from PR #195.
+- Per-run presentation timestamps remain pinned to one provider: SurfaceFlinger present fence or HWUI frame-commit proxy.
+- Bounded SPSC decoded-line capture and opt-in host pipeline instrumentation from PR #194.
+- Normal video receive/display path remains unchanged when the diagnostic is disabled.
+
+## Required hybrid measurement changes
+
+1. **Transition characterization.** For every responsive row and target transition, estimate local baseline and plateau from samples on either side of the transition. Estimate local noise using MAD. Set the detection band from the larger of a noise-derived floor and a small amplitude-relative floor. Determine:
+   - first departure: earliest persistent sample outside the baseline band;
+   - settled: earliest sample inside the plateau band.
+   Require monotonic transition direction and reject missing/unstable baseline or plateau windows. Do not use a global threshold shared across all transitions.
+2. **Quality diagnostics.** Count and report low-SNR, ambiguous/multiple-crossing, slow-ramp and unsteady-level observations. These warnings must not be presented as proof of a particular physical cause. Reject a metric if too few clean transitions remain.
+3. **Three comparable metrics.** Keep first-change and full-frame metrics. Add average latency as the mean of paired first/full values from the same target transition; do not average two independently computed medians.
+4. **Host pipeline breakdown.** Preserve source-time estimates separately from host monotonic timestamps. Summarize measured bank queue residence, demodulation service, decode queue residence, decoder service and callback completion. Use per-bank identity to avoid counting the same emitting bank repeatedly. These values diagnose host processing; they must not be added to or subtracted from source-time latency without a calibrated clock mapping.
+5. **CPU-to-display breakdown.** Retain Choreographer frame/vsync time and SurfaceFlinger present-fence time. Report the interval between those events separately as display scheduling/composition delay. Add a target-state request timestamp before invalidation so request-to-vsync and vsync-to-present can be separated. The present fence is a compositor presentation proxy, not a photodiode measurement of panel illumination.
+6. **Received preview endpoint.** Do not claim end-to-end glass-to-glass latency until the received SurfaceView frame has a trustworthy presentation timestamp in the same clock domain. Decoder callback, buffer submission and CPU completion are not substitutes for actual display presentation. If that endpoint cannot be instrumented on a device, explicitly report it as unavailable.
+7. **Calibration.** Keep adapter USB-transfer/acquisition offset uncorrected until a controlled physical reference or trustworthy adapter clock mapping establishes both its value and uncertainty. Never hard-code a guessed 35–40 ms correction.
+
+## Validation checklist
+
+- Synthetic PAL and NTSC tests with known delay, noise, baseline drift, unequal black/white levels, slow ramps, flicker, missing rows, opposite-parity stale data and source/decoder restarts.
+- Verify first-departure <= settled for every accepted transition.
+- Verify average is computed from paired transition samples and lies between the paired first/full values.
+- Verify quality warnings and rejection thresholds on low-SNR and ambiguous fixtures.
+- Verify host timing aggregation deduplicates emitting bank generation/sequence and ignores unavailable zero timestamps.
+- Verify request-to-vsync and vsync-to-present are non-negative, monotonic and kept separate from optical decoder latency.
+- Run native CMake/CTest, sanitizers, Android unit/instrumentation tests and exact-head CI.
+- Hardware acceptance: repeat the same physical start/end boundary with a high-speed camera and report uncertainty. Software tests do not establish panel-photon accuracy.
+
+## Current status
+
+PR #194 already adds opt-in host-pipeline timestamp propagation and JSON export. That instrumentation is diagnostic only; it does not yet calibrate source acquisition time or measure the received preview's final panel presentation. The transition characterization, paired average, host-stage summary UI and target request-to-presentation breakdown remain implementation work. This document deliberately records those boundaries rather than claiming the discrepancy is fixed.
