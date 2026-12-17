@@ -119,7 +119,13 @@ std::string Radio::status_json() {
     << ",\"clock_uncertainty_valid\":" << (fd.clock_observations > 0 && std::isfinite(fd.last_clock_uncertainty_s) ? "true" : "false")
     << ",\"clock_uncertainty_us\":" << num(fd.last_clock_uncertainty_s * 1e6)
     << ",\"registration_valid\":" << (fd.last_registration_valid ? "true" : "false")
-    << ",\"registration_confidence\":" << num(fd.last_registration_confidence) << "}";
+    << ",\"registration_confidence\":" << num(fd.last_registration_confidence)
+    << ",\"quality_window_ms\":1000"
+    << ",\"source_quality_a\":" << num(fd.window_quality_a_samples ? fd.window_quality_a_sum / static_cast<double>(fd.window_quality_a_samples) : 0.0)
+    << ",\"source_quality_b\":" << num(fd.window_quality_b_samples ? fd.window_quality_b_sum / static_cast<double>(fd.window_quality_b_samples) : 0.0)
+    << ",\"quality_gain\":" << num(fd.window_quality_gain_samples ? fd.window_quality_gain_sum / static_cast<double>(fd.window_quality_gain_samples) : 0.0)
+    << ",\"both_usable_percent\":" << num(fd.window_both_usable_samples ? fd.window_both_usable_percent_sum / static_cast<double>(fd.window_both_usable_samples) : 0.0)
+    << ",\"quality_samples\":" << fd.window_quality_gain_samples << "}";
   if (_diagnostic_active.load(std::memory_order_acquire)) {
     o << ",\"fusion_diagnostics\":{"
       << "\"queue_a\":" << _fusion_status.queue_depth_a << ",\"queue_b\":" << _fusion_status.queue_depth_b
