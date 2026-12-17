@@ -86,7 +86,7 @@ internal object DiagnosticZipExporter {
             .put("dongle_raw_staging", "complete five-second capture preallocated in native RAM; no disk writes during capture; background dump after capture")
             .put("dongle_raw_capacity_bytes", 40_000_000L * 8L * 5L + 24_415L * 64L + 32L * 1024L * 1024L)
             .put("dongle_memory_safety_margin_bytes", 256L * 1024L * 1024L)
-            .put("required_storage_bytes_raw_plus_zip", (40_000_000L * 8L * 10L + 48_829L * 64L + 32L * 1024L * 1024L) * 2L + 128L * 1024L * 1024L)
+            .put("required_storage_bytes_raw_plus_zip", (40_000_000L * 8L * 5L + 24_415L * 64L + 32L * 1024L * 1024L) * 2L + 128L * 1024L * 1024L)
             .put("dongle_raw_sha256", sha256(dongleOutput))
             .put("dongle_raw_capture_summary", rawSummary)
             .put("dongle_raw_sample_count", rawSummary.optLong("sample_count"))
