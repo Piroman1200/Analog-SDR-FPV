@@ -649,7 +649,7 @@ class MainActivity : Activity(), MenuView.Listener, UsbLink.Events {
                 Thread({
                     try {
                         val saved = LatencyTextExporter.export(applicationContext, startedAt, resultText)
-                        engine.log("optical: saved raw latency results $saved")
+                        engine.log("optical: saved latency summary $saved")
                         runOnUiThread { Toast.makeText(this, "Saved $saved", Toast.LENGTH_LONG).show() }
                     } catch (e: Exception) {
                         engine.log("optical: latency TXT export failed ($e)")
