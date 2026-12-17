@@ -20,16 +20,18 @@ internal object DiagnosticZipExporter {
         context: Context,
         snapshot: DiagnosticsCapture.Snapshot,
         dongleOutput: File,
+        rawSummaryJson: String,
         droppedBanks: Long,
         droppedBytes: Long,
         sequenceGaps: Long,
         internalTelemetryPath: String? = null,
     ): String {
+        val rawSummary = JSONObject(rawSummaryJson)
         val stamp = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US)
             .format(Date(snapshot.startWallClockMs))
         val filename = "SDR-FPV-diagnostic-$stamp.zip"
         val telemetry = snapshot.telemetryJsonl +
-            summaryLine(snapshot, droppedBanks, droppedBytes, sequenceGaps, dongleOutput.length())
+            summaryLine(snapshot, droppedBanks, droppedBytes, sequenceGaps, dongleOutput.length(), rawSummary)
         val telemetryBytes = telemetry.toByteArray(Charsets.UTF_8)
         val readmeBytes = readme.toByteArray(Charsets.UTF_8)
         val files = JSONObject()
@@ -85,14 +87,23 @@ internal object DiagnosticZipExporter {
             .put("dongle_memory_safety_margin_bytes", 256L * 1024L * 1024L)
             .put("required_storage_bytes_raw_plus_zip", (40_000_000L * 8L * 10L + 48_829L * 64L + 32L * 1024L * 1024L) * 2L + 128L * 1024L * 1024L)
             .put("dongle_raw_sha256", sha256(dongleOutput))
-            .put("dongle_raw_lossless", droppedBanks == 0L && droppedBytes == 0L && sequenceGaps == 0L)
+            .put("dongle_raw_capture_summary", rawSummary)
+            .put("dongle_raw_sample_count", rawSummary.optLong("sample_count"))
+            .put("dongle_raw_actual_sample_duration_ns", rawSummary.optLong("actual_sample_duration_ns"))
+            .put("dongle_raw_payload_bytes", rawSummary.optLong("payload_bytes"))
+            .put("dongle_raw_framed_bytes", rawSummary.optLong("framed_bytes"))
+            .put("dongle_raw_first_sample_steady_ns", rawSummary.optLong("first_sample_steady_ns"))
+            .put("dongle_raw_last_sample_steady_ns", rawSummary.optLong("last_sample_steady_ns"))
+            .put("dongle_raw_lossless", rawSummary.optBoolean("lossless", false) &&
+                droppedBanks == 0L && droppedBytes == 0L && sequenceGaps == 0L)
             .put("diagnostic_stage_timing", "decoder A/B, fusion process and frame-output assembly/sink; count, average, worst, approximate histogram P95 and last CPU core; collected only while recording")
             .put("diagnostic_environment_sampling_interval_ms", 1000)
             .put("diagnostic_environment_fields", "per-core current frequency where readable; Android thermal severity; raw thermal-zone values with driver-defined units; unavailable fields are null")
             .put("unavailable_diagnostic_metrics", org.json.JSONArray(listOf("per-core frequency history beyond 1-second samples", "GPU clock and temperature", "raw output-frame samples", "per-field event timeline beyond timestamped status snapshots", "native source-build Git SHA")))
             .put("dongle_sequence_gap_count", sequenceGaps)
             .put("dongle_output_bytes", dongleOutput.length())
-            .put("dongle_output_truncated", droppedBanks > 0 || droppedBytes > 0 || sequenceGaps > 0)
+            .put("dongle_output_truncated", !rawSummary.optBoolean("lossless", false) ||
+                droppedBanks > 0 || droppedBytes > 0 || sequenceGaps > 0)
             .put("files", files)
             .put("limitations", "Binary contains packed Bank.data at the radio stream boundary, not raw USB transfer framing. The RTL8812BU exposes two spatial RX paths packed into one 64-bit sample word; they are not independent tuners. Raw data is staged in preallocated RAM for the full ten-second interval, then dumped by the diagnostics worker. Any rejected bank, sequence gap or short capture is reported and the recording must not be described as lossless.")
 
@@ -173,6 +184,7 @@ internal object DiagnosticZipExporter {
         droppedBytes: Long,
         sequenceGaps: Long,
         binaryBytes: Long,
+        rawSummary: JSONObject,
     ): String = JSONObject()
         .put("event", "diagnostic_capture_summary")
         .put("elapsed_realtime_start_ns", snapshot.startElapsedRealtimeNs)
@@ -183,7 +195,10 @@ internal object DiagnosticZipExporter {
         .put("dongle_bank_dropped_bytes", droppedBytes)
         .put("dongle_sequence_gap_count", sequenceGaps)
         .put("dongle_output_bytes", binaryBytes)
-        .put("dongle_output_truncated", droppedBanks > 0 || droppedBytes > 0 || sequenceGaps > 0)
+        .put("dongle_raw_sample_count", rawSummary.optLong("sample_count"))
+        .put("dongle_raw_actual_sample_duration_ns", rawSummary.optLong("actual_sample_duration_ns"))
+        .put("dongle_output_truncated", !rawSummary.optBoolean("lossless", false) ||
+            droppedBanks > 0 || droppedBytes > 0 || sequenceGaps > 0)
         .toString() + "\n"
 
     private val readme = """
