@@ -123,6 +123,12 @@ class RadioStatus private constructor(s: JSONObject) {
         val clockObservations = o.optLong("clock_observations").coerceAtLeast(0L)
         val registrationValid = o.optBoolean("registration_valid")
         val registrationConfidence = o.num("registration_confidence").toFloat().coerceIn(0f, 1f)
+        // Heuristic decoded-video quality estimates averaged over the rolling one-second window.
+        val sourceQualityA = o.num("source_quality_a").toFloat().coerceIn(0f, 1f)
+        val sourceQualityB = o.num("source_quality_b").toFloat().coerceIn(0f, 1f)
+        val qualityGain = o.num("quality_gain").toFloat().coerceIn(-1f, 1f)
+        val bothUsablePercent = o.num("both_usable_percent").toFloat().coerceIn(0f, 100f)
+        val qualitySamples = o.optLong("quality_samples").coerceAtLeast(0L)
         val assemblerAcceptedRows = o.optLong("assembler_accepted_rows").coerceAtLeast(0L)
         val assemblerRejectedRows = o.optLong("assembler_rejected_rows").coerceAtLeast(0L)
         val assemblerInvalidRows = o.optLong("assembler_invalid_rows").coerceAtLeast(0L)
