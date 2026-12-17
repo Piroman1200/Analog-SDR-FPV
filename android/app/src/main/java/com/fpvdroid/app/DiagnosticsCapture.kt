@@ -123,12 +123,6 @@ internal class DiagnosticsCapture(
         val plannedEnd = endNanos
         val end = if (plannedEnd != null) actualEndElapsedRealtimeNanos.coerceIn(start, plannedEnd)
                  else actualEndElapsedRealtimeNanos.coerceAtLeast(start)
-        telemetry.append(JSONObject()
-            .put("elapsed_realtime_ns", end)
-            .put("event", "capture_end")
-            .put("mode", mode.name.lowercase())
-            .put("stop_reason", stopReason)
-            .toString()).append('\\n')
         val snapshot = Snapshot(
             start, end, startWallClockMillis, wallClockMillis,
             telemetry.toString(), sampleCount, droppedSamples, mode, stopReason,
