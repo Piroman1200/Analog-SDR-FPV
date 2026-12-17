@@ -336,6 +336,7 @@ void OpticalMeasurement::analyze(OpticalCorrelationResult &first, OpticalCorrela
     out.low_snr = out.contrast > 0 && out.contrast < 6.0 * std::max(out.baseline_mad, out.plateau_mad);
     out.unstable_plateau = out.contrast > 0 && out.plateau_mad > out.contrast * 0.20;
     out.multiple_crossings = multiple_crossings;
+    out.slow_ramp = out.settled_ms > out.departure_ms && (out.settled_ms - out.departure_ms) > 20.0;
   };
   summarize_quality(first);
   summarize_quality(full);
