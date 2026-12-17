@@ -137,7 +137,7 @@ bool characterizes_transitions() {
   const bool plateau_ok = noisyPlateau.accepted && noisyPlateau.s.first_pixel.latest.valid &&
                           noisyPlateau.s.first_pixel.latest.unstable_plateau;
   std::cout << ((slow_ok && ntscSlowOk && low_ok && flicker_ok && plateau_ok) ? "ok   " : "FAIL ")
-            << "PAL/NTSC slow-ramp, low-SNR, flicker and unstable-plateau diagnostics\\n";
+            << "PAL/NTSC slow-ramp, low-SNR, flicker and unstable-plateau diagnostics\n";
   return slow_ok && ntscSlowOk && low_ok && flicker_ok && plateau_ok;
 }
 
@@ -154,7 +154,7 @@ bool rejects_ambiguous_transition_correlation() {
   const bool ok = !result.accepted && result.s.first_pixel.latest.ambiguous &&
                   result.s.full_frame.latest.ambiguous;
   std::cout << (ok ? "ok   " : "FAIL ")
-            << "two equally responsive regions with different delays are rejected as ambiguous correlation\\n";
+            << "two equally responsive regions with different delays are rejected as ambiguous correlation\n";
   return ok;
 }
 
@@ -188,7 +188,7 @@ bool rejects_invalid_raster_metadata() {
   m.push_line(s);  // field sequence cannot move backwards
 
   const bool ok = m.stats().lines_in == 7 && m.stats().rejected_observations == 6;
-  std::cout << (ok ? "ok   " : "FAIL ") << "non-finite timestamps, invalid parity, duplicate rows and field order\\n";
+  std::cout << (ok ? "ok   " : "FAIL ") << "non-finite timestamps, invalid parity, duplicate rows and field order\n";
   return ok;
 }
 
@@ -218,7 +218,7 @@ bool rejects_invalid_presentation_timestamps() {
   ok = ok && stats.transitions_recorded == 2 && stats.transitions_rejected == 5;
   ok = m.record_presented(2.0, false, true) && ok; // finish_run starts a fresh provider epoch
   std::cout << (ok ? "ok   " : "FAIL ")
-            << "non-monotonic, duplicate-state, non-finite and mixed-provider presentation timestamps\\n";
+            << "non-monotonic, duplicate-state, non-finite and mixed-provider presentation timestamps\n";
   return ok;
 }
 }  // namespace
