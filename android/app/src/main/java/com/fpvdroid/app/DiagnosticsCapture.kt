@@ -259,19 +259,16 @@ internal object DiagnosticsSession {
                     var nativeState = org.json.JSONObject()
                     var nativeActive = true
                     var nativeStopReason = "running"
-                    if (mode == DiagnosticCaptureMode.TWENTY_FOUR_MIB) {
-                        try {
-                            nativeState = org.json.JSONObject(diagnosticState())
-                            nativeActive = nativeState.optBoolean("active", false)
-                            nativeStopReason = nativeState.optString("stop_reason", "unknown")
-                        } catch (e: Exception) {
-                            nativeActive = false
-                            nativeStopReason = "state_poll_failed"
-                            log("diagnostics: native capture-state poll failed ($e)")
-                        }
+                    try {
+                        nativeState = org.json.JSONObject(diagnosticState())
+                        nativeActive = nativeState.optBoolean("active", false)
+                        nativeStopReason = nativeState.optString("stop_reason", "unknown")
+                    } catch (e: Exception) {
+                        nativeActive = false
+                        nativeStopReason = "state_poll_failed"
+                        log("diagnostics: native capture-state poll failed ($e)")
                     }
-                    if (capture.isActive(sampleTimestamp) &&
-                        (mode == DiagnosticCaptureMode.FIVE_SECONDS || nativeActive)) {
+                    if (capture.isActive(sampleTimestamp) && nativeActive) {
                         try {
                             val statusJson = status()
                             val latencyJson = latency()
@@ -288,8 +285,7 @@ internal object DiagnosticsSession {
                     }
                     val now = elapsedRealtimeNanos()
                     val timeActive = capture.isActive(now)
-                    val continueCapture = timeActive &&
-                        (mode == DiagnosticCaptureMode.FIVE_SECONDS || nativeActive)
+                    val continueCapture = timeActive && nativeActive
                     if (continueCapture) {
                         val remainingNanos = capture.remainingNanos(now)
                         val remainingMillis = if (remainingNanos == Long.MAX_VALUE) pollIntervalMillis
@@ -298,12 +294,12 @@ internal object DiagnosticsSession {
                         return@Runnable
                     }
                     try {
-                        val actualEnd = if (mode == DiagnosticCaptureMode.TWENTY_FOUR_MIB) {
-                            val nativeElapsed = nativeState.optLong("elapsed_ns", (now - startNs).coerceAtLeast(0L))
-                            (startNs + nativeElapsed).coerceIn(startNs, now)
-                        } else now
-                        val snapshot = capture.finish(actualEnd, mode = mode,
-                            stopReason = if (mode == DiagnosticCaptureMode.FIVE_SECONDS) "time_limit" else nativeStopReason)
+                        val nativeElapsed = nativeState.optLong("elapsed_ns", (now - startNs).coerceAtLeast(0L))
+                        val actualEnd = if (!nativeActive && nativeStopReason != "state_poll_failed")
+                            (startNs + nativeElapsed).coerceIn(startNs, now) else now
+                        val stopReason = if (nativeActive && mode == DiagnosticCaptureMode.FIVE_SECONDS)
+                            "time_limit" else nativeStopReason
+                        val snapshot = capture.finish(actualEnd, mode = mode, stopReason = stopReason)
                             ?: throw java.io.IOException("Diagnostic capture state expired")
                         val actualDurationMs = (snapshot.endElapsedRealtimeNs - snapshot.startElapsedRealtimeNs) / 1_000_000L
                         val captureDetails = "${mode.label}, ${actualDurationMs} ms, ${snapshot.stopReason}"
