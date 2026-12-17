@@ -196,7 +196,10 @@ bool Radio::diagnostic_finish(const std::string &path, uint64_t *written_bytes) 
   while (_diagnostic_producers.load(std::memory_order_seq_cst) != 0)
     std::this_thread::yield();
   if (written_bytes) *written_bytes = _diagnostic_bytes.size();
-  if (path.empty()) return true;  // cancel/stop without exporting a raw file
+  if (path.empty()) {
+    std::vector<uint8_t>().swap(_diagnostic_bytes);
+    return true;  // cancel/stop without exporting a raw file
+  }
   const std::string temporary = path + ".tmp";
   FILE *out = std::fopen(temporary.c_str(), "wb");
   if (!out) return false;
@@ -287,6 +290,8 @@ void Radio::close() {
   _stop = true;
   _qcv.notify_all();
   if (_rx) _rx->stop();
+  // A disconnect/retune must not leave a stale capture active or retain its multi-gigabyte RAM reservation.
+  diagnostic_finish("", nullptr);
   if (_dsp.joinable()) _dsp.join();
   end_hdz();
   _decq.wake();
@@ -393,7 +398,7 @@ void Radio::on_bank(const uint8_t *b, size_t n, const wsdr::BankMeta &m) {
             at += sizeof(value);
           };
           const uint32_t magic = 0x50464453; // bytes "SDFP" on Android's little-endian targets
-          const uint16_t version = 1, header_size = sizeof(header);
+          const uint16_t version = 2, header_size = sizeof(header);
           const uint32_t payload_bytes = static_cast<uint32_t>(payload_size);
           const double fs = m.fs, centre_hz = m.centre_hz, shift_hz = m.shift_hz;
           const float gain_db = static_cast<float>(m.gain_db);
