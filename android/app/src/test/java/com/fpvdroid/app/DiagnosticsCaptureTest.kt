@@ -313,7 +313,7 @@ class DiagnosticsSessionLifecycleTest {
         DiagnosticsSession.attach(firstActivity)
         assertTrue(DiagnosticsSession.start(
             context = context,
-            diagnosticStart = { starts.incrementAndGet(); true },
+            diagnosticStart = { starts.incrementAndGet(); "ok" },
             status = { "{}" },
             latency = { "{}" },
             diagnosticFinish = { path -> finishes.incrementAndGet(); if (path.isNotEmpty()) File(path).writeBytes(byteArrayOf(1, 2, 3)); 3L },
