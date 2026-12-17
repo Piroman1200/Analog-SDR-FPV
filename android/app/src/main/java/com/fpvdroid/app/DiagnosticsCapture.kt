@@ -234,7 +234,16 @@ internal object DiagnosticsSession {
                     finishWorker(thread)
                     return@post
                 }
-                val startNs = elapsedRealtimeNanos()
+                val androidNowNs = elapsedRealtimeNanos()
+                val nativeStartState = runCatching { org.json.JSONObject(diagnosticState()) }.getOrNull()
+                val nativeElapsedAtStart = nativeStartState?.optLong("elapsed_ns", 0L) ?: 0L
+                val startNs = (androidNowNs - nativeElapsedAtStart).coerceAtLeast(0L)
+                if (nativeStartState?.optBoolean("active", true) == false) {
+                    diagnosticFinish("")
+                    notifyUser("The receiver stopped before diagnostic capture could begin")
+                    finishWorker(thread)
+                    return@post
+                }
                 if (!capture.begin(startNs)) {
                     diagnosticFinish("")
                     notifyUser("Could not start diagnostic capture")
@@ -258,6 +267,8 @@ internal object DiagnosticsSession {
                             nativeActive = nativeState.optBoolean("active", false)
                             nativeStopReason = nativeState.optString("stop_reason", "unknown")
                         } catch (e: Exception) {
+                            nativeActive = false
+                            nativeStopReason = "state_poll_failed"
                             log("diagnostics: native capture-state poll failed ($e)")
                         }
                     }
