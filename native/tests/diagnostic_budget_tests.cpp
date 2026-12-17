@@ -33,5 +33,28 @@ int main() {
   CHECK(kp::diagnostic_budget_sample_count(24, 2, kBytesPerSample) == 2);
   CHECK(kp::diagnostic_budget_sample_count(24, 10, kBytesPerSample) == 3);
   CHECK(kp::diagnostic_budget_sample_count(24, 10, 0) == 0);
+
+  // A capture triggered mid-bank can require one partial leading record and 384 further
+  // bank callbacks (the last one is partial), so capacity must allow 385 headers.
+  remaining = kBudget;
+  CHECK(kp::diagnostic_budget_sample_count(remaining, 1, kBytesPerSample) == 1);
+  remaining -= kBytesPerSample;
+  uint64_t records = 1;
+  for (int bank = 0; bank < 383; ++bank) {
+    const uint64_t accepted = kp::diagnostic_budget_sample_count(
+        remaining, kBankSamples, kBytesPerSample);
+    CHECK(accepted == kBankSamples);
+    remaining -= accepted * kBytesPerSample;
+    ++records;
+  }
+  CHECK(remaining == kBytesPerSample * (kBankSamples - 1));
+  const uint64_t clipped_final = kp::diagnostic_budget_sample_count(
+      remaining, kBankSamples, kBytesPerSample);
+  CHECK(clipped_final == kBankSamples - 1);
+  remaining -= clipped_final * kBytesPerSample;
+  ++records;
+  CHECK(remaining == 0);
+  CHECK(records == 385);
+
   return 0;
 }
