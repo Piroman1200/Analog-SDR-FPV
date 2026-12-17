@@ -1378,6 +1378,19 @@ static void diagnostic_raw_capture_clips_exact_sample_boundaries() {
   CHECK(before.end_index == 0);
 }
 
+static void diagnostic_raw_capture_reports_sequence_and_generation_gaps() {
+  const auto next = diagnostic_sequence_gap(4, 100, 4, 101);
+  CHECK(!next.discontinuity && next.missing == 0);
+  const auto skipped = diagnostic_sequence_gap(4, 100, 4, 104);
+  CHECK(skipped.discontinuity && skipped.missing == 3);
+  const auto generation = diagnostic_sequence_gap(4, 100, 5, 101);
+  CHECK(generation.discontinuity && generation.missing == 1);
+  const auto duplicate = diagnostic_sequence_gap(4, 100, 4, 100);
+  CHECK(duplicate.discontinuity && duplicate.missing == 1);
+  const auto regressed = diagnostic_sequence_gap(4, 100, 4, 99);
+  CHECK(regressed.discontinuity && regressed.missing == 1);
+}
+
 static void diagnostic_raw_capture_detects_sample_time_gaps() {
   CHECK(diagnostic_sample_times_contiguous(100, 25, 125, 25));
   CHECK(diagnostic_sample_times_contiguous(100, 25, 150, 25)); // one-sample delta is below hardware timestamp resolution
@@ -1482,6 +1495,7 @@ int main(int argc, char **argv) {
   diagnostic_metrics_emit_embeddable_json();
   diagnostic_raw_capture_clips_exact_sample_boundaries();
   diagnostic_raw_capture_detects_sample_time_gaps();
+  diagnostic_raw_capture_reports_sequence_and_generation_gaps();
   diagnostic_sdfp_v2_preserves_packed_sample_words_and_bounds_capacity();
   hdz_gain_follows_the_level();
   gain_of_an_hdzero_watch();
