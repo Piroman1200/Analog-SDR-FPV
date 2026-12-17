@@ -8,6 +8,9 @@
 #include <sstream>
 #include <stdexcept>
 #include <cstdio>
+#if defined(__linux__)
+#include <sched.h>
+#endif
 
 #include "log.h"
 #include "receiver.h"
@@ -17,6 +20,16 @@
 #include "thread_placement.h"
 
 namespace kp {
+
+namespace {
+int diagnostic_cpu_core() noexcept {
+#if defined(__linux__)
+  return sched_getcpu();
+#else
+  return -1;
+#endif
+}
+}  // namespace
 
 int64_t now_ms() {
   return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch())
@@ -1119,7 +1132,7 @@ void Radio::decode_loop() {
       cur->decode(blk.d, blk.t_sampled);
       const uint64_t elapsed_ns = static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(
           std::chrono::steady_clock::now() - stage_start).count());
-      (path == 0 ? _diagnostic_decoder_a : _diagnostic_decoder_b).record(elapsed_ns);
+      (path == 0 ? _diagnostic_decoder_a : _diagnostic_decoder_b).record(elapsed_ns, diagnostic_cpu_core());
     } else {
       cur->decode(blk.d, blk.t_sampled);
     }
