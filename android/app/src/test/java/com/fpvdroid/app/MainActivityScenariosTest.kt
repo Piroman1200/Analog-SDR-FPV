@@ -85,7 +85,15 @@ class MainActivityScenariosTest : AppHarness() {
         val preview = fake.last("setPreview")
         advance(500)
         assertEquals(preview, fake.last("setPreview"))
-        assertNotEquals("elapsed timer refreshes between target transitions", initialElapsedText, elapsedTime.text.toString())
+        // Robolectric does not generate display vsyncs automatically. Drive the scheduled
+        // frame callback explicitly after advancing elapsedRealtime, as a display frame would.
+        val overlay = actionGroup.parent as OpticalLatencyOverlay
+        val timerCallback = OpticalLatencyOverlay::class.java
+            .getDeclaredField("elapsedTimerFrameCallback").apply { isAccessible = true }
+            .get(overlay) as android.view.Choreographer.FrameCallback
+        timerCallback.doFrame(android.os.SystemClock.elapsedRealtimeNanos())
+        assertNotEquals("elapsed timer refreshes on a display frame between target transitions",
+            initialElapsedText, elapsedTime.text.toString())
 
         assertEquals("Cancel", start.text.toString())
         assertTrue("Exit remains available while a run is active", views().filterIsInstance<TextView>().any {
