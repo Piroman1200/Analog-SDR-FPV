@@ -28,6 +28,8 @@ struct LatencyStats {
   Ends displayed;                // ... -> on the display (the present, or the first after it shown)
   float displayed_pair_ms = 0;    // median of (top + bottom)/2 within each individually shown present
   float displayed_pair_p95_ms = 0; // 95th percentile of those same-present paired means
+  float expected_pair_ms = 0;      // median same-present top/bottom mean at compositor-estimated presentation
+  float expected_pair_p95_ms = 0;
   float displayed_top_p95 = 0;   // the slowest twentieth of the top lines
   // ... -> on the display as the compositor expects it (its next composition after the present, plus its own delay
   // from composition to the display): there for every present, where the display's own times are not (too many
@@ -94,6 +96,7 @@ private:
   double _carry_top = 0, _carry_bottom = 0;  // lines of dropped presents, still to go up
   Samples _handed, _displayed, _expected;
   std::vector<float> _displayed_pair; // only samples where both endpoints belong to the same shown present
+  std::vector<float> _expected_pair;
   std::vector<float> _to_screen, _render, _swap;
   int _presents = 0, _shown = 0, _dropped = 0, _unknown = 0;
   double _t0 = 0;
