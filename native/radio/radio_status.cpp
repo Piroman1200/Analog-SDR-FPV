@@ -270,7 +270,7 @@ std::string Radio::diagnostic_summary_json() const {
       << ",\"target_payload_bytes\":" << payload_limit
       << ",\"capture_start_steady_ns\":" << start_ns
       << ",\"capture_end_steady_ns\":" << end_ns
-      << ",\"requested_duration_ns\":" << (mode == 0 ? std::max<int64_t>(0, end_ns - start_ns) : 0)
+      << ",\"requested_duration_ns\":" << (mode == 0 ? Radio::kDiagnosticDurationNs : 0)
       << ",\"actual_duration_ns\":" << elapsed_ns
       << ",\"effective_payload_bytes_per_second\":" << throughput
       << ",\"first_sample_steady_ns\":" << _diagnostic_first_sample_ns
