@@ -34,7 +34,7 @@ The upstream repository's license could not be verified (no LICENSE, LICENSE.txt
    - settled: earliest sample inside the plateau band.
    Require monotonic transition direction and reject missing/unstable baseline or plateau windows. Do not use a global threshold shared across all transitions.
 2. **Quality diagnostics.** Count and report low-SNR, ambiguous/multiple-crossing, slow-ramp and unsteady-level observations. These warnings must not be presented as proof of a particular physical cause. Reject a metric if too few clean transitions remain.
-3. **Three comparable metrics — paired average implemented.** Keep first-change and full-frame metrics. The native analyzer now calculates each average sample from first/full values belonging to the same target transition, exports it through JNI and displays it in Android. It does not average independent medians. Synthetic PAL/NTSC tests assert that the paired average remains between its endpoints. The analyzer still uses its existing midpoint crossing for the first-change endpoint; first-departure versus settled characterization remains outstanding.
+3. **Three comparable metrics — paired average implemented.** Keep first-change and full-frame metrics. The native analyzer now calculates each average sample from first/full values belonging to the same target transition, exports it through JNI and displays it in Android. It does not average independent medians. Synthetic PAL/NTSC tests assert that the paired average remains between its endpoints. The first-change endpoint still uses the established midpoint crossing; departure and settled values are supplementary transition-characterization metrics and do not silently replace that endpoint.
 4. **Host pipeline breakdown — implemented in diagnostic UI.** The opt-in capture now aggregates callback-to-enqueue, bank queue residence, demodulation service, decode queue residence and decoder-to-line-callback intervals once per emitting bank identity. The UI keeps the latest 256 unique-bank samples and reports medians. These values diagnose host processing; they are not added to or subtracted from source-time latency. Decoder service and callback intervals remain separate from sample-acquisition time.
 5. **Target display scheduling — implemented in diagnostic UI.** The target-state selection/request time is captured before scheduling the next Choreographer callback. The native telemetry exports request-to-vsync and vsync-to-present separately, and the result UI reports their medians. SurfaceFlinger present-fence time is a compositor presentation proxy; the HWUI fallback is a frame-commit proxy. Neither measures panel illumination.
 6. **Received preview endpoint.** Do not claim end-to-end glass-to-glass latency until the received SurfaceView frame has a trustworthy presentation timestamp in the same clock domain. Decoder callback, buffer submission and CPU completion are not substitutes for actual display presentation. If that endpoint cannot be instrumented on a device, explicitly report it as unavailable.
@@ -42,14 +42,15 @@ The upstream repository's license could not be verified (no LICENSE, LICENSE.txt
 
 ## Validation checklist
 
-- Synthetic PAL and NTSC tests with known delay, noise, baseline drift, unequal black/white levels, slow ramps, flicker, missing rows, opposite-parity stale data and source/decoder restarts.
-- Verify first-departure <= settled for every accepted transition.
+- Synthetic PAL and NTSC tests cover known delay, noise, baseline drift, unequal black/white levels, slow ramps, flicker, missing rows, opposite-parity stale data and source/decoder restarts.
+- [x] Add per-transition second-earliest departure and 90th-percentile settled timing, with robust local baseline/plateau estimates and MAD quality flags.
+- [ ] Verify first-departure <= settled for every accepted transition on PAL and NTSC replay.
 - [x] Verify average is computed from paired transition samples and lies between the paired first/full values (synthetic PAL/NTSC assertions added; execution still pending).
 - [x] Add per-transition second-earliest departure and 90th-percentile settled timing, with robust local baseline/plateau estimates and MAD quality flags.
 - [ ] Verify first-departure <= settled for every accepted transition on PAL and NTSC replay.
-- Verify quality warnings and rejection thresholds on low-SNR and ambiguous fixtures.
+- [x] Add synthetic slow-ramp, low-SNR and flicker/unstable-plateau warning fixtures (execution pending).
+- [ ] Add explicit multiple-crossing/ambiguous-edge assertions and verify rejection thresholds.
 - [ ] Verify host timing aggregation deduplicates emitting bank generation/sequence and ignores unavailable zero timestamps.
-- [ ] Run synthetic slow-ramp, low-SNR and field-flicker regression cases.
 - [ ] Verify request-to-vsync and vsync-to-present are non-negative, monotonic and kept separate from optical decoder latency.
 - Run native CMake/CTest, sanitizers, Android unit/instrumentation tests and exact-head CI.
 - Hardware acceptance: repeat the same physical start/end boundary with a high-speed camera and report uncertainty. Software tests do not establish panel-photon accuracy.
