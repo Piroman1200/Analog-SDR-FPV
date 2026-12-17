@@ -39,18 +39,22 @@ internal class OpticalPipelineAccumulator(
             callbackNs, enqueueNs, dspDequeueNs, demodStartNs, demodCompleteNs,
             decodeEnqueueNs, decodeDequeueNs, decodeStartNs, lineCallbackNs,
         )
-        if (boundaries.any { it <= 0L }) return false
+        if (boundaries.any { it == 0L }) return false
         for (i in 1 until boundaries.size) {
             if (boundaries[i] <= boundaries[i - 1]) return false
         }
 
-        val intervals = longArrayOf(
-            enqueueNs - callbackNs,
-            dspDequeueNs - enqueueNs,
-            demodCompleteNs - demodStartNs,
-            decodeDequeueNs - decodeEnqueueNs,
-            lineCallbackNs - decodeStartNs,
-        )
+        val intervals = try {
+            longArrayOf(
+                Math.subtractExact(enqueueNs, callbackNs),
+                Math.subtractExact(dspDequeueNs, enqueueNs),
+                Math.subtractExact(demodCompleteNs, demodStartNs),
+                Math.subtractExact(decodeDequeueNs, decodeEnqueueNs),
+                Math.subtractExact(lineCallbackNs, decodeStartNs),
+            )
+        } catch (_: ArithmeticException) {
+            return false
+        }
         samples[key] = intervals
         seenKeys.add(key)
         while (samples.size > maxSamples) samples.remove(samples.keys.first())
@@ -88,10 +92,20 @@ internal fun opticalPresentationIntervals(
     frameTimeNs: Long,
     presentationTimeNs: Long,
 ): OpticalPresentationIntervals? {
-    if (requestTimeNs <= 0L || frameTimeNs < requestTimeNs || presentationTimeNs < frameTimeNs)
+    // System.nanoTime() has an arbitrary origin: negative values are valid. Zero is
+    // reserved here for missing JSON fields; ordering, not sign, defines monotonicity.
+    if (requestTimeNs == 0L || frameTimeNs == 0L || presentationTimeNs == 0L) return null
+    val requestToVsyncNs: Long
+    val vsyncToPresentNs: Long
+    try {
+        requestToVsyncNs = Math.subtractExact(frameTimeNs, requestTimeNs)
+        vsyncToPresentNs = Math.subtractExact(presentationTimeNs, frameTimeNs)
+    } catch (_: ArithmeticException) {
         return null
+    }
+    if (requestToVsyncNs < 0L || vsyncToPresentNs < 0L) return null
     return OpticalPresentationIntervals(
-        (frameTimeNs - requestTimeNs) / 1e6,
-        (presentationTimeNs - frameTimeNs) / 1e6,
+        requestToVsyncNs / 1e6,
+        vsyncToPresentNs / 1e6,
     )
 }
