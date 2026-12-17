@@ -58,10 +58,10 @@ internal object DiagnosticZipExporter {
             .put("build_type", if ((context.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0) "debug" else "release")
             .put("git_commit_sha", JSONObject.NULL)
             .put("capture_trigger", "user_button_press")
-            .put("telemetry_buffering", "in-memory for the complete ten-second window; persisted to app-private internal storage after capture")
+            .put("telemetry_buffering", "in-memory for the complete five-second window; persisted to app-private internal storage after capture")
             .put("internal_telemetry_path", internalTelemetryPath ?: JSONObject.NULL)
             .put("downloads_retention_limit_archives", 10)
-            .put("capture_duration_target_ms", 10_000)
+            .put("capture_duration_target_ms", 5_000)
             .put("capture_duration_actual_ms",
                 (snapshot.endElapsedRealtimeNs - snapshot.startElapsedRealtimeNs) / 1_000_000L)
             .put("capture_start_elapsed_realtime_ns", snapshot.startElapsedRealtimeNs)
@@ -84,7 +84,7 @@ internal object DiagnosticZipExporter {
             .put("dongle_bank_drop_count", droppedBanks)
             .put("dongle_bank_dropped_bytes", droppedBytes)
             .put("dongle_raw_staging", "complete five-second capture preallocated in native RAM; no disk writes during capture; background dump after capture")
-            .put("dongle_raw_capacity_bytes", 40_000_000L * 8L * 10L + 48_829L * 64L + 32L * 1024L * 1024L)
+            .put("dongle_raw_capacity_bytes", 40_000_000L * 8L * 5L + 24_415L * 64L + 32L * 1024L * 1024L)
             .put("dongle_memory_safety_margin_bytes", 256L * 1024L * 1024L)
             .put("required_storage_bytes_raw_plus_zip", (40_000_000L * 8L * 10L + 48_829L * 64L + 32L * 1024L * 1024L) * 2L + 128L * 1024L * 1024L)
             .put("dongle_raw_sha256", sha256(dongleOutput))
@@ -227,7 +227,7 @@ internal object DiagnosticZipExporter {
         The complete telemetry JSONL is also buffered in RAM for the entire five-second capture, then atomically saved and read-back verified in app-private internal storage under files/diagnostics/. The ten newest internal telemetry snapshots are retained.
 
         Capture starts at the user's button press; no pre-trigger rolling history is included. The native
-        capture clips sample-aligned bank payloads to the ten-second monotonic-time window. The RTL8812BU
+        capture clips sample-aligned bank payloads to the five-second monotonic-time window. The RTL8812BU
         stream format carries 8 bytes per sample (both spatial receive paths packed into one word), with
         8192 samples per 64 KiB bank and a maximum 40 MS/s rate. The resulting raw-payload upper bound is
         1.6 GB for five seconds; framed bank headers and a 32 MiB metadata margin are added to the reserved
