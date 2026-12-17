@@ -48,6 +48,13 @@ internal object DiagnosticZipExporter {
             .put("device_model", Build.MODEL)
             .put("android_release", Build.VERSION.RELEASE)
             .put("android_sdk", Build.VERSION.SDK_INT)
+            .put("build_fingerprint", Build.FINGERPRINT)
+            .put("board", Build.BOARD)
+            .put("hardware", Build.HARDWARE)
+            .put("bootloader", Build.BOOTLOADER)
+            .put("supported_abis", org.json.JSONArray(Build.SUPPORTED_ABIS.toList()))
+            .put("build_type", BuildConfig.BUILD_TYPE)
+            .put("git_commit_sha", JSONObject.NULL)
             .put("capture_trigger", "user_button_press")
             .put("telemetry_buffering", "in-memory for the complete ten-second window; persisted to app-private internal storage after capture")
             .put("internal_telemetry_path", internalTelemetryPath ?: JSONObject.NULL)
@@ -76,6 +83,11 @@ internal object DiagnosticZipExporter {
             .put("dongle_raw_staging", "complete ten-second capture preallocated in native RAM; no disk writes during capture; background dump after capture")
             .put("dongle_raw_capacity_bytes", 40_000_000L * 8L * 10L + 48_829L * 64L + 32L * 1024L * 1024L)
             .put("dongle_raw_sha256", sha256(dongleOutput))
+            .put("dongle_raw_lossless", droppedBanks == 0L && droppedBytes == 0L && sequenceGaps == 0L)
+            .put("diagnostic_stage_timing", "decoder A/B, fusion process and frame-output assembly/sink; count, average, worst, approximate histogram P95 and last CPU core; collected only while recording")
+            .put("diagnostic_environment_sampling_interval_ms", 1000)
+            .put("diagnostic_environment_fields", "per-core current frequency where readable; Android thermal severity; raw thermal-zone values with driver-defined units; unavailable fields are null")
+            .put("unavailable_diagnostic_metrics", org.json.JSONArray(listOf("per-core frequency history beyond 1-second samples", "GPU clock and temperature", "raw output-frame samples", "per-field event timeline beyond timestamped status snapshots", "native source-build Git SHA")))
             .put("dongle_sequence_gap_count", sequenceGaps)
             .put("dongle_output_bytes", dongleOutput.length())
             .put("dongle_output_truncated", droppedBanks > 0 || droppedBytes > 0 || sequenceGaps > 0)
@@ -179,7 +191,7 @@ internal object DiagnosticZipExporter {
         - manifest.json: schema, device/build metadata, capture interval, file sizes and drop counts.
         - telemetry.jsonl: one JSON object per status/latency sample, timestamped with Android elapsedRealtimeNanos,
           followed by a diagnostic_capture_summary event.
-        - dongle-output.bin: consecutive SDFP v1 records. Each record starts with a 64-byte little-endian
+        - dongle-output.bin: consecutive SDFP v2 records. Each record starts with a 64-byte little-endian
           header: magic "SDFP", version 2, header length, payload length, stream generation, bank sequence,
           first-retained-sample std::chrono::steady_clock timestamp, sample rate, hardware centre, carrier shift, gain and
           flags (bit 0 marks a generation/sequence discontinuity). The header is followed by exact packed
@@ -205,10 +217,14 @@ internal object DiagnosticZipExporter {
         nonzero loss means the capture is incomplete and must not be labelled lossless.
 
         This is packed dongle output at the radio stream boundary, not raw USB transfer packets and not the
-        legacy unpacked .cs16 IQ format. The raw file SHA-256 is recorded in manifest.json. USB/DSP/fusion/
-        render counters are included where available in status telemetry. Android elapsedRealtimeNanos and
-        native steady_clock are distinct clock domains. Internal capture-to-display timing is not end-to-end
-        optical latency.
+        legacy unpacked .cs16 IQ format. The raw file SHA-256 is recorded in manifest.json. The status snapshots
+        include stream, DSP/decode, fusion queue/overflow, row/field/contribution and frame-gate counters;
+        render submissions/swaps and end-to-end latency are captured separately. Per-stage decoder A/B,
+        fusion and frame-output timings include count, average, worst, approximate histogram P95 and last
+        observed CPU core. Once-per-second environment samples include per-core frequency and thermal data
+        where the OS exposes them. Unsupported fields are explicitly listed in the manifest. Android
+        elapsedRealtimeNanos and native steady_clock are distinct clock domains. Internal capture-to-display
+        timing is not end-to-end optical latency.
     """.trimIndent() + "\n"
 
 }
