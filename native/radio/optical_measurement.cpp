@@ -216,6 +216,8 @@ void OpticalMeasurement::analyze(OpticalCorrelationResult &first, OpticalCorrela
     int lo = 0;
     while (lo < fields - 1 && _start[cell(lo, rows.back())] < at - 0.15) ++lo;
     std::vector<double> onsets;
+    std::vector<double> transition_departures, transition_settled;
+    std::vector<double> transition_baseline_mads, transition_plateau_mads, transition_contrasts;
     std::vector<double> completed;  // per row: when its opposite-parity line has also arrived
     int usable = 0;
     for (int r : rows) {
@@ -245,11 +247,11 @@ void OpticalMeasurement::analyze(OpticalCorrelationResult &first, OpticalCorrela
         if (_start[k] > at + 0.25) break;
         const double progress = (value[k] - before) * sign;
         if (!found_departure && progress >= departure_threshold) {
-          departures.push_back((_start[k] - T) * 1000.0);
+          transition_departures.push_back((_start[k] - T) * 1000.0);
           found_departure = true;
         }
         if (!found_settled && progress >= settled_threshold) {
-          settled.push_back((_start[k] - T) * 1000.0);
+          transition_settled.push_back((_start[k] - T) * 1000.0);
           found_settled = true;
         }
         if (!found_midpoint && progress >= amplitude * 0.50) {
@@ -266,10 +268,24 @@ void OpticalMeasurement::analyze(OpticalCorrelationResult &first, OpticalCorrela
         }
       }
       if (found_departure && found_settled) {
-        baseline_mads.push_back(baseline_noise);
-        plateau_mads.push_back(plateau_noise);
-        contrasts.push_back(amplitude);
+        transition_baseline_mads.push_back(baseline_noise);
+        transition_plateau_mads.push_back(plateau_noise);
+        transition_contrasts.push_back(amplitude);
       }
+    }
+    // Use a robust earliest-row statistic for departure and a 90th-percentile row
+    // statistic for settling. Pooling every row across every transition would hide
+    // transition-to-transition variation and would not represent a first response.
+    if (transition_departures.size() >= 2 && transition_settled.size() >= 2) {
+      std::sort(transition_departures.begin(), transition_departures.end());
+      std::sort(transition_settled.begin(), transition_settled.end());
+      departures.push_back(transition_departures[1]);
+      const size_t settled_index = std::min(transition_settled.size() - 1,
+          (transition_settled.size() * 9 + 9) / 10 - 1);
+      settled.push_back(transition_settled[settled_index]);
+      baseline_mads.push_back(median_copy(transition_baseline_mads));
+      plateau_mads.push_back(median_copy(transition_plateau_mads));
+      contrasts.push_back(median_copy(transition_contrasts));
     }
     const size_t need = (rows.size() * 9 + 9) / 10;
     if (usable < static_cast<int>(rows.size() / 2) || onsets.size() < 2) continue;
