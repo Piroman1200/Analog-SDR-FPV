@@ -55,12 +55,13 @@ A quick compile or targeted test during implementation is encouraged to catch st
 - Keep commits focused and descriptive. Never commit generated build artefacts, secrets, credentials or local environment files.
 
 ## 6. Git workflow and review
-- Work on an assigned task using a dedicated branch and focused PR.
-- Never commit directly to `main`, force-push, overwrite another agent's work or bypass branch protection.
-- A PR author must not approve their own PR. Obtain independent review before merging.
-- Reviewers inspect the actual diff and exact head SHA, tests, platform impact, latency/resource impact, licensing and documentation.
-- Do not merge solely because an author reports completion. Verify evidence independently.
-- Do not merge draft PRs or PRs with unresolved required checks/reviews. If permissions or protections block integration, report the blocker.
+- Follow [the Git and integration workflow](docs/git-workflow.md). `main` is the single shared integration/testing baseline; there is no separate testing branch.
+- Work on an assigned task using a dedicated feature branch and focused PR targeting `main`. Never commit directly to `main`, force-push, overwrite another agent's work or bypass branch protection.
+- Merge every PR once its software-level implementation, exact-head automated checks, required independent review and repository protections are satisfied. Testing changes together happens on `main`.
+- Do not leave an otherwise merge-ready PR in draft or unmerged solely for post-merge hardware/device validation. Record that validation as pending and perform it against `main`.
+- Draft status is for actively incomplete implementation, not a substitute for a testing branch or a hardware-test holding area. If a PR is still draft after its merge gates pass, mark it ready for review.
+- A PR author must not approve their own PR. Reviewers inspect the actual diff and exact head SHA, tests, platform impact, latency/resource impact, licensing and documentation.
+- Never bypass required checks, independent review or branch protection. Resolve blockers or report the exact blocker.
 
 ## 7. Upstream and licensing
 - Before reusing code, algorithms, documentation or substantial design material, identify source repository, author, license and exact commit/branch/release.
