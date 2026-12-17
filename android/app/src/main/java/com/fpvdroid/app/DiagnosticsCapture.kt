@@ -275,6 +275,9 @@ internal object DiagnosticsSession {
                                 else "Saved $result and internal telemetry copy")
                         }
                     } catch (e: Exception) {
+                        // If the post-capture dump itself failed, release the retained native RAM
+                        // buffer rather than leaving several gigabytes reserved until disconnect.
+                        runCatching { diagnosticFinish("") }
                         log("diagnostics: ZIP export failed ($e)")
                         notifyUser("Diagnostic export failed: ${e.message}")
                     } finally {
