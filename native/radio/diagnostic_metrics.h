@@ -14,6 +14,28 @@
 namespace kp {
 
 
+// Return the conservative remaining budget only when at least one finite process-scoped
+// limit is known. UINT64_MAX means that a limit is unavailable/unbounded.
+inline uint64_t diagnostic_remaining_memory_budget(
+    uint64_t virtual_bytes, uint64_t address_limit,
+    uint64_t cgroup_limit, uint64_t cgroup_usage,
+    uint64_t system_available) noexcept {
+  uint64_t budget = UINT64_MAX;
+  bool has_process_limit = false;
+  if (address_limit != UINT64_MAX) {
+    if (address_limit <= virtual_bytes) return 0;
+    budget = std::min(budget, address_limit - virtual_bytes);
+    has_process_limit = true;
+  }
+  if (cgroup_limit != UINT64_MAX) {
+    if (cgroup_limit <= cgroup_usage) return 0;
+    budget = std::min(budget, cgroup_limit - cgroup_usage);
+    has_process_limit = true;
+  }
+  if (!has_process_limit) return 0;
+  return std::min(budget, system_available);
+}
+
 struct DiagnosticSampleWindow {
   uint64_t first_index = 0;
   uint64_t end_index = 0;  // exclusive
