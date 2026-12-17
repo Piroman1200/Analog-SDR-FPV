@@ -19,6 +19,12 @@ struct DiagnosticSampleWindow {
   uint64_t end_index = 0;  // exclusive
 };
 
+inline bool diagnostic_raw_bank_size_valid(
+    size_t byte_count, uint64_t bank_samples, uint64_t bytes_per_sample) noexcept {
+  return bank_samples > 0 && bytes_per_sample > 0 &&
+      byte_count == bank_samples * bytes_per_sample;
+}
+
 // Return the sample-aligned intersection of a bank and the capture's half-open time window.
 inline DiagnosticSampleWindow diagnostic_clip_sample_window(
     uint64_t sample_count, int64_t last_sample_ns, double sample_rate_hz,
