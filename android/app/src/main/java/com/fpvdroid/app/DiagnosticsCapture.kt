@@ -318,10 +318,18 @@ internal object DiagnosticsSession {
                         }
                         val rawSummary = diagnosticSummary()
                         val rawSummaryObject = org.json.JSONObject(rawSummary)
+                        val rawPayloadBytes = rawSummaryObject.optLong("payload_bytes", -1L)
+                        val rawSamples = rawSummaryObject.optLong("sample_count", -1L)
+                        val rawTargetBytes = if (mode == DiagnosticCaptureMode.TWENTY_FOUR_MIB)
+                            24L * 1024L * 1024L else 1_600_000_000L
+                        val byteBudgetReached = rawSummaryObject.optBoolean("byte_budget_reached", false)
                         if (rawSummaryObject.optLong("framed_bytes", -1L) != rawByteCount ||
-                            rawSummaryObject.optLong("sample_count", 0L) < 0L) {
+                            rawPayloadBytes < 0L || rawPayloadBytes > rawTargetBytes ||
+                            rawSamples < 0L || rawSamples * 8L != rawPayloadBytes ||
+                            (mode == DiagnosticCaptureMode.TWENTY_FOUR_MIB &&
+                                byteBudgetReached && rawPayloadBytes != rawTargetBytes)) {
                             rawFile.delete()
-                            throw java.io.IOException("Raw capture summary does not match the dumped file")
+                            throw java.io.IOException("Raw capture summary violates payload budget or file-size integrity")
                         }
                         val rawLossless = rawSummaryObject.optBoolean("lossless", false)
                         val bankDrops = runCatching(droppedBanks).getOrDefault(0L)
