@@ -192,7 +192,8 @@ public:
   // Debug: save the next `seconds` of watched IQ as PREFIX.cs16 + PREFIX.json (kp_replay reads them), and path B
   // as PREFIX_b.cs16 (recording.h).
   void record(double seconds, const std::string &prefix) { _rec.request(seconds, prefix); }
-  bool diagnostic_start();
+  // Returns ok or a stable failure code (receiver_closed, insufficient_memory, allocation_failed, ...).
+  std::string diagnostic_start();
   // Stops capture and writes the fully RAM-staged raw stream to path on the caller's (background) thread.
   bool diagnostic_finish(const std::string &path, uint64_t *written_bytes);
   std::string diagnostic_summary_json() const;
