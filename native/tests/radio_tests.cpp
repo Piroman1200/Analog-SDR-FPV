@@ -15,6 +15,7 @@
 #include <random>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -438,6 +439,29 @@ static void gate_hides_the_strips_of_hidden_frames() {
   in(top);
   in(bottom);
   CHECK(strips == 2 && finished == 1 && g.forwarded() == 1);
+}
+
+// During a diversity mode transition the old fusion worker and the new decoder can briefly
+// deliver frames at once. The gate must serialize downstream callbacks as well as gap decisions.
+static void gate_serializes_concurrent_output_workers() {
+  std::atomic<int> inside{0};
+  std::atomic<int> overlap{0};
+  std::atomic<int> shown{0};
+  FrameGate g([&](const Frame &) {
+    if (inside.fetch_add(1, std::memory_order_acq_rel) != 0) overlap.fetch_add(1);
+    shown.fetch_add(1);
+    std::this_thread::yield();
+    inside.fetch_sub(1, std::memory_order_acq_rel);
+  });
+  const Frame f{nullptr, 0, 0, 0, 0};
+  std::thread a([&] { for (int i = 0; i < 500; ++i) g.frame(f); });
+  std::thread b([&] { for (int i = 0; i < 500; ++i) g.frame(f); });
+  std::thread gaps([&] { for (int i = 0; i < 500; ++i) g.gap(1000 + i * FrameGate::kEveryMs); });
+  a.join();
+  b.join();
+  gaps.join();
+  CHECK(overlap.load() == 0);
+  CHECK(shown.load() + static_cast<int>(g.hidden()) == 1000);
 }
 
 // ---------------------------------------------------------------------------------------- DecodeQueue
@@ -1388,6 +1412,7 @@ int main(int argc, char **argv) {
   gate_hides_at_most_so_often();
   gate_switched_off_and_reset();
   gate_hides_the_strips_of_hidden_frames();
+  gate_serializes_concurrent_output_workers();
   queue_in_order();
   queue_full_loses_the_oldest_and_keeps_its_gap();
   queue_buffers_go_round();
