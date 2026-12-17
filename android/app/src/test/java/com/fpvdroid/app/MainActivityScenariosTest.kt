@@ -1209,4 +1209,17 @@ class MainActivityScenariosTest : AppHarness() {
         assertTrue(summary.contains("Reason: native result unavailable"))
     }
 
+    @Test
+    fun malformedOrEmptyNativeLatencyResultIsNotAcceptedAsAnEmptyMeasurement() {
+        for (raw in listOf("", "not JSON", "{")) {
+            try {
+                parseLatencyResultJson(raw)
+                fail("Expected malformed native result to fail parsing: '$raw'")
+            } catch (_: org.json.JSONException) {
+                // completeRun handles this as a finalization failure and exports that failure as TXT.
+            }
+        }
+        assertEquals("valid JSON objects remain parseable", "{}", parseLatencyResultJson("{}").toString())
+    }
+
 }
