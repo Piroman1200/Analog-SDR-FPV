@@ -1,7 +1,10 @@
 // Small, allocation-free counters used only while an explicit diagnostics capture is active.
 #pragma once
 
+#include <algorithm>
 #include <array>
+#include <cmath>
+#include <cstring>
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
@@ -9,6 +12,77 @@
 #include <string>
 
 namespace kp {
+
+
+struct DiagnosticSampleWindow {
+  uint64_t first_index = 0;
+  uint64_t end_index = 0;  // exclusive
+};
+
+// Return the sample-aligned intersection of a bank and the capture's half-open time window.
+inline DiagnosticSampleWindow diagnostic_clip_sample_window(
+    uint64_t sample_count, int64_t last_sample_ns, double sample_rate_hz,
+    int64_t capture_start_ns, int64_t capture_end_ns) noexcept {
+  if (sample_count == 0 || !(sample_rate_hz > 0.0) ||
+      !std::isfinite(sample_rate_hz) || capture_end_ns <= capture_start_ns) return {};
+  const double period_ns = 1e9 / sample_rate_hz;
+  const double bank_first_ns = static_cast<double>(last_sample_ns) -
+      static_cast<double>(sample_count - 1) * period_ns;
+  const double bank_end_ns = static_cast<double>(last_sample_ns) + period_ns;
+  const double clipped_start_ns = std::max(bank_first_ns, static_cast<double>(capture_start_ns));
+  const double clipped_end_ns = std::min(bank_end_ns, static_cast<double>(capture_end_ns));
+  if (clipped_end_ns <= clipped_start_ns) return {};
+  const auto to_index = [&](double timestamp_ns) -> uint64_t {
+    if (timestamp_ns <= bank_first_ns) return 0;
+    if (timestamp_ns >= bank_end_ns) return sample_count;
+    const double index = std::ceil((timestamp_ns - bank_first_ns) * sample_rate_hz / 1e9);
+    return std::min<uint64_t>(sample_count, static_cast<uint64_t>(std::max(0.0, index)));
+  };
+  DiagnosticSampleWindow window{to_index(clipped_start_ns), to_index(clipped_end_ns)};
+  if (window.end_index < window.first_index) window.end_index = window.first_index;
+  return window;
+}
+
+// Timestamps are integer nanoseconds. Allow at most a quarter sample period of rounding
+// tolerance; a full missing or duplicated sample is therefore always a discontinuity.
+inline bool diagnostic_sample_times_contiguous(
+    int64_t previous_last_ns, int64_t previous_period_ns,
+    int64_t next_first_ns, int64_t next_period_ns) noexcept {
+  if (previous_period_ns <= 0 || next_period_ns <= 0) return false;
+  const int64_t expected = previous_last_ns + previous_period_ns;
+  const int64_t tolerance = std::max<int64_t>(1, std::min(previous_period_ns, next_period_ns) / 4);
+  const int64_t delta = next_first_ns >= expected ? next_first_ns - expected : expected - next_first_ns;
+  return delta <= tolerance;
+}
+
+// Append one SDFP v2 record without transforming the packed Bank.data payload.
+inline bool diagnostic_append_sdfp_v2_record(
+    uint8_t *destination, size_t capacity, size_t &used,
+    uint32_t generation, uint64_t sequence, int64_t first_sample_ns,
+    double sample_rate_hz, double centre_hz, double shift_hz, float gain_db,
+    uint32_t flags, const uint8_t *payload, size_t payload_bytes) noexcept {
+  constexpr size_t header_bytes = 64;
+  if (!destination || (!payload && payload_bytes != 0) || payload_bytes > UINT32_MAX ||
+      used > capacity || payload_bytes > capacity - used ||
+      header_bytes > capacity - used - payload_bytes) return false;
+  std::array<uint8_t, header_bytes> header{};
+  size_t offset = 0;
+  const auto put = [&](const auto &value) mutable {
+    std::memcpy(header.data() + offset, &value, sizeof(value));
+    offset += sizeof(value);
+  };
+  const uint32_t magic = 0x50464453; // "SDFP" on little-endian targets
+  const uint16_t version = 2, header_size = header_bytes;
+  const uint32_t payload_size = static_cast<uint32_t>(payload_bytes);
+  put(magic); put(version); put(header_size); put(payload_size);
+  put(generation); put(sequence); put(first_sample_ns);
+  put(sample_rate_hz); put(centre_hz); put(shift_hz); put(gain_db); put(flags);
+  if (offset > header.size()) return false;
+  std::memcpy(destination + used, header.data(), header.size());
+  if (payload_bytes) std::memcpy(destination + used + header.size(), payload, payload_bytes);
+  used += header.size() + payload_bytes;
+  return true;
+}
 
 struct DiagnosticStageTiming {
   static constexpr std::array<uint64_t, 20> kUpperUs{
