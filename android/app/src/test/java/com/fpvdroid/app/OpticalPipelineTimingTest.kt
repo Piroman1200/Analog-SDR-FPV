@@ -75,13 +75,13 @@ class OpticalPipelineTimingTest {
             bankSequence = 1,
             callbackNs = Long.MIN_VALUE,
             enqueueNs = Long.MIN_VALUE + 1,
-            dspDequeueNs = Long.MAX_VALUE - 3,
-            demodStartNs = Long.MAX_VALUE - 2,
-            demodCompleteNs = Long.MAX_VALUE - 1,
-            decodeEnqueueNs = Long.MAX_VALUE - 0,
-            decodeDequeueNs = Long.MAX_VALUE,
-            decodeStartNs = Long.MAX_VALUE,
-            lineCallbackNs = Long.MAX_VALUE,
+            dspDequeueNs = Long.MAX_VALUE - 7,
+            demodStartNs = Long.MAX_VALUE - 6,
+            demodCompleteNs = Long.MAX_VALUE - 5,
+            decodeEnqueueNs = Long.MAX_VALUE - 4,
+            decodeDequeueNs = Long.MAX_VALUE - 3,
+            decodeStartNs = Long.MAX_VALUE - 2,
+            lineCallbackNs = Long.MAX_VALUE - 1,
         ))
     }
 
