@@ -12,7 +12,7 @@ namespace {
 struct Scene {
   double dark = 16, light = 235, noise = 0, drift = 0;
   bool target = true, restart = false;
-  double field_s = 0.02, line_s = 64e-6, delay_s = 0.150;
+  double field_s = 0.02, line_s = 64e-6, delay_s = 0.150;\n  double ramp_s = 0, flicker = 0;
   int rows = 288;
 };
 struct Run { bool accepted; kp::OpticalSessionSummary s; };
@@ -43,10 +43,14 @@ Run run(const Scene &sc) {
       s.flags = 2 | 4 | 16 | 32 | 64;
       s.source_line_time_s = now;
       s.row_completion_time_s = now + 50e-6;
+      const double transition_elapsed = next ? now - (at[next - 1] + sc.delay_s) : 1.0;
+      const double ramp = sc.ramp_s > 0 ? std::clamp(transition_elapsed / sc.ramp_s, 0.0, 1.0) : 1.0;
+      const double flicker = sc.flicker * std::sin(2.0 * 3.141592653589793 * 50.0 * now);
       for (int b = 0; b < 32; ++b) {
         const bool inside = sc.target && r >= 60 && r < 220 && b >= 8 && b < 24;
-        const double v = (inside && white ? sc.light : sc.dark) + sc.noise * n(rng) +
-                         sc.drift * std::sin(now);
+        const double target_level = white ? sc.light : sc.dark;
+        const double v = (inside ? sc.dark + (target_level - sc.dark) * ramp : sc.dark) +
+                         sc.noise * n(rng) + sc.drift * std::sin(now) + (inside ? flicker : 0.0);
         s.luma[static_cast<size_t>(b)] = static_cast<uint8_t>(std::clamp(v, 0.0, 255.0));
       }
       m->push_line(s);
@@ -80,6 +84,30 @@ bool quantizes(const char *name, Scene sc, double delay_s) {
   std::cout << (ok ? "ok   " : "FAIL ") << name << " " << d << " ms: first " << a << ", full " << b << '\n';
   return ok;
 }
+bool characterizes_transitions() {
+  Scene ramp;
+  ramp.ramp_s = 0.080;
+  const Run slow = run(ramp);
+  const auto &m = slow.s.first_pixel.latest;
+  const bool slow_ok = slow.accepted && m.valid && m.departure_ms > 0 &&
+                       m.settled_ms > m.departure_ms && m.contrast > 100;
+  Scene noisy;
+  noisy.dark = 100;
+  noisy.light = 112;
+  noisy.noise = 2.5;
+  const Run low = run(noisy);
+  const bool low_ok = low.accepted && low.s.first_pixel.latest.valid &&
+                      low.s.first_pixel.latest.low_snr;
+  Scene flicker;
+  flicker.flicker = 8;
+  const Run flick = run(flicker);
+  const bool flicker_ok = flick.accepted && flick.s.first_pixel.latest.valid &&
+                          flick.s.first_pixel.latest.departure_ms > 0;
+  std::cout << ((slow_ok && low_ok && flicker_ok) ? "ok   " : "FAIL ")
+            << "slow-ramp departure/settled, low-SNR warning and flicker tolerance\\n";
+  return slow_ok && low_ok && flicker_ok;
+}
+
 bool rejects(const char *name, const Scene &sc) {
   const bool ok = !run(sc).accepted;
   std::cout << (ok ? "ok   " : "FAIL ") << name << '\n';
@@ -147,7 +175,7 @@ int main() {
   }
   ok = rejects("no target", {80, 80, 5, 0, false}) && ok;
   ok = rejects("source restart", {16, 235, 0, 0, true, true}) && ok;
-  ok = rejects_invalid_raster_metadata() && ok;
+  ok = characterizes_transitions() && ok;\n  ok = rejects_invalid_raster_metadata() && ok;
   ok = keeps_state_safe() && ok;
   return ok ? 0 : 1;
 }
