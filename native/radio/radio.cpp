@@ -395,7 +395,13 @@ std::string Radio::diagnostic_start(int mode) {
 
 bool Radio::diagnostic_finish(const std::string &path, uint64_t *written_bytes) {
   std::lock_guard<std::mutex> lock(_diagnostic_m);
-  _diagnostic_active.store(false, std::memory_order_seq_cst);
+  const bool was_active = _diagnostic_active.exchange(false, std::memory_order_seq_cst);
+  if (was_active) {
+    const int64_t stopped_ns = std::chrono::duration_cast<std::chrono::nanoseconds>(
+        std::chrono::steady_clock::now().time_since_epoch()).count();
+    _diagnostic_end_ns.store(stopped_ns, std::memory_order_relaxed);
+    _diagnostic_stop_reason.store(4, std::memory_order_relaxed);
+  }
   while (_diagnostic_producers.load(std::memory_order_seq_cst) != 0 ||
          _diagnostic_timing_producers.load(std::memory_order_seq_cst) != 0)
     std::this_thread::yield();
@@ -460,12 +466,12 @@ std::string Radio::diagnostic_state_json() {
   const int reason = _diagnostic_stop_reason.load(std::memory_order_relaxed);
   const char *reason_name = reason == 1 ? "time_limit" : reason == 2 ? "byte_budget" :
       reason == 3 ? "input_stalled" : reason == 4 ? "cancelled" : "running";
-  return std::string("{\\"active\\":") + (active ? "true" : "false") +
-      ",\\"mode\\":\\"" + (mode == 1 ? "24_mib" : "five_seconds") +
-      "\\",\\"stop_reason\\":\\"" + reason_name +
-      "\\\",\\"elapsed_ns\\":" + std::to_string(elapsed_ns) +
-      ",\\"payload_bytes\\":" + std::to_string(_diagnostic_payload_bytes) +
-      ",\\"target_payload_bytes\\":" + std::to_string(_diagnostic_payload_limit_bytes.load(std::memory_order_relaxed)) + "}";
+  return std::string("{\"active\":") + (active ? "true" : "false") +
+      ",\"mode\":\"" + (mode == 1 ? "24_mib" : "five_seconds") +
+      "\",\"stop_reason\":\"" + reason_name +
+      "\",\"elapsed_ns\":" + std::to_string(elapsed_ns) +
+      ",\"payload_bytes\":" + std::to_string(_diagnostic_payload_bytes) +
+      ",\"target_payload_bytes\":" + std::to_string(_diagnostic_payload_limit_bytes.load(std::memory_order_relaxed)) + "}";
 }
 
 bool Radio::is_open() const {
