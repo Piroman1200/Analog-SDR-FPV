@@ -513,6 +513,7 @@ JNIEXPORT jstring JNICALL Java_com_fpvdroid_app_Native_opticalLines(JNIEnv *env,
            ",\"flags\":" + std::to_string(sample.flags) +
            ",\"sourceLineTimeS\":" + std::to_string(sample.source_line_time_s) +
            ",\"rowCompletionTimeS\":" + std::to_string(sample.row_completion_time_s) +
+           ",\"lineGridSample\":" + std::to_string(sample.line_grid_sample) +
            ",\"pipeline\":{\"bankSequence\":" + std::to_string(sample.pipeline_timing.bank_sequence) +
            ",\"bankGeneration\":" + std::to_string(sample.pipeline_timing.bank_generation) +
            ",\"bankCallbackNs\":" + std::to_string(sample.pipeline_timing.bank_callback_ns) +
@@ -523,7 +524,7 @@ JNIEXPORT jstring JNICALL Java_com_fpvdroid_app_Native_opticalLines(JNIEnv *env,
            ",\"decodeEnqueueNs\":" + std::to_string(sample.pipeline_timing.decode_enqueue_ns) +
            ",\"decodeDequeueNs\":" + std::to_string(sample.pipeline_timing.decode_dequeue_ns) +
            ",\"decodeStartNs\":" + std::to_string(sample.pipeline_timing.decode_start_ns) +
-           ",\"captureCallbackNs\":" + std::to_string(sample.capture_callback_ns) + "}" +
+           ",\"lineCallbackNs\":" + std::to_string(sample.pipeline_timing.line_callback_ns) + "}" +
            ",\"luma\":[";
     for (size_t i = 0; i < sample.luma.size(); ++i) {
       if (i) out += ",";
