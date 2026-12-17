@@ -181,6 +181,7 @@ internal object DiagnosticsSession {
         pollIntervalMillis: Long = 100L,
         publishArchive: ((DiagnosticsCapture.Snapshot, File, String, Long, Long, Long) -> String)? = null,
         elapsedRealtimeNanos: () -> Long = { android.os.SystemClock.elapsedRealtimeNanos() },
+        storagePreflight: Boolean = true,
     ): Boolean {
         val appContext = context.applicationContext
         val thread: android.os.HandlerThread
@@ -194,7 +195,8 @@ internal object DiagnosticsSession {
         val capture = DiagnosticsCapture(durationNanos = durationNanos)
         workHandler.post {
             try {
-                if (mode == DiagnosticCaptureMode.FIVE_SECONDS || mode == DiagnosticCaptureMode.TWENTY_FOUR_MIB) {
+                if (storagePreflight && (mode == DiagnosticCaptureMode.TWENTY_FOUR_MIB ||
+                    durationNanos == DiagnosticsCapture.DURATION_NANOS)) {
                     val rawCapacityBytes = if (mode == DiagnosticCaptureMode.TWENTY_FOUR_MIB)
                         24L * 1024L * 1024L + 384L * 64L
                     else 40_000_000L * 8L * 5L + 24_415L * 64L + 32L * 1024L * 1024L
