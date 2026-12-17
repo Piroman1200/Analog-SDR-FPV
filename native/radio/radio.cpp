@@ -309,8 +309,15 @@ std::string Radio::diagnostic_start(int mode) {
   if (was_active) {
     const int64_t stopped_ns = std::chrono::duration_cast<std::chrono::nanoseconds>(
         std::chrono::steady_clock::now().time_since_epoch()).count();
-    _diagnostic_end_ns.store(stopped_ns, std::memory_order_relaxed);
-    _diagnostic_stop_reason.store(4, std::memory_order_relaxed);
+    const int mode = _diagnostic_mode.load(std::memory_order_relaxed);
+    const int64_t deadline_ns = _diagnostic_end_ns.load(std::memory_order_relaxed);
+    if (mode == 0 && deadline_ns > 0 && stopped_ns >= deadline_ns) {
+      _diagnostic_end_ns.store(deadline_ns, std::memory_order_relaxed);
+      _diagnostic_stop_reason.store(1, std::memory_order_relaxed);
+    } else {
+      _diagnostic_end_ns.store(stopped_ns, std::memory_order_relaxed);
+      _diagnostic_stop_reason.store(4, std::memory_order_relaxed);
+    }
   }
   while (_diagnostic_producers.load(std::memory_order_seq_cst) != 0 ||
          _diagnostic_timing_producers.load(std::memory_order_seq_cst) != 0)
@@ -476,7 +483,7 @@ std::string Radio::diagnostic_state_json() {
       ",\"mode\":\"" + (mode == 1 ? "24_mib" : "five_seconds") +
       "\",\"stop_reason\":\"" + reason_name +
       "\",\"elapsed_ns\":" + std::to_string(elapsed_ns) +
-      ",\"payload_bytes\":" + std::to_string(_diagnostic_payload_bytes) +
+      ",\"payload_bytes\":" + std::to_string(_diagnostic_payload_bytes.load(std::memory_order_relaxed)) +
       ",\"target_payload_bytes\":" + std::to_string(_diagnostic_payload_limit_bytes.load(std::memory_order_relaxed)) + "}";
 }
 
@@ -679,8 +686,9 @@ void Radio::on_bank(const uint8_t *b, size_t n, const wsdr::BankMeta &m) {
         const uint64_t first_index = window.first_index;
         uint64_t end_index = window.end_index;
         const uint64_t time_window_samples = end_index > first_index ? end_index - first_index : 0;
-        const uint64_t remaining_payload = _diagnostic_payload_bytes < payload_limit
-            ? payload_limit - _diagnostic_payload_bytes : 0;
+        const uint64_t saved_payload_bytes = _diagnostic_payload_bytes.load(std::memory_order_relaxed);
+      const uint64_t remaining_payload = saved_payload_bytes < payload_limit
+            ? payload_limit - saved_payload_bytes : 0;
         const uint64_t budget_samples = byte_mode
             ? diagnostic_budget_sample_count(remaining_payload, time_window_samples, kDiagnosticBytesPerSample)
             : time_window_samples;
@@ -688,7 +696,8 @@ void Radio::on_bank(const uint8_t *b, size_t n, const wsdr::BankMeta &m) {
         const uint64_t kept_samples = end_index > first_index ? end_index - first_index : 0;
         const size_t payload_size = static_cast<size_t>(kept_samples * kDiagnosticBytesPerSample);
         const bool budget_boundary = byte_mode && payload_size > 0 &&
-            _diagnostic_payload_bytes + payload_size == payload_limit;
+            saved_payload_bytes + payload_size == payload_limit;
+        const size_t capture_capacity = byte_mode ? kDiagnostic24MiBCapacityBytes : kDiagnosticCapacityBytes;
         if (payload_size > 0) {
           uint32_t flags = 0;
           if (_diagnostic_have_saved) {
@@ -712,7 +721,7 @@ void Radio::on_bank(const uint8_t *b, size_t n, const wsdr::BankMeta &m) {
           const uint8_t *payload = b + first_index * kDiagnosticBytesPerSample;
           const size_t record_bytes = kDiagnosticHeaderBytes + payload_size;
           if (diagnostic_append_sdfp_v2_record(
-                  _diagnostic_bytes.data(), kDiagnosticCapacityBytes, _diagnostic_size,
+                  _diagnostic_bytes.data(), capture_capacity, _diagnostic_size,
                   m.gen, m.seq, first_kept_ns, m.fs, m.centre_hz, m.shift_hz,
                   static_cast<float>(m.gain_db), flags, payload, payload_size)) {
             _diagnostic_payload_bytes += payload_size;
