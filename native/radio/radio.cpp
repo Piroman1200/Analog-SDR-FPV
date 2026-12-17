@@ -305,7 +305,13 @@ std::string Radio::diagnostic_start(int mode) {
   const uint64_t payload_limit = byte_mode ? kDiagnosticByteBudgetBytes :
       kDiagnosticMaxSampleRate * kDiagnosticBytesPerSample * 5ULL;
   std::lock_guard<std::mutex> lock(_diagnostic_m);
-  _diagnostic_active.store(false, std::memory_order_seq_cst);
+  const bool was_active = _diagnostic_active.exchange(false, std::memory_order_seq_cst);
+  if (was_active) {
+    const int64_t stopped_ns = std::chrono::duration_cast<std::chrono::nanoseconds>(
+        std::chrono::steady_clock::now().time_since_epoch()).count();
+    _diagnostic_end_ns.store(stopped_ns, std::memory_order_relaxed);
+    _diagnostic_stop_reason.store(4, std::memory_order_relaxed);
+  }
   while (_diagnostic_producers.load(std::memory_order_seq_cst) != 0 ||
          _diagnostic_timing_producers.load(std::memory_order_seq_cst) != 0)
     std::this_thread::yield();
@@ -429,6 +435,37 @@ bool Radio::diagnostic_finish(const std::string &path, uint64_t *written_bytes) 
   }
   std::vector<uint8_t>().swap(_diagnostic_bytes);
   return true;
+}
+
+std::string Radio::diagnostic_state_json() {
+  const int64_t now_ns = std::chrono::duration_cast<std::chrono::nanoseconds>(
+      std::chrono::steady_clock::now().time_since_epoch()).count();
+  bool active = _diagnostic_active.load(std::memory_order_seq_cst);
+  const int mode = _diagnostic_mode.load(std::memory_order_relaxed);
+  if (active && mode == 1) {
+    const int64_t last_bank_ns = _diagnostic_last_bank_ns.load(std::memory_order_relaxed);
+    // A disconnected or stalled input must not leave the dynamic-duration worker waiting forever.
+    constexpr int64_t kInputStallTimeoutNs = 1'000'000'000LL;
+    if (now_ns - last_bank_ns >= kInputStallTimeoutNs) {
+      _diagnostic_end_ns.store(now_ns, std::memory_order_relaxed);
+      _diagnostic_stop_reason.store(3, std::memory_order_relaxed);
+      _diagnostic_active.store(false, std::memory_order_seq_cst);
+      active = false;
+      KP_LOGW("diagnostics: 24 MiB capture stopped after 1 s without input");
+    }
+  }
+  const int64_t start_ns = _diagnostic_start_ns.load(std::memory_order_relaxed);
+  const int64_t end_ns = _diagnostic_end_ns.load(std::memory_order_relaxed);
+  const int64_t elapsed_ns = std::max<int64_t>(0, (active ? now_ns : end_ns) - start_ns);
+  const int reason = _diagnostic_stop_reason.load(std::memory_order_relaxed);
+  const char *reason_name = reason == 1 ? "time_limit" : reason == 2 ? "byte_budget" :
+      reason == 3 ? "input_stalled" : reason == 4 ? "cancelled" : "running";
+  return std::string("{\\"active\\":") + (active ? "true" : "false") +
+      ",\\"mode\\":\\"" + (mode == 1 ? "24_mib" : "five_seconds") +
+      "\\",\\"stop_reason\\":\\"" + reason_name +
+      "\\\",\\"elapsed_ns\\":" + std::to_string(elapsed_ns) +
+      ",\\"payload_bytes\\":" + std::to_string(_diagnostic_payload_bytes) +
+      ",\\"target_payload_bytes\\":" + std::to_string(_diagnostic_payload_limit_bytes.load(std::memory_order_relaxed)) + "}";
 }
 
 bool Radio::is_open() const {
