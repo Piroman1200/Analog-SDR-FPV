@@ -38,10 +38,13 @@ The first testable prototype is **Android + one host-facing USB dongle/device ex
 
 ## Git and handoff rules
 
-- Every implementation or review task uses its own branch and focused PR.
-- Never commit directly to `main`, force-push, overwrite another agent's branch or merge around protections.
-- Reviewers inspect the exact head SHA and actual diff. An issue/PR conversation comment is not an approval review.
-- A PR author must not approve their own PR. Obtain a genuinely independent GitHub review wherever repository rules require it.
+- Follow the [Git and integration workflow](../docs/git-workflow.md): `main` is the single shared integration/testing baseline. There is no separate testing branch.
+- Every implementation task uses a dedicated feature branch and focused PR targeting `main`; never commit directly to `main`, force-push, overwrite another agent's branch or bypass protections.
+- Once implementation, exact-head software checks, required independent review and branch protections pass, merge the PR into `main` so it can be tested with the rest of the project.
+- Do not leave an otherwise merge-ready PR in draft or unmerged merely to await post-merge hardware/device testing. Track that validation as pending and perform it against the merged `main`.
+- Draft status means implementation is still actively incomplete; it is not a holding state for a nonexistent testing branch.
+- Reviewers inspect the exact head SHA and actual diff. An issue/PR conversation comment is not an approval review. A PR author must not approve their own PR.
+- After merge, test the integrated `main` revision and submit regressions as focused follow-up PRs targeting `main`.
 - Do not mark an agent task complete until its deliverable exists and its evidence has been reviewed.
 - Reports use the common handoff format in `AGENTS.md`, including exact paths, commit SHAs, commands, test outcomes and limitations.
 - Preserve GPL-2.0-only obligations and upstream notices; update `THIRD_PARTY_NOTICES.md` when adding or materially adapting third-party material.
