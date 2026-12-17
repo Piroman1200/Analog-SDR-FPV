@@ -1504,6 +1504,7 @@ void Radio::fusion_loop() {
           std::chrono::steady_clock::now().time_since_epoch()).count();
       for (int rows = 0; rows < 16; ++rows) {
         fusion::FusionRuntimeResult result{};
+        current->runtime.set_diagnostics_enabled(_diagnostic_active.load(std::memory_order_acquire));
         const bool time_fusion = _diagnostic_active.load(std::memory_order_acquire);
         if (time_fusion) _diagnostic_timing_producers.fetch_add(1, std::memory_order_seq_cst);
         if (time_fusion && _diagnostic_active.load(std::memory_order_acquire)) {
