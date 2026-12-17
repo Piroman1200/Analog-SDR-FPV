@@ -1419,6 +1419,9 @@ static void diagnostic_memory_preflight_falls_back_to_system_available_memory() 
   CHECK(kp::diagnostic_remaining_memory_budget(6 * gib, 5 * gib, unlimited, 0, 8 * gib) == 0);
   CHECK(kp::diagnostic_remaining_memory_budget(2 * gib, unlimited, unlimited, 0, 3 * gib) == 3 * gib);
   CHECK(kp::diagnostic_remaining_memory_budget(2 * gib, unlimited, unlimited, 0, 0) == 0);
+  // A finite RLIMIT_AS is authoritative even when /proc/self/status hides VmSize.
+  CHECK(kp::diagnostic_remaining_memory_budget(0, 5 * gib, unlimited, 0, 8 * gib, false) == 0);
+  CHECK(kp::diagnostic_remaining_memory_budget(2 * gib, 5 * gib, unlimited, 0, 8 * gib, false) == 0);
 }
 
 static void diagnostic_raw_capture_clips_exact_sample_boundaries() {
