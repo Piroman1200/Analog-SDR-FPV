@@ -72,6 +72,7 @@ static void replaced_presents_go_up_with_the_next() {
   CHECK(s.shown == 1 && s.dropped == 0);
   CHECK(near(s.displayed.top, 14.0));       // taken 9.998, up at 10.012
   CHECK(near(s.displayed.bottom, 1008.5));  // the bottom in present 3 itself
+  CHECK(near(s.displayed_pair_ms, 511.25)); // paired mean for the composite present actually shown
   // a present the display never says anything of is given up after a while, and the next one does not take its
   // lines
   m.presented({.t = 11.000, .top_t = 10.990, .id = 4});
