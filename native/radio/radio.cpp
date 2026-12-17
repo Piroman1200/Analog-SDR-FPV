@@ -1123,23 +1123,23 @@ void Radio::decode_loop(unsigned path) {
       current->set_line_sink_identity(blk.line_identity);
       current_identity = blk.line_identity;
     }
-    if (!blk.fusion_context && !antenna_b && current_fusion) {
-      // The A lane is back on the legacy path. Ask the fusion worker to discard
-      // the previous assembler before any subsequent single-source output.
-      _fusionq.push(FusionWork{nullptr, false}, [](FusionWork &, FusionWork &) {});
-      current_fusion.reset();
-    }
     if (blk.gap && !blk.fusion_context) _gate.gap(now_ms());
     current->decode(blk.d, blk.t_sampled);
-    if (antenna_b && blk.fusion_context && blk.fusion_context->active.load(std::memory_order_acquire)) {
-      // The two decoder callbacks are independent SPSC producers. Fusion is
-      // deliberately not run here: it has its own consumer thread.
+    if (blk.fusion_context && blk.fusion_context->active.load(std::memory_order_acquire)) {
+      // A and B callbacks feed separate SPSC row queues. Wake the fusion worker
+      // after either decoder finishes so a late A row is processed immediately;
+      // waking only from B can leave a newly completed A row waiting for the
+      // next B block and can expire the pair-wait window prematurely.
+      if (!antenna_b) current_fusion = blk.fusion_context;
       _fusionq.push(FusionWork{blk.fusion_context, blk.gap},
                     [](FusionWork &lost, FusionWork &next) {
                       if (lost.context == next.context) next.gap |= lost.gap;
                     });
-    } else if (!antenna_b && blk.fusion_context && blk.fusion_context != current_fusion) {
-      current_fusion = blk.fusion_context;
+    } else if (!antenna_b && !blk.fusion_context && current_fusion) {
+      // The A lane is back on the legacy path. Ask the fusion worker to discard
+      // the previous assembler before any subsequent single-source output.
+      _fusionq.push(FusionWork{nullptr, false}, [](FusionWork &, FusionWork &) {});
+      current_fusion.reset();
     }
     const int64_t t = now_ms();
     if (!antenna_b && t - _fps_t0_ms >= 1000) {
