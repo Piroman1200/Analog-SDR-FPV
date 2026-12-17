@@ -215,6 +215,37 @@ std::string Radio::status_json() {
   return o.str();
 }
 
+std::string Radio::diagnostic_summary_json() const {
+  const int64_t start_ns = _diagnostic_start_ns.load(std::memory_order_relaxed);
+  const int64_t end_ns = _diagnostic_end_ns.load(std::memory_order_relaxed);
+  const int64_t captured_ns = _diagnostic_sample_count > 0
+      ? std::max<int64_t>(0, _diagnostic_last_sample_ns - _diagnostic_first_sample_ns +
+                                 _diagnostic_last_sample_period_ns)
+      : 0;
+  const uint64_t dropped = _diagnostic_dropped.load(std::memory_order_relaxed);
+  const uint64_t dropped_bytes = _diagnostic_dropped_bytes.load(std::memory_order_relaxed);
+  const uint64_t gaps = _diagnostic_sequence_gaps.load(std::memory_order_relaxed);
+  const bool lossless = _diagnostic_sample_count > 0 && dropped == 0 && dropped_bytes == 0 && gaps == 0 &&
+      captured_ns >= std::max<int64_t>(0, (end_ns - start_ns) - 1'000'000LL);
+  std::ostringstream out;
+  out << "{\"capture_start_steady_ns\":" << start_ns
+      << ",\"capture_end_steady_ns\":" << end_ns
+      << ",\"requested_duration_ns\":" << std::max<int64_t>(0, end_ns - start_ns)
+      << ",\"first_sample_steady_ns\":" << _diagnostic_first_sample_ns
+      << ",\"last_sample_steady_ns\":" << _diagnostic_last_sample_ns
+      << ",\"last_sample_period_ns\":" << _diagnostic_last_sample_period_ns
+      << ",\"actual_sample_duration_ns\":" << captured_ns
+      << ",\"sample_count\":" << _diagnostic_sample_count
+      << ",\"payload_bytes\":" << _diagnostic_payload_bytes
+      << ",\"framed_bytes\":" << _diagnostic_size
+      << ",\"dropped_banks\":" << dropped
+      << ",\"dropped_bytes\":" << dropped_bytes
+      << ",\"sequence_gaps\":" << gaps
+      << ",\"lossless\":" << (lossless ? "true" : "false")
+      << ",\"clock\":\"native_steady_clock_epoch_ns\"}";
+  return out.str();
+}
+
 std::string Radio::spectrum_json(double lo_hz, double hi_hz) {
   std::lock_guard<std::mutex> l(_m);
   const double at = _mode == Mode::Sweep || _mode == Mode::Scan ? _req_hz : 0;
