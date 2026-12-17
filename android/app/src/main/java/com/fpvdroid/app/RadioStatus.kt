@@ -129,6 +129,7 @@ class RadioStatus private constructor(s: JSONObject) {
         val qualityGain = o.num("quality_gain").toFloat().coerceIn(-1f, 1f)
         val bothUsablePercent = o.num("both_usable_percent").toFloat().coerceIn(0f, 100f)
         val qualitySamples = o.optLong("quality_samples").coerceAtLeast(0L)
+        val bothUsableSamples = o.optLong("both_usable_samples").coerceAtLeast(0L)
         val assemblerAcceptedRows = o.optLong("assembler_accepted_rows").coerceAtLeast(0L)
         val assemblerRejectedRows = o.optLong("assembler_rejected_rows").coerceAtLeast(0L)
         val assemblerInvalidRows = o.optLong("assembler_invalid_rows").coerceAtLeast(0L)
