@@ -21,9 +21,13 @@ import android.view.SurfaceControl
 import android.view.View
 import android.widget.FrameLayout
 import android.widget.LinearLayout
-import android.widget.CheckBox
 import android.widget.TextView
 import kotlin.math.min
+
+internal fun latencyFinalizationFailureSummary(error: Throwable): String =
+    "Measurement finalization failed\nReason: ${error.message ?: error.javaClass.simpleName}"
+
+internal fun parseLatencyResultJson(rawResultJson: String): JSONObject = JSONObject(rawResultJson)
 
 internal class OpticalCallbackGeneration {
     private var value = 0L
@@ -47,12 +51,12 @@ internal class OpticalLatencyOverlay(
     private val onAbortMeasurement: () -> Unit,
     private val onFinishMeasurement: () -> String,
     private val onExit: () -> Unit,
-    private val onExportLatency: (startedAtWallClockMs: Long, mode: String, resultJson: String, telemetryJsonl: String?) -> Unit,
+    private val onExportText: (startedAtWallClockMs: Long, resultText: String) -> Unit,
     private val onFrameCommit: (white: Boolean, frameTimeNs: Long, presentationTimeNs: Long, presentFence: Boolean) -> Unit,
 ) : FrameLayout(context) {
     private var targetWhite = false
     private val target = TargetView(context, ::updateActionTextContrast, onFrameCommit, ::completeRun, ::handleRunError)
-    private val instructions = "OPTICAL LOOPBACK TEST\nThe full-screen target alternates black and white at a capped rate of no more than eight state changes per second. Do not use if photosensitive; stop at any time.\nAim the camera at the centre of the screen. Keep the target visible, avoid reflections and hold still. The lower-left live-video inset is masked from the target.\n\nThe test finds the parts of the camera image that follow the pattern, so black and white need not be exact. A run is bounded to 112 presented transitions. First-change timing is line-quantized; full-frame completion requires two adjacent opposite-parity fields. API 35+ uses a valid SurfaceFlinger present fence when available and falls back to an explicitly labelled HWUI frame-commit proxy if the fence is unavailable."
+    private val instructions = "OPTICAL LOOPBACK TEST\nThe full-screen target alternates black and white at a capped rate of no more than eight state changes per second. Do not use if photosensitive; stop at any time.\nAim the camera at the centre of the screen. Keep the target visible, avoid reflections and hold still. The lower-left live-video inset is masked from the target."
     private var captureSummary = "Decoder telemetry: waiting for decoded raster rows."
     @Volatile private var generation: Pair<Long, Long>? = null
     private var rowsSeen = 0L
@@ -67,11 +71,6 @@ internal class OpticalLatencyOverlay(
     private var lastResultUsedPresentFence: Boolean? = null
     private var runStartedWallClockMs = 0L
     private var runStartedElapsedRealtimeMs = 0L
-    @Volatile private var saveTelemetry = false
-    private val latencyTelemetry = ArrayList<String>(1024)
-    private var latencyTelemetryBytes = 0
-    private val maxLatencyTelemetryBytes = 2 * 1024 * 1024
-    private val maxLatencyTelemetryRecordBytes = 64 * 1024
     private val status = TextView(context).apply {
         text = "$instructions\n\n$captureSummary"
         setTextColor(Color.WHITE)
@@ -82,8 +81,9 @@ internal class OpticalLatencyOverlay(
     private val start = TextView(context).apply {
         text = "Start"
         textSize = 15f
+        minWidth = dp(128)
         setTextColor(Color.WHITE)
-        setShadowLayer(dp(2).toFloat(), 0f, 0f, Color.BLACK)
+        setShadowLayer(dp(6).toFloat(), 0f, 0f, Color.BLACK)
         gravity = android.view.Gravity.CENTER
         setPadding(dp(36), dp(24), dp(36), dp(24))
         background = actionButton(Color.GREEN, dp(18f))
@@ -95,10 +95,6 @@ internal class OpticalLatencyOverlay(
                 return@setOnClickListener
             }
             resultDisplayed = false
-            synchronized(latencyTelemetry) {
-                latencyTelemetry.clear()
-                latencyTelemetryBytes = 0
-            }
             runStartedWallClockMs = System.currentTimeMillis()
             runStartedElapsedRealtimeMs = SystemClock.elapsedRealtime()
             if (!onStartMeasurement()) {
@@ -107,7 +103,6 @@ internal class OpticalLatencyOverlay(
                 return@setOnClickListener
             }
             setRunUi(active = true)
-            telemetryOption.isEnabled = false
             updateActionTextContrast(false)
             target.startSequence()
             startElapsedTimer()
@@ -115,11 +110,12 @@ internal class OpticalLatencyOverlay(
     }
     private val exit = TextView(context).apply {
         text = "Exit test"
-        textSize = 14f
+        textSize = 15f
+        minWidth = dp(128)
         setTextColor(Color.WHITE)
         gravity = android.view.Gravity.CENTER
-        setPadding(dp(28), dp(20), dp(28), dp(20))
-        background = actionButton(Color.RED, dp(14f))
+        setPadding(dp(36), dp(24), dp(36), dp(24))
+        background = actionButton(Color.RED, dp(18f))
         setShadowLayer(dp(2).toFloat(), 0f, 0f, Color.BLACK)
         isClickable = true
         isFocusable = true
@@ -133,20 +129,10 @@ internal class OpticalLatencyOverlay(
             onExit()
         }
     }
-    private val telemetryOption = CheckBox(context).apply {
-        text = "Save telemetry in ZIP"
-        textSize = 13f
-        setTextColor(Color.WHITE)
-        isChecked = false
-        setOnCheckedChangeListener { _, checked -> saveTelemetry = checked }
-        setPadding(dp(10), dp(6), dp(10), dp(6))
-        background = outlinedButton(dp(10f))
-        setShadowLayer(dp(2).toFloat(), 0f, 0f, Color.BLACK)
-    }
     private val elapsedTime = TextView(context).apply {
         contentDescription = "Latency test elapsed time"
         text = "00:000"
-        textSize = 30f
+        textSize = 60f
         typeface = android.graphics.Typeface.MONOSPACE
         setTextColor(Color.WHITE)
         setShadowLayer(dp(2).toFloat(), 0f, 0f, Color.BLACK)
@@ -169,8 +155,6 @@ internal class OpticalLatencyOverlay(
         addView(status, LayoutParams(-1, -2, android.view.Gravity.TOP))
         addView(controls, LayoutParams(-2, -2, android.view.Gravity.BOTTOM or android.view.Gravity.END)
             .apply { rightMargin = dp(16); bottomMargin = dp(18) })
-        addView(telemetryOption, LayoutParams(-2, -2, android.view.Gravity.BOTTOM or android.view.Gravity.END)
-            .apply { rightMargin = dp(16); bottomMargin = controlsMinimumHeight() + dp(26) + dp(48) })
     }
 
     // Choreographer schedules one update per display vsync, matching the display refresh rate.
@@ -214,10 +198,8 @@ internal class OpticalLatencyOverlay(
         status.visibility = if (active) GONE else VISIBLE
         start.text = if (active) "Cancel" else "Start"
         start.background = actionButton(if (active) Color.YELLOW else Color.GREEN, dp(18f))
-        exit.background = actionButton(Color.RED, dp(14f))
+        exit.background = actionButton(Color.RED, dp(18f))
         updateActionTextContrast(targetWhite)
-        telemetryOption.isEnabled = !active
-        telemetryOption.visibility = if (active) GONE else VISIBLE
         exit.text = "Exit test"
     }
 
@@ -230,32 +212,12 @@ internal class OpticalLatencyOverlay(
             setStroke(dp(2), color)
         }
 
-    /** Existing telemetry control outline. */
-    private fun outlinedButton(radiusPx: Float): Drawable {
-        fun outline(color: Int, strokePx: Int) = GradientDrawable().apply {
-            shape = GradientDrawable.RECTANGLE
-            cornerRadius = radiusPx
-            setColor(Color.TRANSPARENT)
-            setStroke(strokePx, color)
-        }
-        val outer = outline(Color.BLACK, dp(3))
-        val inner = InsetDrawable(outline(Color.WHITE, dp(1)), dp(2))
-        return LayerDrawable(arrayOf(outer, inner))
-    }
-
-    private fun controlsMinimumHeight(): Int = dp(54)
-
     private fun cancelCurrentRun() {
         stopElapsedTimer()
         target.stopSequence()
         onAbortMeasurement()
         resultDisplayed = true
-        synchronized(latencyTelemetry) {
-            latencyTelemetry.clear()
-            latencyTelemetryBytes = 0
-        }
         showRunResult("Test cancelled. No latency result was exported.")
-        telemetryOption.isEnabled = true
     }
 
     private fun showRunResult(message: String) {
@@ -281,14 +243,34 @@ internal class OpticalLatencyOverlay(
         updateActionTextContrast(targetWhite)
         start.isEnabled = true
         start.alpha = 1f
-        telemetryOption.isEnabled = true
+    }
+
+    private fun finishWithFinalizationFailure(error: Exception) {
+        captureSummary = latencyFinalizationFailureSummary(error)
+        // Finalization failed, but the run completed: restore the controls and save the failure record.
+        showRunResult(captureSummary)
+        start.text = "Start"
+        start.background = actionButton(Color.GREEN, dp(18f))
+        start.isEnabled = true
+        start.alpha = 1f
+        runCatching { onExportText(runStartedWallClockMs, captureSummary) }
+            .onFailure { exportError ->
+                captureSummary += "\nTXT export failed: ${exportError.message ?: exportError.javaClass.simpleName}"
+                status.text = captureSummary
+            }
     }
 
     private fun completeRun(usedPresentFence: Boolean) {
         stopElapsedTimer()
         resultDisplayed = true
         lastResultUsedPresentFence = usedPresentFence
-        val result = try { JSONObject(onFinishMeasurement()) } catch (_: Exception) { JSONObject() }
+        val result = try {
+            parseLatencyResultJson(onFinishMeasurement())
+        } catch (error: Exception) {
+            // Do not turn malformed native output into an ordinary "not enough data" measurement.
+            finishWithFinalizationFailure(error)
+            return
+        }
         val first = result.optJSONObject("firstChangedRow")
         val full = result.optJSONObject("fullFrame")
         val stats = result.optJSONObject("stats")
@@ -331,20 +313,12 @@ internal class OpticalLatencyOverlay(
             if (isEmpty()) add("the optical sequence did not produce a unique correlation peak")
         }
         captureSummary = buildString {
-            append(if (accepted) "Run accepted ($completed completed).\n" else "Run rejected. " + failureReasons.joinToString("; ") + ".\n")
-            append(metric("First changed row (line-quantized)", first, firstObserved)).append('\n')
+            append(if (accepted) "Accepted" else "Not enough valid data")
+            append('\n')
+            append(metric("First change", first, firstObserved)).append('\n')
             append(metric("Full-frame change", full, fullObserved)).append('\n')
-            append("\nSAMPLE COUNTS\n")
-            append("First-change observations: $firstObserved\n")
-            append("Full-frame observations: $fullObserved\n")
-            append("Rejected video rows: ${stats?.optLong("rejectedObservations") ?: 0L}\n")
-            append("Display transitions: ${stats?.optInt("transitionsRecorded") ?: 0} accepted, ${stats?.optInt("transitionsRejected") ?: 0} rejected\n")
-            append("Source/decoder interruptions: ${stats?.optInt("invalidatedRuns") ?: 0}\n")
-            append("\n95% spread is a robust estimate (2.96 × MAD), not an empirical percentile.\n")
-            val timestampSource = if (lastResultUsedPresentFence == true)
-                "SurfaceFlinger present-fence"
-            else "HWUI frame-commit proxy"
-            append("Timestamp: $timestampSource. Optical loopback estimate; not a direct panel-to-camera measurement.")
+            if (!accepted) append("Reason: ").append(failureReasons.joinToString("; ")).append('\n')
+            append(if (lastResultUsedPresentFence == true) "Timing source: display presentation" else "Timing source: frame-commit estimate")
         }
         status.post { if (isAttachedToWindow) showRunResult(captureSummary) }
         start.text = "Start"
@@ -352,29 +326,13 @@ internal class OpticalLatencyOverlay(
         updateActionTextContrast(targetWhite)
         start.isEnabled = true
         start.alpha = 1f
-        telemetryOption.isEnabled = true
-        val telemetry = if (saveTelemetry) synchronized(latencyTelemetry) {
-            latencyTelemetry.joinToString(separator = "", postfix = "")
-        } else null
         runCatching {
-            onExportLatency(runStartedWallClockMs, "optical-loopback", result.toString(2), telemetry)
-        }.onFailure { captureSummary += "\nZIP export failed: ${it.message}" }
+            onExportText(runStartedWallClockMs, captureSummary)
+        }.onFailure { captureSummary += "\nTXT export failed: ${it.message}" }
     }
 
     /** Update bounded decoder telemetry; never infer a result from telemetry counts alone. */
     fun updateCapture(json: String) {
-        if (saveTelemetry && target.isRunning) {
-            // Bound both record count and encoded bytes: a count-only cap can still retain
-            // arbitrarily large JSON batches and turn optional diagnostics into memory pressure.
-            val record = JSONObject(json).toString() + "\n"
-            val recordBytes = record.toByteArray(Charsets.UTF_8).size
-            if (recordBytes <= maxLatencyTelemetryRecordBytes) synchronized(latencyTelemetry) {
-                if (latencyTelemetry.size < 1024 && latencyTelemetryBytes + recordBytes <= maxLatencyTelemetryBytes) {
-                    latencyTelemetry.add(record)
-                    latencyTelemetryBytes += recordBytes
-                }
-            }
-        }
         val root = JSONObject(json)
         val rows = root.optJSONArray("rows")
         if (rows != null) {

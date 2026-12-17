@@ -645,23 +645,17 @@ class MainActivity : Activity(), MenuView.Listener, UsbLink.Events {
             { engine.abortOpticalMeasurement() },
             { engine.finishOpticalMeasurement() },
             { stopOpticalLatencyPreview() },
-            { startedAt, testMode, resultJson, telemetryJsonl ->
+            { startedAt, resultText ->
                 Thread({
                     try {
-                        val saved = LatencyZipExporter.export(
-                            applicationContext, startedAt, testMode, resultJson, telemetryJsonl,
-                        )
-                        engine.log("optical: verified latency archive $saved")
-                        runOnUiThread {
-                            Toast.makeText(this, "Saved $saved", Toast.LENGTH_LONG).show()
-                        }
+                        val saved = LatencyTextExporter.export(applicationContext, startedAt, resultText)
+                        engine.log("optical: saved latency summary $saved")
+                        runOnUiThread { Toast.makeText(this, "Saved $saved", Toast.LENGTH_LONG).show() }
                     } catch (e: Exception) {
-                        engine.log("optical: latency ZIP export failed ($e)")
-                        runOnUiThread {
-                            Toast.makeText(this, "Latency ZIP export failed: ${e.message}", Toast.LENGTH_LONG).show()
-                        }
+                        engine.log("optical: latency TXT export failed ($e)")
+                        runOnUiThread { Toast.makeText(this, "Latency TXT export failed: ${e.message}", Toast.LENGTH_LONG).show() }
                     }
-                }, "latency-zip-export").start()
+                }, "latency-text-export").start()
             },
         ) { white, frameTimeNs, presentationTimeNs, presentFence ->
             engine.recordOpticalFrameCommit(white, frameTimeNs, presentationTimeNs, presentFence)
