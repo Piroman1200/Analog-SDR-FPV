@@ -57,6 +57,8 @@ internal class OpticalLatencyOverlay(
     private var presentFenceCommits = 0L
     private var commitProxyCommits = 0L
     private var presentationDrops = 0L
+    // One timing sample per emitting bank, not per decoded row. Bounded to avoid diagnostic memory growth.
+    private val pipelineSamples = LinkedHashMap<String, LongArray>()
     @Volatile private var resultDisplayed = false
     private var lastResultUsedPresentFence: Boolean? = null
     private var runStartedWallClockMs = 0L
@@ -322,12 +324,38 @@ internal class OpticalLatencyOverlay(
                     synchronizedRows = 0
                     validPixelRows = 0
                     timestampedRows = 0
+                    pipelineSamples.clear()
                 }
                 val flags = row.optInt("flags")
                 rowsSeen++
                 if ((flags and 0x04) != 0 && (flags and 0x08) == 0) synchronizedRows++
                 if ((flags and 0x10) != 0) validPixelRows++
                 if ((flags and 0x60) == 0x60) timestampedRows++
+                val pipeline = row.optJSONObject("pipeline")
+                if (pipeline != null) {
+                    val bankSequence = pipeline.optLong("bankSequence")
+                    val bankGeneration = pipeline.optLong("bankGeneration")
+                    val key = "$bankGeneration:$bankSequence"
+                    if (bankSequence != 0L && bankGeneration != 0L && !pipelineSamples.containsKey(key)) {
+                        val callback = pipeline.optLong("bankCallbackNs")
+                        val enqueue = pipeline.optLong("bankEnqueueNs")
+                        val dsp = pipeline.optLong("dspDequeueNs")
+                        val demodStart = pipeline.optLong("demodStartNs")
+                        val demodEnd = pipeline.optLong("demodCompleteNs")
+                        val decodeEnqueue = pipeline.optLong("decodeEnqueueNs")
+                        val decodeDequeue = pipeline.optLong("decodeDequeueNs")
+                        val decodeStart = pipeline.optLong("decodeStartNs")
+                        val lineCallback = pipeline.optLong("lineCallbackNs")
+                        val intervals = longArrayOf(
+                            enqueue - callback, dsp - enqueue, demodEnd - demodStart,
+                            decodeDequeue - decodeEnqueue, lineCallback - decodeStart,
+                        )
+                        if (intervals.all { it > 0L }) {
+                            pipelineSamples[key] = intervals
+                            if (pipelineSamples.size > 256) pipelineSamples.remove(pipelineSamples.keys.first())
+                        }
+                    }
+                }
             }
         }
         val presentations = root.optJSONArray("presentations")
@@ -340,10 +368,24 @@ internal class OpticalLatencyOverlay(
         }
         presentationDrops = root.optLong("presentationDrops")
         val dropped = root.optLong("dropped")
+        fun stageMedian(index: Int): Double? {
+            val values = pipelineSamples.values.map { it[index] }.sorted()
+            if (values.isEmpty()) return null
+            val middle = values.size / 2
+            val ns = if (values.size % 2 == 0)
+                (values[middle - 1].toDouble() + values[middle].toDouble()) * 0.5
+            else values[middle].toDouble()
+            return ns / 1e6
+        }
+        val stageNames = listOf("callback→enqueue", "bank queue", "demod service", "decode queue", "decoder→line callback")
+        val stageSummary = stageNames.mapIndexedNotNull { index, name ->
+            stageMedian(index)?.let { "$name %.2f ms".format(java.util.Locale.US, it) }
+        }.joinToString(" · ")
         captureSummary = "Decoder raster telemetry (all lines, 32 horizontal bins): $rowsSeen rows; " +
             "$synchronizedRows sync-locked; $validPixelRows with valid pixels; " +
             "$timestampedRows with both decoder timestamps; $dropped decoder drops. " +
             "$frameCommits target frame commits ($presentFenceCommits present fences, $commitProxyCommits commit proxies); $presentationDrops commit-queue drops. " +
+            "Host stages (${pipelineSamples.size} unique banks): ${stageSummary.ifEmpty { "unavailable" }}. " +
             "Timestamp source is kept consistent within each run; start a bounded run to calculate an optical-loopback estimate."
         val summary = "$instructions\n\n$captureSummary"
         status.post { if (isAttachedToWindow && !resultDisplayed && !target.isRunning) status.text = summary }
