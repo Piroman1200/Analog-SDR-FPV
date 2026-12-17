@@ -10,7 +10,7 @@ import android.os.Environment
 import android.os.StatFs
 
 /**
- * Explicitly triggered ten-second diagnostic session. There is deliberately no rolling history:
+ * Explicitly triggered five-second diagnostic session. There is deliberately no rolling history:
  * samples before begin() are never retained or exported.
  */
 internal class DiagnosticsCapture(
@@ -149,7 +149,7 @@ internal object DiagnosticsSession {
 
     fun start(
         context: android.content.Context,
-        diagnosticStart: () -> Boolean,
+        diagnosticStart: () -> String,
         status: () -> String,
         latency: () -> String,
         diagnosticFinish: (String) -> Long,
@@ -189,8 +189,17 @@ internal object DiagnosticsSession {
                         return@post
                     }
                 }
-                if (!diagnosticStart()) {
-                    notifyUser("Connect the receiver or free memory for the complete ten-second raw capture")
+                val startResult = diagnosticStart()
+                if (startResult != "ok") {
+                    val message = when (startResult) {
+                        "receiver_closed" -> "Connect the receiver before capturing diagnostics"
+                        "insufficient_memory" -> "Not enough available memory for the complete five-second raw capture"
+                        "allocation_failed" -> "Android could not allocate the raw capture buffer; close other apps and retry"
+                        "memory_preflight_unsupported" -> "This device does not expose the memory information required for raw capture"
+                        else -> "Raw capture could not start ($startResult)"
+                    }
+                    log("diagnostics: raw capture start rejected ($startResult)")
+                    notifyUser(message)
                     finishWorker(thread)
                     return@post
                 }
