@@ -481,6 +481,21 @@ static void queue_full_loses_the_oldest_and_keeps_its_gap() {
   CHECK(!q.pop(b, 1, stop));
 }
 
+static void queue_drop_callback_identifies_the_lost_decoder_path() {
+  DecodeQueue q;
+  std::size_t dropped_a = 0, dropped_b = 0;
+  for (size_t i = 0; i <= DecodeQueue::kCap; ++i) {
+    DemodBlock b = block(q, static_cast<float>(i));
+    b.fusion_path = static_cast<uint8_t>(i % 2);
+    q.push(std::move(b), [&](const DemodBlock &lost) {
+      if (lost.fusion_path == 0) ++dropped_a;
+      else ++dropped_b;
+    });
+  }
+  CHECK(q.dropped() == 1);
+  CHECK(dropped_a + dropped_b == 1);
+}
+
 static void queue_buffers_go_round() {
   DecodeQueue q;
   const std::atomic<bool> stop{false};
@@ -1356,8 +1371,13 @@ static void diagnostic_metrics_emit_embeddable_json() {
   CHECK(populated.find("\\\"") == std::string::npos);
 
   kp::DiagnosticQueueStats queue;
+  queue.observe(2);
+  queue.observe(6);
   const std::string queue_json = queue.json(16);
   CHECK(queue_json.find("\"capacity\":16") != std::string::npos);
+  CHECK(queue_json.find("\"samples\":2") != std::string::npos);
+  CHECK(queue_json.find("\"average_depth\":4") != std::string::npos);
+  CHECK(queue_json.find("\"high_water\":6") != std::string::npos);
   CHECK(queue_json.find("\\\"") == std::string::npos);
 }
 
@@ -1409,6 +1429,7 @@ int main(int argc, char **argv) {
   gate_hides_the_strips_of_hidden_frames();
   queue_in_order();
   queue_full_loses_the_oldest_and_keeps_its_gap();
+  queue_drop_callback_identifies_the_lost_decoder_path();
   queue_buffers_go_round();
   queue_pop_gives_up_when_told_to_stop();
   recording_writes_both_paths_then_its_json();
