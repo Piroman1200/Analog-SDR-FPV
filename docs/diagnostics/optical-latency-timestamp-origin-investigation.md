@@ -56,17 +56,11 @@ Record monotonic timestamps and sample identity at these boundaries:
 
 For every event, retain bank generation/sequence and sample-coordinate information so that queue residence and timestamp-origin error can be separated. Keep instrumentation bounded and opt-in; do not log per sample or introduce blocking I/O in the receiver callback.
 
-### 2. Establish the timestamp contract
+### 2. Calibrate the timestamp mapping
 
-Document whether `BankMeta::end_us` means:
-- elapsed adapter processing time;
-- time since acquisition of the last sample;
-- USB transfer duration;
-- or another interval.
+The adapter field's semantics are now verified as described above. The remaining task is to measure how `end5 - target5` maps to the host `steady_clock` callback timeline and to the actual IQ sample interval. Correlate bank sequence/generation, sample count and callback timestamps against a controlled source; do not infer a transport constant from the field name or the optical result.
 
-Do not infer its meaning from the field name. Verify the adapter implementation and measure its error against a controlled source. Convert all event timestamps into one monotonic clock domain with explicit units and documented origins.
-
-Where the adapter cannot provide a sample-acquisition timestamp, estimate the callback-to-sample offset only from a measured/calibrated quantity, expose its uncertainty, and mark the optical result unavailable when the offset cannot be bounded tightly enough. Do not silently subtract an assumed USB latency.
+Convert callback, queue, DSP/decode and row events into one monotonic clock domain with explicit units and documented origins. Where the adapter cannot provide a sample-acquisition timestamp, estimate callback-to-sample offset only from a measured/calibrated quantity, expose its uncertainty, and mark the optical result unavailable when the offset cannot be bounded tightly enough. Do not silently subtract an assumed USB latency.
 
 ### 3. Correct the measurement boundary
 
