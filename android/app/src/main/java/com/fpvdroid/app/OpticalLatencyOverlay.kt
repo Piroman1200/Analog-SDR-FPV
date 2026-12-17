@@ -53,7 +53,7 @@ internal class OpticalLatencyOverlay(
 ) : FrameLayout(context) {
     private var targetWhite = false
     private val target = TargetView(context, ::updateActionTextContrast, onFrameCommit, ::completeRun, ::handleRunError)
-    private val instructions = "OPTICAL LOOPBACK TEST\nThe full-screen target alternates black and white at a capped rate of no more than eight state changes per second. Do not use if photosensitive; stop at any time.\nAim the camera at the centre of the screen. Keep the target visible, avoid reflections and hold still. The lower-left live-video inset is masked from the target.\n\nThe test finds the parts of the camera image that follow the pattern, so black and white need not be exact. A run is bounded to 112 presented transitions."
+    private val instructions = "OPTICAL LOOPBACK TEST\nThe full-screen target alternates black and white at a capped rate of no more than eight state changes per second. Do not use if photosensitive; stop at any time.\nAim the camera at the centre of the screen. Keep the target visible, avoid reflections and hold still. The lower-left live-video inset is masked from the target."
     private var captureSummary = "Decoder telemetry: waiting for decoded raster rows."
     @Volatile private var generation: Pair<Long, Long>? = null
     private var rowsSeen = 0L
@@ -83,6 +83,7 @@ internal class OpticalLatencyOverlay(
     private val start = TextView(context).apply {
         text = "Start"
         textSize = 15f
+        minWidth = dp(128)
         setTextColor(Color.WHITE)
         setShadowLayer(dp(2).toFloat(), 0f, 0f, Color.BLACK)
         gravity = android.view.Gravity.CENTER
@@ -116,7 +117,8 @@ internal class OpticalLatencyOverlay(
     }
     private val exit = TextView(context).apply {
         text = "Exit test"
-        textSize = 14f
+        textSize = 15f
+        minWidth = dp(128)
         setTextColor(Color.WHITE)
         gravity = android.view.Gravity.CENTER
         setPadding(dp(36), dp(24), dp(36), dp(24))
