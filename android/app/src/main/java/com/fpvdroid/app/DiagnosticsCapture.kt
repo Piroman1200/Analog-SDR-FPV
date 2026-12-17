@@ -49,7 +49,6 @@ internal class DiagnosticsCapture(
     fun begin(
         buttonPressedElapsedRealtimeNanos: Long,
         wallClockMillis: Long = System.currentTimeMillis(),
-        mode: DiagnosticCaptureMode = DiagnosticCaptureMode.FIVE_SECONDS,
     ): Boolean {
         if (buttonPressedElapsedRealtimeNanos < 0 || startNanos != null) return false
         telemetry.setLength(0)
@@ -86,8 +85,8 @@ internal class DiagnosticsCapture(
     @Synchronized
     fun recordFailure(elapsedRealtimeNanos: Long, failure: Throwable): Boolean {
         val start = startNanos ?: return false
-        val end = endNanos ?: return false
-        if (elapsedRealtimeNanos < start || elapsedRealtimeNanos > end ||
+        val end = endNanos
+        if (elapsedRealtimeNanos < start || (end != null && elapsedRealtimeNanos > end) ||
             elapsedRealtimeNanos < lastTimestampNanos) return false
         lastTimestampNanos = elapsedRealtimeNanos
         telemetry.append(
@@ -236,7 +235,7 @@ internal object DiagnosticsSession {
                     return@post
                 }
                 val startNs = elapsedRealtimeNanos()
-                if (!capture.begin(startNs, mode = mode)) {
+                if (!capture.begin(startNs)) {
                     diagnosticFinish("")
                     notifyUser("Could not start diagnostic capture")
                     finishWorker(thread)
