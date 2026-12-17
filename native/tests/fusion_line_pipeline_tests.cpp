@@ -56,6 +56,8 @@ bool test_pair_processing(){
                "per-source selected pixel counts cover the fused overlap") &&
          check(result.quality_regions > 0 && result.both_usable_percent > 99.0f,
                "paired rows report regions where both sources are eligible") &&
+         check(result.source_quality_a_valid && result.source_quality_b_valid,
+               "both source quality estimates are marked valid when both sources pass") &&
          check(result.source_quality_a >= 0.0f && result.source_quality_a <= 1.0f &&
                result.source_quality_b >= 0.0f && result.source_quality_b <= 1.0f,
                "per-source quality estimates stay normalized") &&
