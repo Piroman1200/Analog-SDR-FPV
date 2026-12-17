@@ -67,7 +67,7 @@ inline bool diagnostic_append_sdfp_v2_record(
       header_bytes > capacity - used - payload_bytes) return false;
   std::array<uint8_t, header_bytes> header{};
   size_t offset = 0;
-  const auto put = [&](const auto &value) mutable {
+  auto put = [&](const auto &value) {
     std::memcpy(header.data() + offset, &value, sizeof(value));
     offset += sizeof(value);
   };
