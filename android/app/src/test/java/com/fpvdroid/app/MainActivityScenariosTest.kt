@@ -54,13 +54,17 @@ class MainActivityScenariosTest : AppHarness() {
         layOut()
         click(control("Open optical latency test"))
 
-        // The native preview rectangle must match the enlarged transparent aperture exactly.
-        val insetWidth = minOf((root.width * 0.375f).toInt(), (root.height * 0.575f).toInt())
+        // Compare in the overlay's coordinate space. The decor view may include system-bar
+        // insets, while MainActivity.root (and this match-parent overlay) use the content area.
+        val aperture = views().filterIsInstance<OpticalLatencyOverlay>().single()
+        assertTrue("optical overlay has been laid out", aperture.width > 0 && aperture.height > 0)
+        val insetWidth = minOf((aperture.width * 0.375f).toInt(), (aperture.height * 0.575f).toInt())
         val insetHeight = (insetWidth * 9f / 16f).toInt()
-        val margin = (16f * root.resources.displayMetrics.density + 0.5f).toInt()
+        val margin = (16f * aperture.resources.displayMetrics.density + 0.5f).toInt()
         val previewRect = fake.last("setPreview")!!.args
-        assertEquals(listOf(margin, root.height - margin - insetHeight,
-            margin + insetWidth, root.height - margin), previewRect.take(4))
+        assertEquals("native preview must match the transparent aperture in overlay coordinates",
+            listOf(margin, aperture.height - margin - insetHeight,
+                margin + insetWidth, aperture.height - margin), previewRect.take(4))
 
         // Robolectric gives no hardware-accelerated frame-commit callback, so no result can be
         // produced here: check that the native run starts with the sequence, then cancel it.
