@@ -29,7 +29,6 @@ inline uint64_t diagnostic_remaining_memory_budget(
   if (cgroup_limit != UINT64_MAX) {
     if (cgroup_limit <= cgroup_usage) return 0;
     budget = std::min(budget, cgroup_limit - cgroup_usage);
-    has_process_limit = true;
   }
   // With no finite RLIMIT_AS or cgroup limit, the process is not known to have
   // a tighter cap. Bound the reservation by MemAvailable rather than rejecting
