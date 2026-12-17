@@ -50,7 +50,7 @@ class MainActivityScenariosTest : AppHarness() {
         running()
         fake.locked = true
         advance(500)
-        showTab("Signal")
+        showTab("Picture")
         layOut()
         click(control("Open optical latency test"))
         // The overlay is attached by the click; perform a fresh layout pass before inspecting its measured bounds.
@@ -133,7 +133,7 @@ class MainActivityScenariosTest : AppHarness() {
         running()
         fake.locked = true
         advance(500)
-        showTab("Signal")
+        showTab("Picture")
         layOut()
         click(control("Open optical latency test"))
         val start = views().filterIsInstance<TextView>().first { it.text == "Start" }
@@ -164,7 +164,7 @@ class MainActivityScenariosTest : AppHarness() {
         running()
         fake.locked = true
         advance(500)
-        showTab("Signal")
+        showTab("Picture")
         layOut()
         click(control("Open optical latency test"))
         assertEquals(call("setOpticalCapture", true), fake.last("setOpticalCapture"))
@@ -182,7 +182,7 @@ class MainActivityScenariosTest : AppHarness() {
         running()
         fake.locked = true
         advance(500)
-        showTab("Signal")
+        showTab("Picture")
         layOut()
         click(control("Open optical latency test"))
         val device = usb.deviceList.values.single()

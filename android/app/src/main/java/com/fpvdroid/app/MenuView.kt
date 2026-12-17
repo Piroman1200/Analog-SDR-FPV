@@ -786,6 +786,11 @@ class MenuView(ctx: Context, private val s: Settings, private val on: Listener) 
         p.addView(toggle("HDZero hide bad blocks",
             "Blocks of an HDZero picture received too weakly to trust keep the picture before for a frame or two, instead of flashing. Off saves processing",
             s.hdzHide) { s.hdzHide = it })
+        p.addView(divider(context))
+        val optical = PillButton(context, "Open optical latency test").sized(dpi(220f)).apply {
+            setOnClickListener { on.onOpticalLatencyTest() }
+        }
+        p.addView(SettingRow(context, "Optical latency", "Run a bounded optical loopback: the target transition's presentation/commit timestamp to the corresponding decoded camera return. This is separate from the adapter-line-capture→display pipeline estimate above (median over rolling ~1 s windows); timestamps use a frame-commit proxy, not physical panel scanout.", optical))
         return p
     }
 
@@ -855,22 +860,8 @@ class MenuView(ctx: Context, private val s: Settings, private val on: Listener) 
         p.addView(gainRow)
         showGainRow()
         p.addView(divider(context))
-        val retuneRanges = listOf(0.5, 1.0, 2.0)
-        val selectedRetuneRange = retuneRanges.indexOfFirst { kotlin.math.abs(it - s.retuneRangeMhz) < 0.001 }
-            .takeIf { it >= 0 } ?: 1
-        p.addView(SettingRow(context, "Spectrum retune range",
-            "One-shot analog search around the selected frequency; 250 kHz steps",
-            Segmented(context, listOf("±0.5 MHz", "±1 MHz", "±2 MHz"), selectedRetuneRange) { i ->
-                s.retuneRangeMhz = retuneRanges[i]
-            }.sized(dpi(216f))))
-        p.addView(divider(context))
         stats.setLineSpacing(dp(3f), 1f)
         p.addView(stats, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dpi(12f) })
-        p.addView(divider(context))
-        val optical = PillButton(context, "Open optical latency test").sized(dpi(220f)).apply {
-            setOnClickListener { on.onOpticalLatencyTest() }
-        }
-        p.addView(SettingRow(context, "Optical latency", "Run a bounded optical loopback: the target transition's presentation/commit timestamp to the corresponding decoded camera return. This is separate from the adapter-line-capture→display pipeline estimate above (median over rolling ~1 s windows); timestamps use a frame-commit proxy, not physical panel scanout.", optical))
         p.addView(divider(context))
         val export = PillButton(context, "Capture diagnostics (10 s)").sized(dpi(220f)).apply {
             setOnClickListener { on.onDiagnosticsExport() }

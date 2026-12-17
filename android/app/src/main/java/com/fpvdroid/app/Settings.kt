@@ -96,8 +96,8 @@ class Settings(private val prefs: SharedPreferences) {
     var gainDb by pref("gain_db", 30f)                       // when it is not: 0..GAIN_MAX
     // spectrum: whose channels it marks (Plans)
     var spectrumSystem by pref("spectrum_marks", ChannelSystem.ANALOG)
-    /** One-shot local analog retune half-range, MHz. */
-    var retuneRangeMhz by pref("retune_range_mhz", 1.0)
+    /** One-shot local analog retune half-range, fixed at ±2 MHz. Legacy saved selections are ignored. */
+    val retuneRangeMhz: Double get() = RETUNE_RANGE_MHZ
     var djiModel by pref("dji_model", 0)                     // Plans.djiModels
 
     /** The channel picked is [ch]; on none, the frequency [mhz] itself (a transmitter off every channel); as HDZero or not. */
@@ -169,6 +169,7 @@ class Settings(private val prefs: SharedPreferences) {
         Pref(enumValues<E>().firstOrNull { it.name == prefs.getString(key, null) } ?: default) { putString(key, it.name) }
 
     companion object {
+        const val RETUNE_RANGE_MHZ = 2.0
         const val MIN_TUNE_MHZ = 5300.0
         const val MAX_TUNE_MHZ = 6000.0
         const val MAX_FREQUENCY_CORRECTION_MHZ = 5f

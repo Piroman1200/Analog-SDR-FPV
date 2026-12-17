@@ -29,7 +29,7 @@ class RetuneSweepMarkerIntegrationTest : AppHarness() {
         fake.locked = usable
         fake.staticNoise = 0.12
         click(pill("Retune"))
-        assertEquals(5768.2, graph.sweepPositionMhz!!, 0.000001)
+        assertEquals(5767.2, graph.sweepPositionMhz!!, 0.000001)
     }
 
     private fun bestPictureShown() = views(menu).any {
@@ -45,7 +45,7 @@ class RetuneSweepMarkerIntegrationTest : AppHarness() {
         startRetuneScenario()
         val visited = mutableListOf<Double>()
         var attempts = 0
-        while (!bestPictureShown() && attempts++ < 80) {
+        while (!bestPictureShown() && attempts++ < 160) {
             advance(250)
             val marker = graph.sweepPositionMhz
             if (marker != null) {
@@ -70,7 +70,7 @@ class RetuneSweepMarkerIntegrationTest : AppHarness() {
     @Test
     fun markerIsClearedWhenNoCandidateHasUsableVideo() {
         startRetuneScenario(usable = false)
-        advanceUntil("no usable video restoration", 20_000) {
+        advanceUntil("no usable video restoration", 40_000) {
             statusShown("No usable video; restored")
         }
         assertNull("no-video restore clears transient marker", graph.sweepPositionMhz)
@@ -81,9 +81,9 @@ class RetuneSweepMarkerIntegrationTest : AppHarness() {
     fun markerIsClearedWhenFinalBestCandidateCannotReacquire() {
         startRetuneScenario()
         fake.watchLockOverride = { hz, count ->
-            !(kotlin.math.abs(hz - 5768.2e6) < 1.0 && count >= 2)
+            !(kotlin.math.abs(hz - 5767.2e6) < 1.0 && count >= 2)
         }
-        advanceUntil("failed final reacquisition restoration", 30_000) {
+        advanceUntil("failed final reacquisition restoration", 50_000) {
             statusShown("Best candidate did not reacquire; restored")
         }
         assertNull("failed final reacquisition clears transient marker", graph.sweepPositionMhz)
