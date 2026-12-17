@@ -175,7 +175,7 @@ internal class OpticalLatencyOverlay(
 
     // Choreographer schedules one update per display vsync, so the readout follows the
     // device's actual refresh rate instead of polling at a fixed interval.
-    private val elapsedTimerFrameCallback = Choreographer.FrameCallback {
+    private val elapsedTimerFrameCallback: Choreographer.FrameCallback = Choreographer.FrameCallback {
         if (!target.isRunning) return@FrameCallback
         updateElapsedTimeText()
         Choreographer.getInstance().postFrameCallback(elapsedTimerFrameCallback)
