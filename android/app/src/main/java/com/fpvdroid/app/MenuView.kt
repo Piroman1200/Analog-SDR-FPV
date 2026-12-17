@@ -863,10 +863,10 @@ class MenuView(ctx: Context, private val s: Settings, private val on: Listener) 
         stats.setLineSpacing(dp(3f), 1f)
         p.addView(stats, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dpi(12f) })
         p.addView(divider(context))
-        val export = PillButton(context, "Capture diagnostics (10 s)").sized(dpi(220f)).apply {
+        val export = PillButton(context, "Capture diagnostics (5 s)").sized(dpi(220f)).apply {
             setOnClickListener { on.onDiagnosticsExport() }
         }
-        p.addView(SettingRow(context, "Diagnostic capture", "Starts a new ten-second capture when pressed; no pre-trigger history. Saves one verified ZIP in public Downloads with timestamped radio/fusion/latency telemetry and bounded framed packed dongle Bank.data records (not decoded video or legacy .cs16 IQ).", export))
+        p.addView(SettingRow(context, "Diagnostic capture", "Starts a new five-second capture when pressed; no pre-trigger history. Saves timestamped radio/fusion/latency telemetry and bounded framed packed dongle Bank.data records (not decoded video or legacy .cs16 IQ).", export))
         return p
     }
 
