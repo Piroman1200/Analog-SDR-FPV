@@ -101,7 +101,7 @@ internal object DiagnosticZipExporter {
             .put("dongle_raw_last_sample_steady_ns", rawSummary.optLong("last_sample_steady_ns"))
             .put("dongle_raw_lossless", rawSummary.optBoolean("lossless", false) &&
                 droppedBanks == 0L && droppedBytes == 0L && sequenceGaps == 0L)
-            .put("diagnostic_stage_timing", "decoder A/B, fusion process and frame-output assembly/sink; count, average, worst, approximate histogram P95 and last CPU core; collected only while recording")
+            .put("diagnostic_stage_timing", "watch DSP/demod bank handling, decoder A/B, fusion process and frame-output assembly/sink; count, average, worst, approximate histogram P95 and last CPU core; collected only while recording")
             .put("diagnostic_environment_sampling_interval_ms", 1000)
             .put("diagnostic_environment_fields", "per-core current frequency where readable; Android thermal severity; raw thermal-zone values with driver-defined units; unavailable fields are null")
             .put("unavailable_diagnostic_metrics", org.json.JSONArray(listOf("per-core frequency history beyond 1-second samples", "GPU clock and temperature", "raw output-frame samples", "per-field event timeline beyond timestamped status snapshots", "native source-build Git SHA")))
