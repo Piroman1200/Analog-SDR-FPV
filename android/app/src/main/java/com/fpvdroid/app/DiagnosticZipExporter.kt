@@ -37,7 +37,7 @@ internal object DiagnosticZipExporter {
         val fiveSecondMode = snapshot.mode == DiagnosticCaptureMode.FIVE_SECONDS
         val rawCapacityBytes = if (fiveSecondMode)
             40_000_000L * 8L * 5L + 24_415L * 64L + 32L * 1024L * 1024L
-        else 24L * 1024L * 1024L + 384L * 64L
+        else 24L * 1024L * 1024L + 385L * 64L
         val requiredStorageBytes = rawCapacityBytes * 2L + 128L * 1024L * 1024L
         val files = JSONObject()
             .put("telemetry.jsonl", telemetryBytes.size)
