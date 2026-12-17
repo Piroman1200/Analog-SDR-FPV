@@ -200,7 +200,7 @@ internal object DiagnosticsSession {
                 if (storagePreflight && (mode == DiagnosticCaptureMode.TWENTY_FOUR_MIB ||
                     durationNanos == DiagnosticsCapture.DURATION_NANOS)) {
                     val rawCapacityBytes = if (mode == DiagnosticCaptureMode.TWENTY_FOUR_MIB)
-                        24L * 1024L * 1024L + 384L * 64L
+                        24L * 1024L * 1024L + 385L * 64L
                     else 40_000_000L * 8L * 5L + 24_415L * 64L + 32L * 1024L * 1024L
                     // Raw staging and the final ZIP coexist until publication completes. Require
                     // space for both even when cache and Downloads share one underlying volume.
