@@ -93,7 +93,7 @@ bool characterizes_transitions() {
                        m.settled_ms > m.departure_ms && m.contrast > 100;
   Scene noisy;
   noisy.dark = 100;
-  noisy.light = 112;
+  noisy.light = 108;
   noisy.noise = 2.5;
   const Run low = run(noisy);
   const bool low_ok = low.accepted && low.s.first_pixel.latest.valid &&
