@@ -8,6 +8,7 @@
 #include <sstream>
 #include <stdexcept>
 #include <cstdio>
+#include <new>
 #if defined(__linux__)
 #include <sys/resource.h>
 #endif
