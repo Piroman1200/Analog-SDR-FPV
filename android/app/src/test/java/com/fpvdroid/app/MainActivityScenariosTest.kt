@@ -20,7 +20,6 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
-import org.robolectric.shadows.ShadowSystemClock
 import java.time.Duration
 import kotlin.math.abs
 
@@ -86,12 +85,13 @@ class MainActivityScenariosTest : AppHarness() {
         val preview = fake.last("setPreview")
         advance(500)
         assertEquals(preview, fake.last("setPreview"))
-        // The harness advances the main looper, but SystemClock.elapsedRealtime has its own
-        // Robolectric shadow clock. Advance by one millisecond without advancing unrelated display/watchdog callbacks.
-        ShadowSystemClock.advanceBy(Duration.ofMillis(1))
-        // Robolectric does not generate display vsyncs automatically. Drive the scheduled
-        // frame callback explicitly after advancing elapsedRealtime, as a display frame would.
+        // Robolectric does not generate display vsyncs automatically. Move the timer's
+        // monotonic start point rather than advancing the global shadow clock: advancing it
+        // would also dispatch unrelated target/watchdog callbacks in this scenario.
         val overlay = actionGroup.parent as OpticalLatencyOverlay
+        val startedAt = OpticalLatencyOverlay::class.java
+            .getDeclaredField("runStartedElapsedRealtimeMs").apply { isAccessible = true }
+        startedAt.setLong(overlay, android.os.SystemClock.elapsedRealtime() - 500L)
         val timerCallback = OpticalLatencyOverlay::class.java
             .getDeclaredField("elapsedTimerFrameCallback").apply { isAccessible = true }
             .get(overlay) as android.view.Choreographer.FrameCallback
