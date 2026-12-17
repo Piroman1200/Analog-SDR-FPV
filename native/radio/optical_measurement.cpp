@@ -229,7 +229,7 @@ void OpticalMeasurement::analyze(OpticalCorrelationResult &first, OpticalCorrela
         if (_start[k] <= 0) continue;
         const double dt = _start[k] - at;
         if (dt > 0.12) break;
-        if (dt >= -0.10 && dt < -0.025) before_values.push_back(value[k]);
+        if (dt >= -0.06 && dt < -0.02) before_values.push_back(value[k]);
         if (dt >= 0.08) after_values.push_back(value[k]);
       }
       if (before_values.size() < 2 || after_values.size() < 2) continue;
