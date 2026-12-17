@@ -339,11 +339,9 @@ void Radio::close() {
 void Radio::on_bank(const uint8_t *b, size_t n, const wsdr::BankMeta &m) {
   const bool trace = _line_capture_enabled.load(std::memory_order_acquire);
   PipelineTiming timing;
-  if (trace) {
-    timing.bank_sequence = m.seq;
-    timing.bank_generation = m.gen;
-    timing.bank_callback_ns = steady_now_ns();
-  }
+  timing.bank_sequence = m.seq;
+  timing.bank_generation = m.gen;
+  if (trace) timing.bank_callback_ns = steady_now_ns();
   const double now = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
   // when its last sample was taken: now, less the adapter's own shipping time (the USB transfer is not counted)
   const double t_sampled = now - m.end_us * 1e-6;
