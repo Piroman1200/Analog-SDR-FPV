@@ -21,6 +21,7 @@ struct DemodBlock {
   std::vector<float> d;          // discriminator output
   bool gap = false;              // the stream lost samples before this block (a restart, a dropped bank)
   double t_sampled = 0;          // when its last sample was taken (steady clock, s; 0: not known)
+  PipelineTiming pipeline_timing{};  // opt-in host timing for the bank/block that produced this discriminator block
 };
 
 // The DSP thread fills blocks and push()es them, the decode thread pop()s and decodes them. A decoder that falls
