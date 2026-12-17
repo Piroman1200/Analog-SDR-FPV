@@ -217,6 +217,7 @@ private:
     double fs, centre_hz, shift_hz;
     double t_sampled;  // when its last sample was taken (steady clock, s): it came in, less the adapter's shipping
     double gain_db;    // the gain the chip took it at (wifi-sdr's stamp, BankMeta::gain_db; < 0: not known)
+    PipelineTiming pipeline_timing{};
     // It is of the stream tuned to hz at `rate`: not one from before the retune, or the change of rate.
     bool tuned_to(double hz, double rate) const { return std::fabs(centre_hz + shift_hz - hz) <= 1e3 && fs == rate; }
   };
@@ -252,8 +253,8 @@ private:
   bool snr_due(int64_t t_ms) const;
   void measure_snr(const std::vector<cf> &iq, double fs, double shift_hz, int64_t t_ms);
   void note_combiner(double fs, int64_t t_ms);
-  void demod_for_decoder(bool gap, double t_sampled);
-  void demod_for_fusion_decoders(bool gap, double t_sampled);
+  void demod_for_decoder(bool gap, const Bank &bank);
+  void demod_for_fusion_decoders(bool gap, const Bank &bank);
 
   // the steps of a scan or a sweep (_steps), each a retune
   void start_steps(std::vector<double> plan);
