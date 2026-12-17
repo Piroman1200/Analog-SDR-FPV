@@ -649,8 +649,11 @@ internal class OpticalLatencyOverlay(
             val layer = canvas.saveLayer(0f, 0f, w, h, null)
             canvas.drawColor(if (white) Color.WHITE else Color.BLACK)
             // Increase both limiting dimensions by 25% while preserving the 16:9 feed aspect ratio.
-            val iw = min(w * 0.375f, h * 0.575f)
-            val ih = iw * 9f / 16f
+            // Use the same integer geometry as MainActivity.setPreview: the native preview API
+            // accepts pixel coordinates, while Canvas accepts floats. Matching the truncation
+            // here keeps the transparent aperture and SurfaceView bounds pixel-aligned.
+            val iw = min(w * 0.375f, h * 0.575f).toInt().toFloat()
+            val ih = (iw * 9f / 16f).toInt().toFloat()
             val margin = dp(16)
             inset.set(margin.toFloat(), h - margin - ih, margin + iw, h - margin)
             canvas.drawRoundRect(inset, dp(8).toFloat(), dp(8).toFloat(), clear)
