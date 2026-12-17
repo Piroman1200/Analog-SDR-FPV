@@ -39,12 +39,18 @@ public:
   // DSP thread. A full queue loses its oldest block. That is not a hole for FrameGate to hide: a decoder that
   // falls behind loses blocks many times a second (a hot phone, a weak signal), and hiding a frame for each
   // would freeze the picture. A stream gap the lost block carried moves on to the block after it.
-  void push(DemodBlock &&b) {
-    _q.push(std::move(b), [this](DemodBlock &lost, DemodBlock &next) {
+  template <class OnDrop>
+  void push(DemodBlock &&b, OnDrop &&on_drop) {
+    _q.push(std::move(b), [this, &on_drop](DemodBlock &lost, DemodBlock &next) {
       next.gap |= lost.gap;
+      on_drop(lost);
       _pool.give(std::move(lost.d));
     });
   }
+  void push(DemodBlock &&b) {
+    push(std::move(b), [](const DemodBlock &) {});
+  }
+  size_t size() const { return _q.size(); }
   // Decode thread: the oldest block, waiting up to wait_ms for one (or for wake() with stop set). False: none.
   bool pop(DemodBlock &out, int wait_ms, const std::atomic<bool> &stop) { return _q.pop(out, wait_ms, stop); }
   // Decode thread: a decoded block's buffer, for blank().

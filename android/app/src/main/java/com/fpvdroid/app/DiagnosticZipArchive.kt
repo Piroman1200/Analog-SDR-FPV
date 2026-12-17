@@ -29,6 +29,24 @@ internal object DiagnosticZipArchive {
         "README.txt" to readme,
     ))
 
+    fun write(
+        output: OutputStream,
+        manifest: ByteArray,
+        telemetry: ByteArray,
+        dongleOutput: java.io.File,
+        readme: ByteArray,
+    ) {
+        ZipOutputStream(BufferedOutputStream(output)).use { zip ->
+            put(zip, "manifest.json", manifest)
+            put(zip, "telemetry.jsonl", telemetry)
+            zip.putNextEntry(ZipEntry("dongle-output.bin"))
+            dongleOutput.inputStream().buffered(1024 * 1024).use { input -> input.copyTo(zip, 1024 * 1024) }
+            zip.closeEntry()
+            put(zip, "README.txt", readme)
+            zip.finish()
+        }
+    }
+
     /** Shared ZIP writer for diagnostic and optical-latency archives. */
     fun writeEntries(output: OutputStream, entries: Map<String, ByteArray>) {
         require(entries.isNotEmpty())

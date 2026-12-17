@@ -12,6 +12,7 @@ import org.junit.Test
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.IOException
+import java.io.File
 import java.util.zip.CRC32
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
@@ -132,6 +133,28 @@ class DiagnosticZipArchiveTest {
         assertTrue(telemetry.contentEquals(entries.getValue("telemetry.jsonl")))
         assertTrue(dongle.contentEquals(entries.getValue("dongle-output.bin")))
         assertTrue(readme.contentEquals(entries.getValue("README.txt")))
+    }
+
+    @Test
+    fun streamsRawCaptureFileIntoArchiveWithoutMaterializingItAsAByteArray() {
+        val telemetry = """{"elapsed_realtime_ns":123}""".toByteArray()
+        val dongle = ByteArray(256 * 1024) { (it and 0xff).toByte() }
+        val readme = "diagnostic readme".toByteArray()
+        val rawFile = File.createTempFile("diagnostic-raw", ".bin")
+        try {
+            rawFile.writeBytes(dongle)
+            val manifest = manifestFor(telemetry, dongle, readme)
+            val output = ByteArrayOutputStream()
+            DiagnosticZipArchive.write(output, manifest, telemetry, rawFile, readme)
+            DiagnosticZipArchive.verify(ByteArrayInputStream(output.toByteArray()))
+            val extracted = java.util.zip.ZipInputStream(ByteArrayInputStream(output.toByteArray())).use { zip ->
+                while (zip.nextEntry?.name != "dongle-output.bin") { }
+                zip.readBytes()
+            }
+            assertTrue(dongle.contentEquals(extracted))
+        } finally {
+            rawFile.delete()
+        }
     }
 
     @Test
@@ -293,14 +316,15 @@ class DiagnosticsSessionLifecycleTest {
             diagnosticStart = { starts.incrementAndGet(); true },
             status = { "{}" },
             latency = { "{}" },
-            diagnosticFinish = { finishes.incrementAndGet(); byteArrayOf(1, 2, 3) },
+            diagnosticFinish = { path -> finishes.incrementAndGet(); if (path.isNotEmpty()) File(path).writeBytes(byteArrayOf(1, 2, 3)); 3L },
+            diagnosticSummary = { """{"sample_count":3,"actual_sample_duration_ns":10000000000,"payload_bytes":3,"framed_bytes":3,"lossless":true}""" },
             droppedBanks = { 0L },
             droppedBytes = { 0L },
             sequenceGaps = { 0L },
             log = {},
             durationNanos = 1L,
             pollIntervalMillis = 5L,
-            publishArchive = { _, _, _, _, _ -> publishes.incrementAndGet(); completed.countDown(); "test.zip" },
+            publishArchive = { _, rawFile, rawSummary, _, _, _ -> assertEquals(3L, rawFile.length()); assertTrue(rawSummary.contains("sample_count")); publishes.incrementAndGet(); completed.countDown(); "test.zip" },
             elapsedRealtimeNanos = { testClock.getAndAdd(50_000_000L) },
         ))
 
@@ -312,14 +336,15 @@ class DiagnosticsSessionLifecycleTest {
             diagnosticStart = { starts.incrementAndGet(); true },
             status = { "{}" },
             latency = { "{}" },
-            diagnosticFinish = { finishes.incrementAndGet(); byteArrayOf() },
+            diagnosticFinish = { path -> finishes.incrementAndGet(); if (path.isNotEmpty()) File(path).writeBytes(byteArrayOf()); 0L },
+            diagnosticSummary = { "{}" },
             droppedBanks = { 0L },
             droppedBytes = { 0L },
             sequenceGaps = { 0L },
             log = {},
             durationNanos = 120_000_000L,
             pollIntervalMillis = 5L,
-            publishArchive = { _, _, _, _, _ -> publishes.incrementAndGet(); "unexpected.zip" },
+            publishArchive = { _, _, _, _, _, _ -> publishes.incrementAndGet(); "unexpected.zip" },
         ))
 
         assertTrue("the original capture should finish", completed.await(5, TimeUnit.SECONDS))

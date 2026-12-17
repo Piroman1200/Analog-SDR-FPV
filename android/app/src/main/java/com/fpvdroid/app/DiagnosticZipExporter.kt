@@ -8,6 +8,8 @@ import android.os.Environment
 import android.provider.MediaStore
 import org.json.JSONObject
 import java.io.IOException
+import java.io.File
+import java.security.MessageDigest
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -17,22 +19,24 @@ internal object DiagnosticZipExporter {
     fun export(
         context: Context,
         snapshot: DiagnosticsCapture.Snapshot,
-        dongleOutput: ByteArray,
+        dongleOutput: File,
+        rawSummaryJson: String,
         droppedBanks: Long,
         droppedBytes: Long,
         sequenceGaps: Long,
         internalTelemetryPath: String? = null,
     ): String {
+        val rawSummary = JSONObject(rawSummaryJson)
         val stamp = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US)
             .format(Date(snapshot.startWallClockMs))
         val filename = "SDR-FPV-diagnostic-$stamp.zip"
         val telemetry = snapshot.telemetryJsonl +
-            summaryLine(snapshot, droppedBanks, droppedBytes, sequenceGaps, dongleOutput.size)
+            summaryLine(snapshot, droppedBanks, droppedBytes, sequenceGaps, dongleOutput.length(), rawSummary)
         val telemetryBytes = telemetry.toByteArray(Charsets.UTF_8)
         val readmeBytes = readme.toByteArray(Charsets.UTF_8)
         val files = JSONObject()
             .put("telemetry.jsonl", telemetryBytes.size)
-            .put("dongle-output.bin", dongleOutput.size)
+            .put("dongle-output.bin", dongleOutput.length())
             .put("README.txt", readmeBytes.size)
 
         val manifest = JSONObject()
@@ -46,6 +50,13 @@ internal object DiagnosticZipExporter {
             .put("device_model", Build.MODEL)
             .put("android_release", Build.VERSION.RELEASE)
             .put("android_sdk", Build.VERSION.SDK_INT)
+            .put("build_fingerprint", Build.FINGERPRINT)
+            .put("board", Build.BOARD)
+            .put("hardware", Build.HARDWARE)
+            .put("bootloader", Build.BOOTLOADER)
+            .put("supported_abis", org.json.JSONArray(Build.SUPPORTED_ABIS.toList()))
+            .put("build_type", if ((context.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0) "debug" else "release")
+            .put("git_commit_sha", JSONObject.NULL)
             .put("capture_trigger", "user_button_press")
             .put("telemetry_buffering", "in-memory for the complete ten-second window; persisted to app-private internal storage after capture")
             .put("internal_telemetry_path", internalTelemetryPath ?: JSONObject.NULL)
@@ -60,25 +71,46 @@ internal object DiagnosticZipExporter {
             .put("telemetry_clock", "Android SystemClock.elapsedRealtimeNanos; monotonic nanoseconds")
             .put("dongle_clock", "C++ std::chrono::steady_clock; monotonic nanoseconds in its own clock domain")
             .put("telemetry_schema", "JSONL: one timestamped status/latency sample per line, plus one capture summary event")
-            .put("dongle_output_format", "SDFP v1 framed packed Bank.data records; little-endian 64-byte header followed by payload")
+            .put("dongle_output_format", "SDFP v2 framed packed Bank.data records; little-endian 64-byte header followed by payload")
             .put("dongle_output_header", JSONObject()
                 .put("magic_ascii", "SDFP")
-                .put("version", 1)
+                .put("version", 2)
                 .put("header_bytes", 64)
-                .put("fields", "magic:u32,version:u16,header_bytes:u16,payload_bytes:u32,generation:u32,sequence:u64,sampled_steady_ns:i64,sample_rate_hz:f64,hardware_centre_hz:f64,carrier_shift_hz:f64,gain_db:f32,flags:u32")
-                .put("flags", JSONObject().put("bit_0", "generation or sequence discontinuity from previous saved bank")))
+                .put("fields", "magic:u32,version:u16,header_bytes:u16,payload_bytes:u32,generation:u32,sequence:u64,first_sample_steady_ns:i64,sample_rate_hz:f64,hardware_centre_hz:f64,carrier_shift_hz:f64,gain_db:f32,flags:u32")
+                .put("flags", JSONObject().put("bit_0", "generation or sequence discontinuity from previous saved bank")
+                .put("bit_1", "sample-time discontinuity beyond the 1 us timestamp tolerance")))
             .put("telemetry_sample_count", snapshot.sampleCount)
             .put("telemetry_dropped_samples", snapshot.droppedSamples)
             .put("dongle_bank_drop_count", droppedBanks)
             .put("dongle_bank_dropped_bytes", droppedBytes)
-            .put("dongle_raw_output_limit_bytes", 8 * 1024 * 1024)
-            .put("dongle_producer_queue_slots", 16)
-            .put("dongle_producer_slot_bytes", 512 * 1024)
+            .put("dongle_raw_staging", "complete ten-second capture preallocated in native RAM; no disk writes during capture; background dump after capture")
+            .put("dongle_raw_capacity_bytes", 40_000_000L * 8L * 10L + 48_829L * 64L + 32L * 1024L * 1024L)
+            .put("dongle_memory_safety_margin_bytes", 256L * 1024L * 1024L)
+            .put("required_storage_bytes_raw_plus_zip", (40_000_000L * 8L * 10L + 48_829L * 64L + 32L * 1024L * 1024L) * 2L + 128L * 1024L * 1024L)
+            .put("dongle_raw_sha256", sha256(dongleOutput))
+            .put("dongle_raw_capture_summary", rawSummary)
+            .put("dongle_raw_sample_count", rawSummary.optLong("sample_count"))
+            .put("dongle_raw_actual_sample_duration_ns", rawSummary.optLong("actual_sample_duration_ns"))
+            .put("dongle_raw_sample_time_gaps", rawSummary.optLong("sample_time_gaps"))
+            .put("dongle_raw_payload_bytes", rawSummary.optLong("payload_bytes"))
+            .put("dongle_raw_framed_bytes", rawSummary.optLong("framed_bytes"))
+            .put("dongle_raw_record_count", rawSummary.optLong("record_count"))
+            .put("dongle_raw_payload_integrity_valid", rawSummary.optBoolean("payload_integrity_valid", false))
+            .put("dongle_raw_framing_integrity_valid", rawSummary.optBoolean("framing_integrity_valid", false))
+            .put("dongle_raw_first_sample_steady_ns", rawSummary.optLong("first_sample_steady_ns"))
+            .put("dongle_raw_last_sample_steady_ns", rawSummary.optLong("last_sample_steady_ns"))
+            .put("dongle_raw_lossless", rawSummary.optBoolean("lossless", false) &&
+                droppedBanks == 0L && droppedBytes == 0L && sequenceGaps == 0L)
+            .put("diagnostic_stage_timing", "watch DSP/demod bank handling, decoder A/B, fusion process and frame-output assembly/sink; count, average, worst, approximate histogram P95 and last CPU core; collected only while recording")
+            .put("diagnostic_environment_sampling_interval_ms", 1000)
+            .put("diagnostic_environment_fields", "per-core current frequency where readable; Android thermal severity; raw thermal-zone values with driver-defined units; unavailable fields are null")
+            .put("unavailable_diagnostic_metrics", org.json.JSONArray(listOf("per-core frequency history beyond 1-second samples", "GPU clock and temperature", "raw output-frame samples", "per-field event timeline beyond timestamped status snapshots", "native source-build Git SHA")))
             .put("dongle_sequence_gap_count", sequenceGaps)
-            .put("dongle_output_bytes", dongleOutput.size)
-            .put("dongle_output_truncated", droppedBanks > 0 || droppedBytes > 0 || sequenceGaps > 0)
+            .put("dongle_output_bytes", dongleOutput.length())
+            .put("dongle_output_truncated", !rawSummary.optBoolean("lossless", false) ||
+                droppedBanks > 0 || droppedBytes > 0 || sequenceGaps > 0)
             .put("files", files)
-            .put("limitations", "Binary contains packed Bank.data at the radio stream boundary, not raw USB transfer framing. The preallocated producer queue has 16 slots of 512 KiB; the writer output is capped at 8 MiB. Whole-bank queue/budget drops, exact omitted byte counts and sequence discontinuities are counted. USB, DSP, decoder, fusion and render counters are included where exposed by status telemetry. Optical loopback measurements remain separate from internal pipeline timing.")
+            .put("limitations", "Binary contains packed Bank.data at the radio stream boundary, not raw USB transfer framing. The RTL8812BU exposes two spatial RX paths packed into one 64-bit sample word; they are not independent tuners. Raw data is staged in preallocated RAM for the full ten-second interval, then dumped by the diagnostics worker. Any rejected bank, sequence gap or short capture is reported and the recording must not be described as lossless.")
 
         // Include the manifest's own final byte size. Iterate because adding the size field can change digit count.
         var manifestBytes = manifest.toString(2).toByteArray(Charsets.UTF_8)
@@ -121,6 +153,19 @@ internal object DiagnosticZipExporter {
         return "Downloads/$result"
     }
 
+    private fun sha256(file: File): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        file.inputStream().buffered(1024 * 1024).use { input ->
+            val buffer = ByteArray(1024 * 1024)
+            while (true) {
+                val count = input.read(buffer)
+                if (count < 0) break
+                if (count > 0) digest.update(buffer, 0, count)
+            }
+        }
+        return digest.digest().joinToString("") { "%02x".format(it) }
+    }
+
     private fun pruneOldCaptures(context: Context, keep: Int) {
         val resolver = context.contentResolver
         val ids = mutableListOf<Long>()
@@ -143,7 +188,8 @@ internal object DiagnosticZipExporter {
         droppedBanks: Long,
         droppedBytes: Long,
         sequenceGaps: Long,
-        binaryBytes: Int,
+        binaryBytes: Long,
+        rawSummary: JSONObject,
     ): String = JSONObject()
         .put("event", "diagnostic_capture_summary")
         .put("elapsed_realtime_start_ns", snapshot.startElapsedRealtimeNs)
@@ -154,20 +200,26 @@ internal object DiagnosticZipExporter {
         .put("dongle_bank_dropped_bytes", droppedBytes)
         .put("dongle_sequence_gap_count", sequenceGaps)
         .put("dongle_output_bytes", binaryBytes)
-        .put("dongle_output_truncated", droppedBanks > 0 || droppedBytes > 0 || sequenceGaps > 0)
+        .put("dongle_raw_sample_count", rawSummary.optLong("sample_count"))
+        .put("dongle_raw_actual_sample_duration_ns", rawSummary.optLong("actual_sample_duration_ns"))
+        .put("dongle_raw_record_count", rawSummary.optLong("record_count"))
+        .put("dongle_raw_sample_time_gaps", rawSummary.optLong("sample_time_gaps"))
+        .put("dongle_output_truncated", !rawSummary.optBoolean("lossless", false) ||
+            droppedBanks > 0 || droppedBytes > 0 || sequenceGaps > 0)
         .toString() + "\n"
 
     private val readme = """
         fpvDROID ten-second diagnostic capture
 
         Contents
-        - manifest.json: schema, device/build metadata, capture interval, file sizes and drop counts.
-        - telemetry.jsonl: one JSON object per status/latency sample, timestamped with Android elapsedRealtimeNanos,
-          followed by a diagnostic_capture_summary event.
-        - dongle-output.bin: consecutive SDFP v1 records. Each record starts with a 64-byte little-endian
-          header: magic "SDFP", version, header length, payload length, stream generation, bank sequence,
-          sampled std::chrono::steady_clock timestamp, sample rate, hardware centre, carrier shift, gain and
-          flags (bit 0 marks a generation/sequence discontinuity). The header is followed by exact packed
+        - manifest.json: schema, device/build metadata, exact raw sample count and sample-time coverage, payload/framed byte counts, SHA-256, integrity checks and drop counts.
+        - telemetry.jsonl: timestamped status/latency snapshots at 100 ms cadence, with per-stage and per-line timing,
+          queue/drop counters, render metrics and once-per-second CPU-frequency/thermal observations, followed
+          by a diagnostic_capture_summary event.
+        - dongle-output.bin: consecutive SDFP v2 records. Each record starts with a 64-byte little-endian
+          header: magic "SDFP", version 2, header length, payload length, stream generation, bank sequence,
+          first-retained-sample std::chrono::steady_clock timestamp, sample rate, hardware centre, carrier shift, gain and
+          flags (bit 0 marks a generation/sequence discontinuity; bit 1 marks a sample-time discontinuity). The header is followed by exact packed
           Bank.data bytes.
         - README.txt: this document.
 
@@ -175,16 +227,29 @@ internal object DiagnosticZipExporter {
         The complete telemetry JSONL is also buffered in RAM for the entire ten-second capture, then atomically saved and read-back verified in app-private internal storage under files/diagnostics/. The ten newest internal telemetry snapshots are retained.
 
         Capture starts at the user's button press; no pre-trigger rolling history is included. The native
-        capture compares each bank's sampled timestamp with the trigger timestamp to exclude in-flight
-        pre-trigger data. Telemetry continues for ten seconds. The native producer uses 16 preallocated
-        512 KiB SPSC slots; a dedicated writer drains them into an 8 MiB bounded output. Whole banks that
-        do not fit are omitted and counted in manifest.json and the final JSONL summary. Sequence and
-        generation fields allow consumers to detect discontinuities.
+        capture clips sample-aligned bank payloads to the ten-second monotonic-time window. The RTL8812BU
+        stream format carries 8 bytes per sample (both spatial receive paths packed into one word), with
+        8192 samples per 64 KiB bank and a maximum 40 MS/s rate. The resulting raw-payload upper bound is
+        3.2 GB for ten seconds; framed bank headers and a 32 MiB metadata margin are added to the reserved
+        capacity. Before capture, native code checks MemAvailable and reserves the full capacity plus a
+        256 MiB safety margin. If that cannot be done, capture is rejected before it starts.
+        
+        The complete raw capture remains in preallocated RAM throughout the interval. No raw file writes,
+        compression, checksumming or writer-thread draining occur while the receiver is running. After the
+        ten-second interval, the diagnostics worker writes the buffer to a temporary file, atomically
+        renames it, hashes it and streams it into the ZIP. There is no fixed raw-byte cap. Bank sequence and
+        generation discontinuities, malformed bank sizes and any capacity overflow are counted; any
+        nonzero loss means the capture is incomplete and must not be labelled lossless.
 
         This is packed dongle output at the radio stream boundary, not raw USB transfer packets and not the
-        legacy unpacked .cs16 IQ format. USB/DSP/fusion/render counters are included where available in
-        status telemetry. Android elapsedRealtimeNanos and native steady_clock are distinct clock domains.
-        Internal capture-to-display timing is not end-to-end optical latency.
+        legacy unpacked .cs16 IQ format. The raw file SHA-256 is recorded in manifest.json. The status snapshots
+        include stream, DSP/decode, fusion queue/overflow, row/field/contribution and frame-gate counters;
+        render submissions/swaps and end-to-end latency are captured separately. Per-stage decoder A/B block, decoder A/B line handoff, fusion and frame-output timings include count, average,
+        worst, approximate histogram P95 and last observed CPU core. Queue state includes capacity, sampled
+        average depth and high-water marks for the bank-to-DSP, DSP-to-decoder and fusion A/B queues. Once-per-second environment samples include per-core frequency and thermal data
+        where the OS exposes them. Unsupported fields are explicitly listed in the manifest. Android
+        elapsedRealtimeNanos and native steady_clock are distinct clock domains. Internal capture-to-display
+        timing is not end-to-end optical latency.
     """.trimIndent() + "\n"
 
 }

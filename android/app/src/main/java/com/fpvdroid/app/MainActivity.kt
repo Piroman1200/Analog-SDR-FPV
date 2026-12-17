@@ -485,6 +485,7 @@ class MainActivity : Activity(), MenuView.Listener, UsbLink.Events {
             status = engine::status,
             latency = engine::latency,
             diagnosticFinish = engine::diagnosticFinish,
+            diagnosticSummary = engine::diagnosticSummary,
             droppedBanks = engine::diagnosticDropped,
             droppedBytes = engine::diagnosticDroppedBytes,
             sequenceGaps = engine::diagnosticSequenceGaps,

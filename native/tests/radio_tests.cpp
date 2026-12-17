@@ -22,6 +22,7 @@
 #include "blind_spot_repair.h"
 #include "combine.h"
 #include "decode_queue.h"
+#include "diagnostic_metrics.h"
 #include "decoder_helps.h"
 #include "fallback_policy.h"
 #include "frame_gate.h"
@@ -528,6 +529,21 @@ static void queue_full_loses_the_oldest_and_keeps_its_gap() {
   CHECK(q.dropped() == 0);
   q.clear();
   CHECK(!q.pop(b, 1, stop));
+}
+
+static void queue_drop_callback_identifies_the_lost_decoder_path() {
+  DecodeQueue q;
+  std::size_t dropped_a = 0, dropped_b = 0;
+  for (size_t i = 0; i <= DecodeQueue::kCap; ++i) {
+    DemodBlock b = block(q, static_cast<float>(i));
+    b.fusion_path = static_cast<uint8_t>(i % 2);
+    q.push(std::move(b), [&](const DemodBlock &lost) {
+      if (lost.fusion_path == 0) ++dropped_a;
+      else ++dropped_b;
+    });
+  }
+  CHECK(q.dropped() == 1);
+  CHECK(dropped_a + dropped_b == 1);
 }
 
 static void queue_buffers_go_round() {
@@ -1392,11 +1408,156 @@ static void decoder_helps_not_by_other_names() {
   }
 }
 
+static void diagnostic_memory_preflight_requires_a_process_scoped_budget() {
+  constexpr uint64_t unlimited = UINT64_MAX;
+  constexpr uint64_t gib = 1024ULL * 1024ULL * 1024ULL;
+  CHECK(kp::diagnostic_remaining_memory_budget(2 * gib, unlimited, 6 * gib, 2 * gib, 8 * gib) == 4 * gib);
+  CHECK(kp::diagnostic_remaining_memory_budget(2 * gib, 5 * gib, unlimited, 0, 8 * gib) == 3 * gib);
+  CHECK(kp::diagnostic_remaining_memory_budget(2 * gib, unlimited, 3 * gib, 3 * gib, 8 * gib) == 0);
+  CHECK(kp::diagnostic_remaining_memory_budget(2 * gib, unlimited, unlimited, 0, 8 * gib) == 0);
+  CHECK(kp::diagnostic_remaining_memory_budget(2 * gib, 5 * gib, 6 * gib, 4 * gib, 8 * gib) == 2 * gib);
+  CHECK(kp::diagnostic_remaining_memory_budget(6 * gib, 5 * gib, unlimited, 0, 8 * gib) == 0);
+}
+
+static void diagnostic_raw_capture_clips_exact_sample_boundaries() {
+  // Ten samples at 1 GHz occupy [100 ns, 110 ns); the capture window is [103 ns, 107 ns).
+  const auto clipped = diagnostic_clip_sample_window(10, 109, 1.0e9, 103, 107);
+  CHECK(clipped.first_index == 3);
+  CHECK(clipped.end_index == 7);
+
+  const auto full = diagnostic_clip_sample_window(10, 109, 1.0e9, 100, 110);
+  CHECK(full.first_index == 0);
+  CHECK(full.end_index == 10);
+
+  const auto after = diagnostic_clip_sample_window(10, 109, 1.0e9, 111, 120);
+  CHECK(after.first_index == 0);
+  CHECK(after.end_index == 0);
+
+  const auto before = diagnostic_clip_sample_window(10, 109, 1.0e9, 90, 100);
+  CHECK(before.first_index == 0);
+  CHECK(before.end_index == 0);
+}
+
+static void diagnostic_raw_capture_reports_sequence_and_generation_gaps() {
+  const auto next = diagnostic_sequence_gap(4, 100, 4, 101);
+  CHECK(!next.discontinuity && next.missing == 0);
+  const auto skipped = diagnostic_sequence_gap(4, 100, 4, 104);
+  CHECK(skipped.discontinuity && skipped.missing == 3);
+  const auto generation = diagnostic_sequence_gap(4, 100, 5, 101);
+  CHECK(generation.discontinuity && generation.missing == 1);
+  const auto duplicate = diagnostic_sequence_gap(4, 100, 4, 100);
+  CHECK(duplicate.discontinuity && duplicate.missing == 1);
+  const auto regressed = diagnostic_sequence_gap(4, 100, 4, 99);
+  CHECK(regressed.discontinuity && regressed.missing == 1);
+}
+
+static void diagnostic_raw_capture_detects_sample_time_gaps() {
+  CHECK(diagnostic_sample_times_contiguous(100, 25, 125, 25));
+  CHECK(diagnostic_sample_times_contiguous(100, 25, 150, 25)); // one-sample delta is below hardware timestamp resolution
+  CHECK(!diagnostic_sample_times_contiguous(100, 25, 1150, 25)); // >1 us discontinuity
+  CHECK(!diagnostic_sample_times_contiguous(100, 25, 1126, 25)); // duplicate/overlap
+  CHECK(!diagnostic_sample_times_contiguous(100, 0, 125, 25));  // unknown prior period
+  CHECK(diagnostic_raw_bank_size_valid(64 * 1024, 8192, 8));
+  CHECK(!diagnostic_raw_bank_size_valid(64 * 1024 - 8, 8192, 8));
+}
+
+static void diagnostic_sdfp_v2_preserves_packed_sample_words_and_bounds_capacity() {
+  // Each 64-bit word contains both spatial RX paths. The recorder must copy the word verbatim.
+  const std::array<uint8_t, 16> packed_words{
+      0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77, 0x88,
+      0x99, 0xaa, 0xbb, 0xcc, 0xdd, 0xee, 0xf0, 0x0f};
+  std::array<uint8_t, 80> record{};
+  size_t used = 0;
+  CHECK(diagnostic_append_sdfp_v2_record(
+      record.data(), record.size(), used, 7, 42, 123456, 40e6, 5.765e9, 6e6, 12.5f,
+      0, packed_words.data(), packed_words.size()));
+  CHECK(used == record.size());
+  CHECK(record[0] == 'S' && record[1] == 'D' && record[2] == 'F' && record[3] == 'P');
+  CHECK(record[4] == 2 && record[5] == 0);
+  CHECK(record[8] == packed_words.size());
+  CHECK(std::equal(packed_words.begin(), packed_words.end(), record.begin() + 64));
+
+  std::array<uint8_t, 79> too_small{};
+  size_t rejected_used = 0;
+  CHECK(!diagnostic_append_sdfp_v2_record(
+      too_small.data(), too_small.size(), rejected_used, 7, 42, 123456, 40e6, 5.765e9, 6e6, 12.5f,
+      0, packed_words.data(), packed_words.size()));
+  CHECK(rejected_used == 0);
+}
+
+static void diagnostic_sample_window_and_raw_bank_validation() {
+  CHECK(diagnostic_raw_bank_size_valid(64 * 1024, 8192, 8));
+  CHECK(!diagnostic_raw_bank_size_valid(64 * 1024 - 8, 8192, 8));
+  const auto window = diagnostic_clip_sample_window(10, 1900, 10'000'000.0, 1250, 1650);
+  CHECK(window.first_index == 3);
+  CHECK(window.end_index == 7);
+  const auto outside = diagnostic_clip_sample_window(10, 1900, 10'000'000.0, 2100, 2200);
+  CHECK(outside.first_index == outside.end_index);
+  CHECK(diagnostic_sample_times_contiguous(1000, 100, 1102, 100));
+  CHECK(!diagnostic_sample_times_contiguous(1000, 100, 2101, 100));
+}
+
+static void diagnostic_sdfp_v2_record_preserves_payload_and_header() {
+  std::array<uint8_t, 128> destination{};
+  const std::array<uint8_t, 8> payload{0, 1, 2, 3, 4, 5, 6, 7};
+  size_t used = 0;
+  CHECK(diagnostic_append_sdfp_v2_record(destination.data(), destination.size(), used,
+      7, 42, 123456789, 40'000'000.0, 5'760'000'000.0, -1'000'000.0, 12.0f,
+      0, payload.data(), payload.size()));
+  CHECK(used == 72);
+  uint32_t magic = 0;
+  uint16_t version = 0;
+  uint32_t payload_bytes = 0;
+  std::memcpy(&magic, destination.data(), sizeof(magic));
+  std::memcpy(&version, destination.data() + 4, sizeof(version));
+  std::memcpy(&payload_bytes, destination.data() + 8, sizeof(payload_bytes));
+  CHECK(magic == 0x50464453);
+  CHECK(version == 2);
+  CHECK(payload_bytes == payload.size());
+  CHECK(std::memcmp(destination.data() + 64, payload.data(), payload.size()) == 0);
+  CHECK(!diagnostic_append_sdfp_v2_record(destination.data(), destination.size(), used,
+      7, 43, 123456800, 40'000'000.0, 5'760'000'000.0, -1'000'000.0, 12.0f,
+      0, payload.data(), payload.size()));
+}
+
+static void diagnostic_metrics_emit_embeddable_json() {
+  kp::DiagnosticStageTiming timing;
+  const std::string empty = timing.json();
+  CHECK(!empty.empty() && empty.front() == '{' && empty.back() == '}');
+  CHECK(empty.find("\\\"") == std::string::npos);
+  CHECK(empty.find("\"count\":0") != std::string::npos);
+  timing.record(12500, 3);
+  const std::string populated = timing.json();
+  CHECK(populated.find("\"count\":1") != std::string::npos);
+  CHECK(populated.find("\"last_cpu_core\":3") != std::string::npos);
+  CHECK(populated.find("\\\"") == std::string::npos);
+
+  kp::DiagnosticQueueStats queue;
+  queue.observe(2);
+  queue.observe(6);
+  const std::string queue_json = queue.json(16);
+  CHECK(queue_json.find("\"capacity\":16") != std::string::npos);
+  CHECK(queue_json.find("\"samples\":2") != std::string::npos);
+  CHECK(queue_json.find("\"current_depth\":6") != std::string::npos);
+  CHECK(queue_json.find("\"current_depth\":6") != std::string::npos);
+  CHECK(queue_json.find("\"average_depth\":4") != std::string::npos);
+  CHECK(queue_json.find("\"high_water\":6") != std::string::npos);
+  CHECK(queue_json.find("\\\"") == std::string::npos);
+}
+
 int main(int argc, char **argv) {
   if (argc > 1 && std::strcmp(argv[1], "--time") == 0) {
     time_combiner();
     return 0;
   }
+  diagnostic_sample_window_and_raw_bank_validation();
+  diagnostic_sdfp_v2_record_preserves_payload_and_header();
+  diagnostic_metrics_emit_embeddable_json();
+  diagnostic_memory_preflight_requires_a_process_scoped_budget();
+  diagnostic_raw_capture_clips_exact_sample_boundaries();
+  diagnostic_raw_capture_detects_sample_time_gaps();
+  diagnostic_raw_capture_reports_sequence_and_generation_gaps();
+  diagnostic_sdfp_v2_preserves_packed_sample_words_and_bounds_capacity();
   hdz_gain_follows_the_level();
   gain_of_an_hdzero_watch();
   decoder_helps_one_row_each();
@@ -1441,6 +1602,7 @@ int main(int argc, char **argv) {
   fusion_work_notifications_coalesce_without_crossing_generations();
   queue_in_order();
   queue_full_loses_the_oldest_and_keeps_its_gap();
+  queue_drop_callback_identifies_the_lost_decoder_path();
   queue_buffers_go_round();
   queue_pop_gives_up_when_told_to_stop();
   recording_writes_both_paths_then_its_json();

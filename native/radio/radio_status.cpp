@@ -1,5 +1,6 @@
 // fpvDROID radio: what the Radio says of itself: its status and the band picture for the app (polled), and the watch
 // that is on in a line of the log.
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <sstream>
@@ -46,6 +47,7 @@ std::string Radio::status_json() {
   // decode_dropped: lost since open() in the queues after the DSP thread, as the processing falls behind: blocks of
   // demodulated video before the analog decoder, and an HDZero watch's blocks, symbol batches and frames
   const uint64_t decode_dropped = _decq.dropped() + _hdz_lost + (_hdz ? _hdz->lost() : 0);
+  const PictureOpts picture = _picture.load(std::memory_order_relaxed);
   o << "{\"open\":" << (_open ? "true" : "false") << ",\"usb3\":" << (_superspeed ? "true" : "false")
     << ",\"chip\":" << jstr(_chip) << ",\"rx_state\":" << jstr(wsdr::rx_state_name(rs.state))
     << ",\"rx_error\":" << jstr(rs.error) << ",\"last_fault\":" << jstr(rs.last_fault)
@@ -61,7 +63,10 @@ std::string Radio::status_json() {
     << ",\"fallback\":" << (_fb.active() ? "true" : "false") << ",\"dead\":" << (_dead ? "true" : "false")
     << ",\"wedged\":" << (_wedged ? "true" : "false")
     << ",\"offset_tuning\":" << (_offset ? "true" : "false") << ",\"centre_hz\":" << num(rs.centre_hz)
-    << ",\"gain_db\":" << num(_gain.asked_db()) << ",\"gain_auto\":" << (_gain.automatic() ? "true" : "false");
+    << ",\"gain_db\":" << num(_gain.asked_db()) << ",\"gain_auto\":" << (_gain.automatic() ? "true" : "false")
+    << ",\"picture\":{\"comb\":" << (picture.comb ? "true" : "false")
+    << ",\"smooth_lines\":" << (picture.smooth_lines ? "true" : "false")
+    << ",\"strips\":" << (picture.strips ? "true" : "false") << "}";
   if (_mode == Mode::Scan) o << ",\"scan_step\":" << _step.load() << ",\"scan_steps\":" << _plan_n.load();
   // what the watch says of itself, in the same keys whichever system it decodes
   if (_mode == Mode::Watch && _watch_kind == Kind::Hdz) {
@@ -175,6 +180,29 @@ std::string Radio::status_json() {
     << ",\"assembler_last_reject\":" << _fusion_status.assembler.last_reject
     << ",\"frame_gate_forwarded\":" << _fusion_status.frame_gate_forwarded
     << ",\"frame_gate_hidden\":" << _fusion_status.frame_gate_hidden << "}";
+  if (_diagnostic_active.load(std::memory_order_acquire)) {
+    o << ",\"diagnostic_stage_timing\":{"
+      << "\"dsp_demod\":" << _diagnostic_dsp_demod.json()
+      << ",\"decoder_a\":" << _diagnostic_decoder_a.json()
+      << ",\"decoder_b\":" << _diagnostic_decoder_b.json()
+      << ",\"decoder_line_a\":" << _diagnostic_decoder_line_a.json()
+      << ",\"decoder_line_b\":" << _diagnostic_decoder_line_b.json()
+      << ",\"fusion\":" << _diagnostic_fusion.json()
+      << ",\"frame_output\":" << _diagnostic_frame_output.json() << "}"
+      << ",\"diagnostic_queue_state\":{"
+      << "\"bank_to_dsp\":" << _diagnostic_bank_queue.json(_qcap)
+      << ",\"dsp_to_decoder\":" << _diagnostic_decode_queue.json(DecodeQueue::kCap)
+      << ",\"fusion_rows_a\":" << _diagnostic_fusion_queue_a.json(fusion::FusionLineRuntime::kQueueCapacity)
+      << ",\"fusion_rows_b\":" << _diagnostic_fusion_queue_b.json(fusion::FusionLineRuntime::kQueueCapacity)
+      << ",\"bank_queue_dropped\":" << _diagnostic_bank_dropped.load(std::memory_order_relaxed)
+      << ",\"decoder_a_dropped\":" << _diagnostic_decode_dropped_a.load(std::memory_order_relaxed)
+      << ",\"decoder_b_dropped\":" << _diagnostic_decode_dropped_b.load(std::memory_order_relaxed)
+      << ",\"last_bank_drop_ns\":" << _diagnostic_last_bank_drop_ns.load(std::memory_order_relaxed)
+      << ",\"last_decoder_a_drop_ns\":" << _diagnostic_last_decode_drop_a_ns.load(std::memory_order_relaxed)
+      << ",\"last_decoder_b_drop_ns\":" << _diagnostic_last_decode_drop_b_ns.load(std::memory_order_relaxed)
+      << ",\"event_clock\":\"native_steady_clock_epoch_ns\"}";
+
+  }
   o << ",\"test\":" << (_test_result.empty() ? "null" : _test_result);
   o << ",\"pilots\":[";
   const auto &pilots = _pilots.list();
@@ -187,6 +215,50 @@ std::string Radio::status_json() {
   }
   o << "]}";
   return o.str();
+}
+
+std::string Radio::diagnostic_summary_json() const {
+  const int64_t start_ns = _diagnostic_start_ns.load(std::memory_order_relaxed);
+  const int64_t end_ns = _diagnostic_end_ns.load(std::memory_order_relaxed);
+  const int64_t captured_ns = _diagnostic_sample_count > 0
+      ? std::max<int64_t>(0, _diagnostic_last_sample_ns - _diagnostic_first_sample_ns +
+                                 _diagnostic_last_sample_period_ns)
+      : 0;
+  const uint64_t dropped = _diagnostic_dropped.load(std::memory_order_relaxed);
+  const uint64_t dropped_bytes = _diagnostic_dropped_bytes.load(std::memory_order_relaxed);
+  const uint64_t gaps = _diagnostic_sequence_gaps.load(std::memory_order_relaxed);
+  const uint64_t sample_gaps = _diagnostic_sample_gaps;
+  const bool valid_payload = _diagnostic_payload_bytes ==
+      _diagnostic_sample_count * kDiagnosticBytesPerSample;
+  const uint64_t framed_bytes = static_cast<uint64_t>(_diagnostic_size);
+  const bool valid_framing = framed_bytes >= _diagnostic_payload_bytes &&
+      ((framed_bytes - _diagnostic_payload_bytes) % kDiagnosticHeaderBytes) == 0;
+  const uint64_t record_count = valid_framing
+      ? (framed_bytes - _diagnostic_payload_bytes) / kDiagnosticHeaderBytes : 0;
+  const bool lossless = _diagnostic_sample_count > 0 && valid_payload && valid_framing &&
+      dropped == 0 && dropped_bytes == 0 && gaps == 0 && sample_gaps == 0 &&
+      captured_ns >= std::max<int64_t>(0, (end_ns - start_ns) - 1'000'000LL);
+  std::ostringstream out;
+  out << "{\"capture_start_steady_ns\":" << start_ns
+      << ",\"capture_end_steady_ns\":" << end_ns
+      << ",\"requested_duration_ns\":" << std::max<int64_t>(0, end_ns - start_ns)
+      << ",\"first_sample_steady_ns\":" << _diagnostic_first_sample_ns
+      << ",\"last_sample_steady_ns\":" << _diagnostic_last_sample_ns
+      << ",\"last_sample_period_ns\":" << _diagnostic_last_sample_period_ns
+      << ",\"actual_sample_duration_ns\":" << captured_ns
+      << ",\"sample_count\":" << _diagnostic_sample_count
+      << ",\"payload_bytes\":" << _diagnostic_payload_bytes
+      << ",\"framed_bytes\":" << _diagnostic_size
+      << ",\"record_count\":" << record_count
+      << ",\"payload_integrity_valid\":" << (valid_payload ? "true" : "false")
+      << ",\"framing_integrity_valid\":" << (valid_framing ? "true" : "false")
+      << ",\"dropped_banks\":" << dropped
+      << ",\"dropped_bytes\":" << dropped_bytes
+      << ",\"sequence_gaps\":" << gaps
+      << ",\"sample_time_gaps\":" << sample_gaps
+      << ",\"lossless\":" << (lossless ? "true" : "false")
+      << ",\"clock\":\"native_steady_clock_epoch_ns\"}";
+  return out.str();
 }
 
 std::string Radio::spectrum_json(double lo_hz, double hi_hz) {

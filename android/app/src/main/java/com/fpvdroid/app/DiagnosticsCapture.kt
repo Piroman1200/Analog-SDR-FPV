@@ -2,6 +2,12 @@ package com.fpvdroid.app
 
 import org.json.JSONException
 import org.json.JSONObject
+import org.json.JSONArray
+import android.os.Build
+import android.os.PowerManager
+import java.io.File
+import android.os.Environment
+import android.os.StatFs
 
 /**
  * Explicitly triggered ten-second diagnostic session. There is deliberately no rolling history:
@@ -46,7 +52,7 @@ internal class DiagnosticsCapture(
     }
 
     @Synchronized
-    fun record(elapsedRealtimeNanos: Long, statusJson: String, latencyJson: String): Boolean {
+    fun record(elapsedRealtimeNanos: Long, statusJson: String, latencyJson: String, environmentJson: String = "{}"): Boolean {
         val start = startNanos ?: return false
         val end = endNanos ?: return false
         if (elapsedRealtimeNanos < start || elapsedRealtimeNanos > end ||
@@ -59,6 +65,7 @@ internal class DiagnosticsCapture(
                 .put("elapsed_realtime_ns", elapsedRealtimeNanos)
                 .put("status", status)
                 .put("latency", latency)
+                .put("environment", parseTelemetryObject(environmentJson))
                 .toString()
         ).append('\n')
         sampleCount++
@@ -145,14 +152,15 @@ internal object DiagnosticsSession {
         diagnosticStart: () -> Boolean,
         status: () -> String,
         latency: () -> String,
-        diagnosticFinish: () -> ByteArray,
+        diagnosticFinish: (String) -> Long,
+        diagnosticSummary: () -> String,
         droppedBanks: () -> Long,
         droppedBytes: () -> Long,
         sequenceGaps: () -> Long,
         log: (String) -> Unit,
         durationNanos: Long = DiagnosticsCapture.DURATION_NANOS,
         pollIntervalMillis: Long = 100L,
-        publishArchive: ((DiagnosticsCapture.Snapshot, ByteArray, Long, Long, Long) -> String)? = null,
+        publishArchive: ((DiagnosticsCapture.Snapshot, File, String, Long, Long, Long) -> String)? = null,
         elapsedRealtimeNanos: () -> Long = { android.os.SystemClock.elapsedRealtimeNanos() },
     ): Boolean {
         val appContext = context.applicationContext
@@ -167,19 +175,35 @@ internal object DiagnosticsSession {
         val capture = DiagnosticsCapture(durationNanos = durationNanos)
         workHandler.post {
             try {
+                if (durationNanos >= DiagnosticsCapture.DURATION_NANOS) {
+                    val rawCapacityBytes = 40_000_000L * 8L * 10L + 48_829L * 64L + 32L * 1024L * 1024L
+                    // Raw staging and the final ZIP coexist until publication completes. Require
+                    // space for both even when cache and Downloads share one underlying volume.
+                    val requiredStorageBytes = rawCapacityBytes * 2L + 128L * 1024L * 1024L
+                    val cacheAvailable = StatFs(appContext.cacheDir.absolutePath).availableBytes
+                    val downloadsPath = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+                    val downloadsAvailable = StatFs(downloadsPath.absolutePath).availableBytes
+                    if (cacheAvailable < requiredStorageBytes || downloadsAvailable < requiredStorageBytes) {
+                        notifyUser("Insufficient free storage for a complete ten-second diagnostic capture")
+                        finishWorker(thread)
+                        return@post
+                    }
+                }
                 if (!diagnosticStart()) {
-                    notifyUser("Connect the receiver before capturing diagnostics")
+                    notifyUser("Connect the receiver or free memory for the complete ten-second raw capture")
                     finishWorker(thread)
                     return@post
                 }
                 val startNs = elapsedRealtimeNanos()
                 if (!capture.begin(startNs)) {
-                    diagnosticFinish()
+                    diagnosticFinish("")
                     notifyUser("Could not start diagnostic capture")
                     finishWorker(thread)
                     return@post
                 }
                 notifyUser("Capturing diagnostics for 10 seconds…")
+                var lastEnvironmentSampleNs = Long.MIN_VALUE
+                var environmentJson = "{}"
                 lateinit var poll: Runnable
                 poll = Runnable {
                     val sampleTimestamp = elapsedRealtimeNanos()
@@ -187,7 +211,12 @@ internal object DiagnosticsSession {
                         try {
                             val statusJson = status()
                             val latencyJson = latency()
-                            capture.record(sampleTimestamp, statusJson, latencyJson)
+                            if (lastEnvironmentSampleNs == Long.MIN_VALUE ||
+                                sampleTimestamp - lastEnvironmentSampleNs >= 1_000_000_000L) {
+                                environmentJson = environmentSnapshot(appContext)
+                                lastEnvironmentSampleNs = sampleTimestamp
+                            }
+                            capture.record(sampleTimestamp, statusJson, latencyJson, environmentJson)
                         } catch (e: Exception) {
                             capture.recordFailure(sampleTimestamp, e)
                             log("diagnostics: telemetry sample failed ($e)")
@@ -203,7 +232,22 @@ internal object DiagnosticsSession {
                     try {
                         val snapshot = capture.finish(now)
                             ?: throw java.io.IOException("Diagnostic capture state expired")
-                        val rawBanks = diagnosticFinish()
+                        // Native raw data stays in RAM throughout capture. This call runs on the
+                        // diagnostics HandlerThread and performs the first disk write only after 10 s.
+                        val rawFile = File(appContext.cacheDir, "diagnostic-raw-$startNs.bin")
+                        val rawByteCount = diagnosticFinish(rawFile.absolutePath)
+                        if (rawByteCount <= 0L || !rawFile.isFile || rawFile.length() != rawByteCount) {
+                            rawFile.delete()
+                            throw java.io.IOException("Could not dump the complete RAM-staged raw capture")
+                        }
+                        val rawSummary = diagnosticSummary()
+                        val rawSummaryObject = org.json.JSONObject(rawSummary)
+                        if (rawSummaryObject.optLong("framed_bytes", -1L) != rawByteCount ||
+                            rawSummaryObject.optLong("sample_count", 0L) <= 0L) {
+                            rawFile.delete()
+                            throw java.io.IOException("Raw capture summary does not match the dumped file")
+                        }
+                        val rawLossless = rawSummaryObject.optBoolean("lossless", false)
                         val bankDrops = runCatching(droppedBanks).getOrDefault(0L)
                         val byteDrops = runCatching(droppedBytes).getOrDefault(0L)
                         val gaps = runCatching(sequenceGaps).getOrDefault(0L)
@@ -215,18 +259,25 @@ internal object DiagnosticsSession {
                             log("diagnostics: internal telemetry save failed ($e)")
                             null
                         }
-                        val result = publishArchive?.invoke(snapshot, rawBanks, bankDrops, byteDrops, gaps)
+                        val result = publishArchive?.invoke(snapshot, rawFile, rawSummary, bankDrops, byteDrops, gaps)
                             ?: DiagnosticZipExporter.export(
-                                appContext, snapshot, rawBanks, bankDrops, byteDrops, gaps,
+                                appContext, snapshot, rawFile, rawSummary, bankDrops, byteDrops, gaps,
                                 internalTelemetryPath = internalTelemetryPath,
                             )
-                        log("diagnostics: verified $result (${rawBanks.size} raw bytes, $bankDrops dropped banks / $byteDrops omitted bytes, $gaps sequence gaps)")
+                        log("diagnostics: verified $result ($rawByteCount raw bytes, $bankDrops dropped banks / $byteDrops omitted bytes, $gaps sequence gaps; raw summary $rawSummary)")
+                        rawFile.delete()
+                        val captureIncomplete = !rawLossless || bankDrops > 0L || byteDrops > 0L || gaps > 0L
                         if (internalTelemetryPath == null) {
-                            notifyUser("Saved $result; internal telemetry copy failed")
+                            notifyUser(if (captureIncomplete) "Saved $result; raw capture is INCOMPLETE; internal telemetry copy failed"
+                                else "Saved $result; internal telemetry copy failed")
                         } else {
-                            notifyUser("Saved $result and internal telemetry copy")
+                            notifyUser(if (captureIncomplete) "Saved $result; raw capture is INCOMPLETE"
+                                else "Saved $result and internal telemetry copy")
                         }
                     } catch (e: Exception) {
+                        // If the post-capture dump itself failed, release the retained native RAM
+                        // buffer rather than leaving several gigabytes reserved until disconnect.
+                        runCatching { diagnosticFinish("") }
                         log("diagnostics: ZIP export failed ($e)")
                         notifyUser("Diagnostic export failed: ${e.message}")
                     } finally {
@@ -236,12 +287,61 @@ internal object DiagnosticsSession {
                 workHandler.post(poll)
             } catch (e: Exception) {
                 log("diagnostics: capture start failed ($e)")
-                runCatching(diagnosticFinish)
+                runCatching { diagnosticFinish("") }
                 notifyUser("Diagnostic capture failed: ${e.message}")
                 finishWorker(thread)
             }
         }
         return true
+    }
+
+    // Slow device-level readings are sampled once per second on this background worker, never
+    // on USB/DSP/decoder/render threads. Unreadable sysfs fields remain null.
+    private fun environmentSnapshot(context: android.content.Context): String {
+        val cpuFrequencies = JSONArray()
+        val cpuRoot = java.io.File("/sys/devices/system/cpu")
+        cpuRoot.listFiles { file -> file.name.matches(Regex("cpu\\d+")) }
+            ?.sortedBy { it.name.removePrefix("cpu").toIntOrNull() ?: Int.MAX_VALUE }
+            ?.forEach { core ->
+                fun readFrequency(name: String): Long? = runCatching {
+                    java.io.File(core, "cpufreq/$name").readText().trim().toLong()
+                }.getOrNull()
+                cpuFrequencies.put(
+                    JSONObject()
+                        .put("core", core.name.removePrefix("cpu").toIntOrNull() ?: JSONObject.NULL)
+                        .put("current_frequency_khz", readFrequency("scaling_cur_freq") ?: JSONObject.NULL)
+                        .put("minimum_frequency_khz", readFrequency("scaling_min_freq") ?: JSONObject.NULL)
+                        .put("maximum_frequency_khz", readFrequency("scaling_max_freq") ?: JSONObject.NULL)
+                )
+            }
+
+        val thermalZones = JSONArray()
+        java.io.File("/sys/class/thermal").listFiles { file -> file.name.startsWith("thermal_zone") }
+            ?.sortedBy { it.name }
+            ?.forEach { zone ->
+                val type = runCatching { java.io.File(zone, "type").readText().trim() }.getOrNull()
+                val rawTemperature = runCatching {
+                    java.io.File(zone, "temp").readText().trim().toLong()
+                }.getOrNull()
+                thermalZones.put(
+                    JSONObject()
+                        .put("zone", zone.name)
+                        .put("type", type ?: JSONObject.NULL)
+                        .put("temperature_raw", rawTemperature ?: JSONObject.NULL)
+                        .put("temperature_unit", "driver_defined_raw")
+                )
+            }
+
+        val power = context.getSystemService(android.content.Context.POWER_SERVICE) as? PowerManager
+        val thermalStatus = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && power != null) {
+            runCatching { power.currentThermalStatus }.getOrNull()
+        } else null
+        return JSONObject()
+            .put("cpu_core_frequencies", cpuFrequencies)
+            .put("thermal_status", thermalStatus ?: JSONObject.NULL)
+            .put("thermal_status_api", if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) "PowerManager.currentThermalStatus" else JSONObject.NULL)
+            .put("thermal_zones", thermalZones)
+            .toString()
     }
 
     private fun notifyUser(message: String) {
