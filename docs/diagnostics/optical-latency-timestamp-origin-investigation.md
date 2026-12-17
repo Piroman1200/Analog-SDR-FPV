@@ -2,7 +2,7 @@
 
 ## Status
 
-Investigation proposal based on the 16 December 2026 diagnostic exports and the current `main` implementation. The leading cause below is a **testable hypothesis, not a confirmed root cause**. This change documents the evidence and the instrumentation/fix plan; it deliberately does not alter the live video path or publish a corrected latency number.
+Investigation proposal based on the 16 December 2026 diagnostic exports and the current `main` implementation. The leading cause below is a **testable hypothesis, not a confirmed root cause**. The adapter timestamp contract has since been verified against the pinned `third_party/wifi-sdr` source, and the independent full-frame completion defect is covered by follow-up PR #195. This PR remains focused on the unresolved first-row timestamp-origin investigation; it does not publish a corrected latency number.
 
 ## Observations
 
@@ -32,7 +32,9 @@ The timestamp path is:
 4. `Decoder::render_line()` maps the tracked PLL line-grid coordinate into `source_line_time_estimate` using `tracked_line_origin_time_from_grid()`.
 5. `OpticalMeasurement::analyze()` uses the row source timestamp for first-change timing: `(onsets[1] - T) * 1000`.
 
-If the source timestamp is anchored to callback arrival without accounting for the USB transport/buffering interval, it can be later than the actual sampled video event. A late source timestamp directly inflates the measured transition-to-row interval. This is consistent with the direction of the observed discrepancy, but the available exports do not establish the size of that offset. A roughly 35.8 ms error would be needed to explain the observed difference and must be measured, not assumed.
+**Verified adapter contract:** in the pinned `third_party/wifi-sdr` revision `6b70d2275b29afbd179b0bceaecba2c1c16db2b4`, `BankMeta::end_us` is calculated as `end5 - target5`. It represents chip-side lateness plus the four data-chunk shipping interval. The firmware writes `end5` before sending the trailer, so this value does **not** include trailer delivery or host callback completion. It is therefore not a host callback-to-sample measurement and must not be treated as one.
+
+This confirms that the current callback-derived timestamp does not directly measure the host callback completion relative to sample acquisition. It does **not** establish that the missing interval is 35.8 ms: the exports do not quantify that offset. A late source timestamp directly inflates the reported transition-to-row interval, but its magnitude must be measured, not assumed. No fixed USB-delay correction is justified by the current evidence.
 
 A second possible contribution is queue residence time between bank callback, DSP/decode consumption and row callback. It must be measured separately from source-time origin: queue waiting should not be added to a source timestamp if that timestamp truly describes when the samples were acquired.
 
@@ -72,16 +74,9 @@ Keep the optical loopback metric explicitly defined as target physical transitio
 
 Use source acquisition time for the source event. Use row completion time only for the separate decoder-row-completion metric. Add a separate display-presentation metric only if an actual presentation fence/photodiode boundary is available.
 
-### 4. Tighten full-frame completion validation
+### 4. Full-frame completion defect — implemented separately
 
-The current full-frame path looks for an adjacent opposite-parity row and uses its `_end` timestamp after detecting a transition in the first field. Before accepting that completion, also verify that the opposite-parity row itself contains the expected post-transition state. Add deterministic tests for:
-- opposite parity present but still showing the pre-transition state;
-- missing/duplicated parity;
-- non-adjacent fields;
-- rows completing in different orders;
-- PAL and NTSC cadence.
-
-This is a separate correctness issue from the first-row timestamp-origin hypothesis.
+The independent opposite-parity content-validation defect is implemented in PR #195. That change requires the adjacent opposite-parity row to contain the expected post-transition image before accepting full-frame completion, and adds a deterministic stale-opposite-field regression. Its reported native CMake/CTest, ASan/UBSan, PAL/NTSC replay and Android tests passed on its recorded exact head. It does not fix or claim to fix the first-row timestamp-origin discrepancy. Keep #195 separately reviewable; do not duplicate its implementation in this investigation.
 
 ### 5. Validate against the same physical interval
 
@@ -92,7 +87,7 @@ Use the high-speed-camera reference with visible/recorded target transition and 
 - The meaning, units and clock origin of every timestamp in the path are documented.
 - Measured callback/transport offset is quantified independently; no unverified constant is introduced.
 - Instrumentation demonstrates whether the approximately 35.8 ms discrepancy is in source-time origin, queue residence, decoder processing or a mismatch in physical measurement boundaries.
-- Unit tests cover timestamp conversion and full-frame opposite-parity content validation.
+- Unit tests cover timestamp conversion and source-time/queue-time separation; full-frame opposite-parity content validation is covered by PR #195.
 - Repeated hardware comparisons use identical optical boundaries and report uncertainty.
 - No claim of corrected physical display latency is made from decoder timestamps alone.
 
@@ -103,6 +98,8 @@ Use the high-speed-camera reference with visible/recorded target transition and 
 - `native/dsp/line_time.h`: tracked line-grid to source-time conversion and documented filter-delay convention.
 - `native/radio/optical_measurement.cpp`: first-row and full-frame correlation/timing.
 - `native/radio/optical_measurement.h`: measurement storage and metric interface.
+- `third_party/wifi-sdr` at `6b70d2275b29afbd179b0bceaecba2c1c16db2b4`: verified `BankMeta::end_us` contract.
+- PR #195: implemented opposite-parity post-transition content validation.
 
 ## Diagnostic evidence
 
