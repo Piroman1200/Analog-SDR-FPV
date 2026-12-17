@@ -48,11 +48,12 @@ internal class OpticalLatencyOverlay(
     private val onFinishMeasurement: () -> String,
     private val onExit: () -> Unit,
     private val onExportLatency: (startedAtWallClockMs: Long, mode: String, resultJson: String, telemetryJsonl: String?) -> Unit,
+    private val onExportText: (startedAtWallClockMs: Long, resultText: String) -> Unit,
     private val onFrameCommit: (white: Boolean, frameTimeNs: Long, presentationTimeNs: Long, presentFence: Boolean) -> Unit,
 ) : FrameLayout(context) {
     private var targetWhite = false
     private val target = TargetView(context, ::updateActionTextContrast, onFrameCommit, ::completeRun, ::handleRunError)
-    private val instructions = "OPTICAL LOOPBACK TEST\nThe full-screen target alternates black and white at a capped rate of no more than eight state changes per second. Do not use if photosensitive; stop at any time.\nAim the camera at the centre of the screen. Keep the target visible, avoid reflections and hold still. The lower-left live-video inset is masked from the target.\n\nThe test finds the parts of the camera image that follow the pattern, so black and white need not be exact. A run is bounded to 112 presented transitions. First-change timing is line-quantized; full-frame completion requires two adjacent opposite-parity fields. API 35+ uses a valid SurfaceFlinger present fence when available and falls back to an explicitly labelled HWUI frame-commit proxy if the fence is unavailable."
+    private val instructions = "OPTICAL LOOPBACK TEST\nThe full-screen target alternates black and white at a capped rate of no more than eight state changes per second. Do not use if photosensitive; stop at any time.\nAim the camera at the centre of the screen. Keep the target visible, avoid reflections and hold still. The lower-left live-video inset is masked from the target.\n\nThe test finds the parts of the camera image that follow the pattern, so black and white need not be exact. A run is bounded to 112 presented transitions."
     private var captureSummary = "Decoder telemetry: waiting for decoded raster rows."
     @Volatile private var generation: Pair<Long, Long>? = null
     private var rowsSeen = 0L
@@ -118,8 +119,8 @@ internal class OpticalLatencyOverlay(
         textSize = 14f
         setTextColor(Color.WHITE)
         gravity = android.view.Gravity.CENTER
-        setPadding(dp(28), dp(20), dp(28), dp(20))
-        background = actionButton(Color.RED, dp(14f))
+        setPadding(dp(36), dp(24), dp(36), dp(24))
+        background = actionButton(Color.RED, dp(18f))
         setShadowLayer(dp(2).toFloat(), 0f, 0f, Color.BLACK)
         isClickable = true
         isFocusable = true
@@ -146,7 +147,7 @@ internal class OpticalLatencyOverlay(
     private val elapsedTime = TextView(context).apply {
         contentDescription = "Latency test elapsed time"
         text = "00:000"
-        textSize = 30f
+        textSize = 60f
         typeface = android.graphics.Typeface.MONOSPACE
         setTextColor(Color.WHITE)
         setShadowLayer(dp(2).toFloat(), 0f, 0f, Color.BLACK)
@@ -214,7 +215,7 @@ internal class OpticalLatencyOverlay(
         status.visibility = if (active) GONE else VISIBLE
         start.text = if (active) "Cancel" else "Start"
         start.background = actionButton(if (active) Color.YELLOW else Color.GREEN, dp(18f))
-        exit.background = actionButton(Color.RED, dp(14f))
+        exit.background = actionButton(Color.RED, dp(18f))
         updateActionTextContrast(targetWhite)
         telemetryOption.isEnabled = !active
         telemetryOption.visibility = if (active) GONE else VISIBLE
@@ -331,20 +332,12 @@ internal class OpticalLatencyOverlay(
             if (isEmpty()) add("the optical sequence did not produce a unique correlation peak")
         }
         captureSummary = buildString {
-            append(if (accepted) "Run accepted ($completed completed).\n" else "Run rejected. " + failureReasons.joinToString("; ") + ".\n")
-            append(metric("First changed row (line-quantized)", first, firstObserved)).append('\n')
+            append(if (accepted) "Accepted" else "Not enough valid data")
+            append('\n')
+            append(metric("First change", first, firstObserved)).append('\n')
             append(metric("Full-frame change", full, fullObserved)).append('\n')
-            append("\nSAMPLE COUNTS\n")
-            append("First-change observations: $firstObserved\n")
-            append("Full-frame observations: $fullObserved\n")
-            append("Rejected video rows: ${stats?.optLong("rejectedObservations") ?: 0L}\n")
-            append("Display transitions: ${stats?.optInt("transitionsRecorded") ?: 0} accepted, ${stats?.optInt("transitionsRejected") ?: 0} rejected\n")
-            append("Source/decoder interruptions: ${stats?.optInt("invalidatedRuns") ?: 0}\n")
-            append("\n95% spread is a robust estimate (2.96 × MAD), not an empirical percentile.\n")
-            val timestampSource = if (lastResultUsedPresentFence == true)
-                "SurfaceFlinger present-fence"
-            else "HWUI frame-commit proxy"
-            append("Timestamp: $timestampSource. Optical loopback estimate; not a direct panel-to-camera measurement.")
+            if (!accepted) append("Reason: ").append(failureReasons.joinToString("; ")).append('\n')
+            append(if (lastResultUsedPresentFence == true) "Timing source: display presentation" else "Timing source: frame-commit estimate")
         }
         status.post { if (isAttachedToWindow) showRunResult(captureSummary) }
         start.text = "Start"
@@ -356,9 +349,15 @@ internal class OpticalLatencyOverlay(
         val telemetry = if (saveTelemetry) synchronized(latencyTelemetry) {
             latencyTelemetry.joinToString(separator = "", postfix = "")
         } else null
-        runCatching {
+        if (telemetry != null) runCatching {
             onExportLatency(runStartedWallClockMs, "optical-loopback", result.toString(2), telemetry)
-        }.onFailure { captureSummary += "\nZIP export failed: ${it.message}" }
+        }.onFailure { captureSummary += "\nTelemetry ZIP export failed: ${it.message}" }
+        android.app.AlertDialog.Builder(context)
+            .setTitle("Save test results?")
+            .setMessage("Save the latency summary as a text file?")
+            .setNegativeButton("Not now", null)
+            .setPositiveButton("Save .txt") { _, _ -> onExportText(runStartedWallClockMs, captureSummary) }
+            .show()
     }
 
     /** Update bounded decoder telemetry; never infer a result from telemetry counts alone. */
