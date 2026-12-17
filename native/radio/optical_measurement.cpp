@@ -282,7 +282,9 @@ void OpticalMeasurement::analyze(OpticalCorrelationResult &first, OpticalCorrela
         transition_contrasts.push_back(amplitude);
       }
     }
-    if (usable > 0 && rows_with_recrossing > std::max(1, usable / 10)) multiple_crossings = true;
+    const size_t need = (rows.size() * 9 + 9) / 10;
+    if (usable < static_cast<int>(rows.size() / 2) || onsets.size() < 2) continue;
+    if (rows_with_recrossing > std::max(1, usable / 10)) multiple_crossings = true;
     // Use a robust earliest-row statistic for departure and a 90th-percentile row
     // statistic for settling. Pooling every row across every transition would hide
     // transition-to-transition variation and would not represent a first response.
@@ -297,8 +299,6 @@ void OpticalMeasurement::analyze(OpticalCorrelationResult &first, OpticalCorrela
       plateau_mads.push_back(median_copy(transition_plateau_mads));
       contrasts.push_back(median_copy(transition_contrasts));
     }
-    const size_t need = (rows.size() * 9 + 9) / 10;
-    if (usable < static_cast<int>(rows.size() / 2) || onsets.size() < 2) continue;
     std::sort(onsets.begin(), onsets.end());
     const double first_ms = (onsets[1] - T) * 1000;
     firsts.push_back(first_ms);  // second earliest: one noisy row cannot set it
