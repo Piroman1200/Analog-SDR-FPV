@@ -196,7 +196,7 @@ void OpticalMeasurement::analyze(OpticalCorrelationResult &first, OpticalCorrela
   if (rows.size() < 8) return;
 
   // 4. Time each transition: a row has changed when it passes halfway between its levels before and after.
-  std::vector<double> firsts, fulls;
+  std::vector<double> firsts, fulls, paired_averages;
   for (size_t i = 1; i < _transitions.size(); ++i) {
     const double T = _transitions[i].t, at = T + delay, sign = _transitions[i].white ? 1 : -1;
     int lo = 0;
@@ -241,12 +241,19 @@ void OpticalMeasurement::analyze(OpticalCorrelationResult &first, OpticalCorrela
     const size_t need = (rows.size() * 9 + 9) / 10;
     if (usable < static_cast<int>(rows.size() / 2) || onsets.size() < 2) continue;
     std::sort(onsets.begin(), onsets.end());
-    firsts.push_back((onsets[1] - T) * 1000);  // second earliest: one noisy row cannot set it
+    const double first_ms = (onsets[1] - T) * 1000;
+    firsts.push_back(first_ms);  // second earliest: one noisy row cannot set it
     // Do not call a partial frame complete: 90% of the rows need both parities.
     if (completed.size() < need) continue;
     std::sort(completed.begin(), completed.end());
     const double done = completed[need - 1];
-    if (done > T) fulls.push_back((done - T) * 1000);
+    if (done > T) {
+      const double full_ms = (done - T) * 1000;
+      fulls.push_back(full_ms);
+      // Pair only values derived from this same target transition. Never average
+      // independent first/full medians, which may represent different subsets.
+      paired_averages.push_back((first_ms + full_ms) * 0.5);
+    }
   }
   const auto finish = [](std::vector<double> &v, OpticalCorrelationResult &out) {
     out.samples = v.size();
@@ -256,6 +263,10 @@ void OpticalMeasurement::analyze(OpticalCorrelationResult &first, OpticalCorrela
   };
   finish(firsts, first);
   finish(fulls, full);
+  OpticalCorrelationResult average;
+  finish(paired_averages, average);
+  // Preserve the average in the full result contract through analyze's caller.
+  _last_average = average;
 }
 
 bool OpticalMeasurement::finish_run() {
@@ -263,11 +274,13 @@ bool OpticalMeasurement::finish_run() {
   if (!_poisoned) analyze(first, full);
   _last_first = first;
   _last_full = full;
+  // analyze() writes the paired average alongside the first/full latest values.
   _stats.first_observations += first.samples;
   _stats.full_observations += full.samples;
   bool accepted = false;
   if (first.valid && _first_samples.add(first.delay_ms)) accepted = true;
   if (full.valid && _full_samples.add(full.delay_ms)) accepted = true;
+  if (_last_average.valid && _average_samples.add(_last_average.delay_ms)) accepted = true;
   if (accepted) ++_completed_runs;
   next_run();
   return accepted;
@@ -279,8 +292,11 @@ void OpticalMeasurement::clear() {
   next_run();
   _first_samples.clear();
   _full_samples.clear();
+  _average_samples.clear();
   _last_first = {};
   _last_full = {};
+  _last_average = {};
+  _last_average = {};
   _stats = {};
   _completed_runs = 0;
 }
@@ -289,6 +305,7 @@ OpticalSessionSummary OpticalMeasurement::summary() const {
   OpticalSessionSummary out;
   out.first_pixel = {_last_first, _first_samples.summary()};
   out.full_frame = {_last_full, _full_samples.summary()};
+  out.paired_average = {_last_average, _average_samples.summary()};
   out.completed_runs = _completed_runs;
   return out;
 }
