@@ -212,6 +212,7 @@ void OpticalMeasurement::analyze(OpticalCorrelationResult &first, OpticalCorrela
   // 4. Time each transition: a row has changed when it passes halfway between its levels before and after.
   std::vector<double> firsts, fulls, paired_averages;
   std::vector<double> departures, settled, baseline_mads, plateau_mads, contrasts;
+  bool multiple_crossings = false;
   for (size_t i = 1; i < _transitions.size(); ++i) {
     const double T = _transitions[i].t, at = T + delay, sign = _transitions[i].white ? 1 : -1;
     int lo = 0;
@@ -220,7 +221,7 @@ void OpticalMeasurement::analyze(OpticalCorrelationResult &first, OpticalCorrela
     std::vector<double> transition_departures, transition_settled;
     std::vector<double> transition_baseline_mads, transition_plateau_mads, transition_contrasts;
     std::vector<double> completed;  // per row: when its opposite-parity line has also arrived
-    int usable = 0;
+    int usable = 0, rows_with_recrossing = 0;
     for (int r : rows) {
       std::vector<double> before_values, after_values;
       for (int f = lo; f < fields; ++f) {
@@ -241,7 +242,8 @@ void OpticalMeasurement::analyze(OpticalCorrelationResult &first, OpticalCorrela
       const double departure_threshold = std::max(3.0 * baseline_noise, amplitude * 0.10);
       const double settled_threshold = amplitude * 0.90;
       ++usable;
-      bool found_departure = false, found_settled = false, found_midpoint = false;
+      bool found_departure = false, found_settled = false, found_midpoint = false, belowAgain = false;
+      int midpoint_crossings = 0;
       for (int f = lo; f < fields; ++f) {
         const size_t k = cell(f, r);
         if (_start[k] <= 0 || _start[k] < at - 0.025) continue;
@@ -254,6 +256,11 @@ void OpticalMeasurement::analyze(OpticalCorrelationResult &first, OpticalCorrela
         if (!found_settled && progress >= settled_threshold) {
           transition_settled.push_back((_start[k] - T) * 1000.0);
           found_settled = true;
+        }
+        if (progress < amplitude * 0.40) belowAgain = true;
+        if (belowAgain && progress >= amplitude * 0.50) {
+          ++midpoint_crossings;
+          belowAgain = false;
         }
         if (!found_midpoint && progress >= amplitude * 0.50) {
           onsets.push_back(_start[k]);
@@ -268,12 +275,14 @@ void OpticalMeasurement::analyze(OpticalCorrelationResult &first, OpticalCorrela
           }
         }
       }
+      if (midpoint_crossings > 1) ++rows_with_recrossing;
       if (found_departure && found_settled) {
         transition_baseline_mads.push_back(baseline_noise);
         transition_plateau_mads.push_back(plateau_noise);
         transition_contrasts.push_back(amplitude);
       }
     }
+    if (usable > 0 && rows_with_recrossing > std::max(1, usable / 10)) multiple_crossings = true;
     // Use a robust earliest-row statistic for departure and a 90th-percentile row
     // statistic for settling. Pooling every row across every transition would hide
     // transition-to-transition variation and would not represent a first response.
@@ -326,6 +335,7 @@ void OpticalMeasurement::analyze(OpticalCorrelationResult &first, OpticalCorrela
     out.contrast = median_copy(contrasts);
     out.low_snr = out.contrast > 0 && out.contrast < 6.0 * std::max(out.baseline_mad, out.plateau_mad);
     out.unstable_plateau = out.contrast > 0 && out.plateau_mad > out.contrast * 0.20;
+    out.multiple_crossings = multiple_crossings;
   };
   summarize_quality(first);
   summarize_quality(full);
