@@ -145,7 +145,7 @@ class SpectrumScenariosTest : AppHarness() {
         showTab("Spectrum")
         val g = graph
         g.chosenMhz = 5769.2
-        g.sweepPositionMhz = 5768.2
+        g.sweepPositionMhz = 5767.2
         assertEquals(5768.2, g.sweepPositionMhz!!, 0.000001)
         assertEquals(5769.2, g.chosenMhz, 0.000001)
 
@@ -217,14 +217,9 @@ class SpectrumScenariosTest : AppHarness() {
     }
 
     @Test
-    fun configuredRetuneRangeIsUsedAroundTheSelectedCentre() {
+    fun retuneAlwaysUsesFixedTwoMhzHalfRange() {
         running()
         fake.carriers += Carrier(5769.2, 12.0, 31f)
-        showTab("Signal")
-        val range = control("Spectrum retune range") as Segmented
-        click(range) // default ±1 MHz -> ±2 MHz
-        assertTrue(range.contentDescription.toString().contains("±2 MHz"))
-
         showTab("Spectrum")
         advance(300)
         click(usedChip("R4"))
