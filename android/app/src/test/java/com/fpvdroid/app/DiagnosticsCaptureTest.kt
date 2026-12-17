@@ -400,4 +400,54 @@ class DiagnosticsSessionLifecycleTest {
         firstActivity.finish()
         recreatedActivity.finish()
     }
+
+    @Test
+    fun byteBudgetWorkerStopsAndExportsExplicitInputStall() {
+        val context: Context = org.robolectric.RuntimeEnvironment.getApplication()
+        val activity = org.robolectric.Robolectric.buildActivity(Activity::class.java).setup().get()
+        val stateCalls = AtomicInteger()
+        val completed = CountDownLatch(1)
+        val testClock = AtomicLong(1_000_000_000L)
+        var publishedReason = ""
+
+        DiagnosticsSession.attach(activity)
+        assertTrue(DiagnosticsSession.start(
+            context = context,
+            diagnosticStart = { "unexpected fallback" },
+            diagnosticStartForMode = { mode -> assertEquals(1, mode); "ok" },
+            diagnosticState = {
+                if (stateCalls.incrementAndGet() == 1)
+                    """{"active":true,"elapsed_ns":0,"stop_reason":"running"}"""
+                else
+                    """{"active":false,"elapsed_ns":75_000_000,"stop_reason":"input_stalled"}"""
+            },
+            status = { "{}" },
+            latency = { "{}" },
+            diagnosticFinish = { path -> File(path).writeBytes(byteArrayOf()); 0L },
+            diagnosticSummary = { """{"framed_bytes":0,"sample_count":0,"payload_bytes":0,"complete":false,"lossless":false,"stop_reason":"input_stalled"}""" },
+            droppedBanks = { 0L },
+            droppedBytes = { 0L },
+            sequenceGaps = { 0L },
+            log = {},
+            durationNanos = null,
+            mode = DiagnosticCaptureMode.TWENTY_FOUR_MIB,
+            pollIntervalMillis = 5L,
+            storagePreflight = false,
+            publishArchive = { snapshot, rawFile, rawSummary, _, _, _ ->
+                assertEquals(0L, rawFile.length())
+                assertTrue(rawSummary.contains("input_stalled"))
+                assertEquals(DiagnosticCaptureMode.TWENTY_FOUR_MIB, snapshot.mode)
+                publishedReason = snapshot.stopReason
+                completed.countDown()
+                "incomplete-test.zip"
+            },
+            elapsedRealtimeNanos = { testClock.getAndAdd(50_000_000L) },
+        ))
+
+        assertTrue("the byte-budget worker should terminate after native input stall", completed.await(5, TimeUnit.SECONDS))
+        assertEquals("input_stalled", publishedReason)
+        assertTrue(stateCalls.get() >= 2)
+        DiagnosticsSession.detach(activity)
+        activity.finish()
+    }
 }
