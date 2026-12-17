@@ -495,8 +495,10 @@ FusionRuntimeResult FusionLineRuntime::process(double now, std::span<uint32_t> o
   }
 
   if (_a_to_b.valid) {
-    _diagnostics.last_clock_offset_s = _a_to_b.offset_s;
-    _diagnostics.last_clock_drift_ppm = _a_to_b.drift_ppm;
+    if (_diagnostics_enabled) {
+      _diagnostics.last_clock_offset_s = _a_to_b.offset_s;
+      _diagnostics.last_clock_drift_ppm = _a_to_b.drift_ppm;
+    }
     _diagnostics.last_clock_uncertainty_s = _a_to_b.uncertainty_s;
   }
 
@@ -510,7 +512,7 @@ FusionRuntimeResult FusionLineRuntime::process(double now, std::span<uint32_t> o
     if (processed.valid) record_quality(now, processed);
     _diagnostics.last_registration_valid = processed.registration_valid;
     _diagnostics.last_registration_confidence = processed.registration_confidence;
-    _diagnostics.last_registration_error = processed.registration_error;
+    if (_diagnostics_enabled) _diagnostics.last_registration_error = processed.registration_error;
 
     // If registration/quality fails, stage the freshest eligible member as the safe fallback.
     Candidate a = candidate(pair.a, now);
@@ -521,10 +523,12 @@ FusionRuntimeResult FusionLineRuntime::process(double now, std::span<uint32_t> o
     _diagnostics.last_clock_drift_ppm = _a_to_b.drift_ppm;
     _diagnostics.last_clock_uncertainty_s = _a_to_b.uncertainty_s;
     _diagnostics.last_pair_skew_s = pair.skew_s;
-    _diagnostics.maximum_absolute_pair_skew_s = std::max(
-        _diagnostics.maximum_absolute_pair_skew_s, std::abs(pair.skew_s));
-    _diagnostics.last_pair_age_a_s = now - pair.a->arrival_time_s;
-    _diagnostics.last_pair_age_b_s = now - pair.b->arrival_time_s;
+    if (_diagnostics_enabled) {
+      _diagnostics.maximum_absolute_pair_skew_s = std::max(
+          _diagnostics.maximum_absolute_pair_skew_s, std::abs(pair.skew_s));
+      _diagnostics.last_pair_age_a_s = now - pair.a->arrival_time_s;
+      _diagnostics.last_pair_age_b_s = now - pair.b->arrival_time_s;
+    }
     if (pair.a->holdover || pair.b->holdover) if (_diagnostics_enabled) ++_diagnostics.holdover_rejections;
     if (!fused && chosen.valid) {
       std::copy_n(chosen.row->pixels.begin(), chosen.row->width, _staging.begin());
