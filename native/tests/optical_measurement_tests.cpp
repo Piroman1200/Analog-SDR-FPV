@@ -50,7 +50,8 @@ Run run(const Scene &sc) {
       for (int b = 0; b < 32; ++b) {
         const bool inside = sc.target && r >= 60 && r < 220 && b >= 8 && b < 24;
         const double target_level = white ? sc.light : sc.dark;
-        const double v = (inside ? sc.dark + (target_level - sc.dark) * ramp : sc.dark) +
+        const double previous_level = next > 0 && ((next - 2) & 1) == 0 ? sc.light : sc.dark;
+        const double v = (inside ? previous_level + (target_level - previous_level) * ramp : sc.dark) +
                          sc.noise * n(rng) + sc.drift * std::sin(now) + (inside ? flicker : 0.0);
         s.luma[static_cast<size_t>(b)] = static_cast<uint8_t>(std::clamp(v, 0.0, 255.0));
       }
