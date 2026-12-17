@@ -27,6 +27,8 @@ import kotlin.math.min
 internal fun latencyFinalizationFailureSummary(error: Throwable): String =
     "Measurement finalization failed\nReason: ${error.message ?: error.javaClass.simpleName}"
 
+internal fun parseLatencyResultJson(rawResultJson: String): JSONObject = JSONObject(rawResultJson)
+
 internal class OpticalCallbackGeneration {
     private var value = 0L
 
@@ -243,28 +245,32 @@ internal class OpticalLatencyOverlay(
         start.alpha = 1f
     }
 
+    private fun finishWithFinalizationFailure(error: Exception) {
+        captureSummary = latencyFinalizationFailureSummary(error)
+        // Finalization failed, but the run completed: restore the controls and save the failure record.
+        showRunResult(captureSummary)
+        start.text = "Start"
+        start.background = actionButton(Color.GREEN, dp(18f))
+        start.isEnabled = true
+        start.alpha = 1f
+        runCatching { onExportText(runStartedWallClockMs, captureSummary) }
+            .onFailure { exportError ->
+                captureSummary += "\nTXT export failed: ${exportError.message ?: exportError.javaClass.simpleName}"
+                status.text = captureSummary
+            }
+    }
+
     private fun completeRun(usedPresentFence: Boolean) {
         stopElapsedTimer()
         resultDisplayed = true
         lastResultUsedPresentFence = usedPresentFence
-        val rawResultJson = try {
-            onFinishMeasurement()
+        val result = try {
+            parseLatencyResultJson(onFinishMeasurement())
         } catch (error: Exception) {
-            captureSummary = latencyFinalizationFailureSummary(error)
-            // Finalization failed, but the run completed: restore the controls and save the failure record.
-            showRunResult(captureSummary)
-            start.text = "Start"
-            start.background = actionButton(Color.GREEN, dp(18f))
-            start.isEnabled = true
-            start.alpha = 1f
-            runCatching { onExportText(runStartedWallClockMs, captureSummary) }
-                .onFailure { exportError ->
-                    captureSummary += "\nTXT export failed: ${exportError.message ?: exportError.javaClass.simpleName}"
-                    status.text = captureSummary
-                }
+            // Do not turn malformed native output into an ordinary "not enough data" measurement.
+            finishWithFinalizationFailure(error)
             return
         }
-        val result = try { JSONObject(rawResultJson) } catch (_: Exception) { JSONObject() }
         val first = result.optJSONObject("firstChangedRow")
         val full = result.optJSONObject("fullFrame")
         val stats = result.optJSONObject("stats")
