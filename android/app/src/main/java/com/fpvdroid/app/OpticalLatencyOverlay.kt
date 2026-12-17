@@ -472,8 +472,8 @@ internal class OpticalLatencyOverlay(
         val center = residuals[residuals.size / 2]
         val deviations = residuals.map { kotlin.math.abs(it - center) }.sorted()
         val madMs = deviations[deviations.size / 2] / 1e6
-        return "Adapter clock-rate fit: %.1f ppm from nominal 1 MHz, residual MAD %.3f ms (n=%d). " +
-            "This estimates rate/drift only; callback/USB transport delay is inseparable from clock offset. No offset correction is applied."
+        return ("Adapter clock-rate fit: %.1f ppm from nominal 1 MHz, residual MAD %.3f ms (n=%d). " +
+            "This estimates rate/drift only; callback/USB transport delay is inseparable from clock offset. No offset correction is applied.")
             .format(java.util.Locale.US, ppm, madMs, adapterClockSamples.size)
     }
 
