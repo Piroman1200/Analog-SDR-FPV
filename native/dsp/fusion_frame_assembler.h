@@ -214,7 +214,7 @@ class FusionFieldAssembler {
     if (_diagnostics_enabled) ++_diagnostics.rejected_rows;
     if (_diagnostics_enabled && reason == 1) ++_diagnostics.invalid_rows;
     else if (_diagnostics_enabled && reason == 2) ++_diagnostics.field_start_rejections;
-    else if (reason == 3) {
+    else if (_diagnostics_enabled && reason == 3) {
       if (_diagnostics_enabled) ++_diagnostics.row_order_rejections;
       if (_diagnostics_enabled) _diagnostics.last_gap_expected = expected;
       if (_diagnostics_enabled) _diagnostics.last_gap_received = received;
