@@ -181,6 +181,24 @@ bool keeps_state_safe() {
   std::cout << (ok ? "ok   " : "FAIL ") << "mixed sources, empty run, clear\n";
   return ok;
 }
+
+bool rejects_invalid_presentation_timestamps() {
+  kp::OpticalMeasurement m;
+  bool ok = m.record_presented(1.0, false, false);
+  ok = !m.record_presented(1.0, true, false) && ok;  // equal timestamp
+  ok = !m.record_presented(1.1, false, false) && ok; // repeated state
+  ok = !m.record_presented(std::numeric_limits<double>::quiet_NaN(), true, false) && ok;
+  ok = m.record_presented(1.2, true, false) && ok;
+  ok = !m.record_presented(1.3, false, true) && ok;  // provider changed mid-run: poison it
+  ok = !m.record_presented(1.4, false, false) && ok; // poisoned run cannot resume
+  ok = !m.finish_run() && ok;
+  const auto &stats = m.stats();
+  ok = ok && stats.transitions_recorded == 2 && stats.transitions_rejected == 5;
+  ok = m.record_presented(2.0, false, true) && ok; // finish_run starts a fresh provider epoch
+  std::cout << (ok ? "ok   " : "FAIL ")
+            << "non-monotonic, duplicate-state, non-finite and mixed-provider presentation timestamps\\n";
+  return ok;
+}
 }  // namespace
 
 int main() {
@@ -201,5 +219,6 @@ int main() {
   ok = characterizes_transitions() && ok;
   ok = rejects_invalid_raster_metadata() && ok;
   ok = keeps_state_safe() && ok;
+  ok = rejects_invalid_presentation_timestamps() && ok;
   return ok ? 0 : 1;
 }
