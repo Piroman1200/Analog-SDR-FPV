@@ -1000,7 +1000,7 @@ class MainActivityScenariosTest : AppHarness() {
         launch()
         assertEquals(State.NO_ADAPTER, link.state)
 
-        activity.onDiagnosticsExport()
+        activity.onDiagnosticsExport(DiagnosticCaptureMode.FIVE_SECONDS)
         assertEquals("native capture must not even be scheduled without an open receiver", 0, fake.count("diagnosticStart"))
         assertEquals("no export may be finalized when capture never started", 0, fake.count("diagnosticFinish"))
     }
