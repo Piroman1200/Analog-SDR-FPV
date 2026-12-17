@@ -10,7 +10,7 @@ import android.os.Environment
 import android.os.StatFs
 
 /**
- * Explicitly triggered ten-second diagnostic session. There is deliberately no rolling history:
+ * Explicitly triggered five-second diagnostic session. There is deliberately no rolling history:
  * samples before begin() are never retained or exported.
  */
 internal class DiagnosticsCapture(
@@ -128,7 +128,7 @@ internal class DiagnosticsCapture(
     }
 
     companion object {
-        const val DURATION_NANOS = 10_000_000_000L
+        const val DURATION_NANOS = 5_000_000_000L
     }
 }
 
@@ -149,7 +149,7 @@ internal object DiagnosticsSession {
 
     fun start(
         context: android.content.Context,
-        diagnosticStart: () -> Boolean,
+        diagnosticStart: () -> String,
         status: () -> String,
         latency: () -> String,
         diagnosticFinish: (String) -> Long,
@@ -176,7 +176,7 @@ internal object DiagnosticsSession {
         workHandler.post {
             try {
                 if (durationNanos >= DiagnosticsCapture.DURATION_NANOS) {
-                    val rawCapacityBytes = 40_000_000L * 8L * 10L + 48_829L * 64L + 32L * 1024L * 1024L
+                    val rawCapacityBytes = 40_000_000L * 8L * 5L + 24_415L * 64L + 32L * 1024L * 1024L
                     // Raw staging and the final ZIP coexist until publication completes. Require
                     // space for both even when cache and Downloads share one underlying volume.
                     val requiredStorageBytes = rawCapacityBytes * 2L + 128L * 1024L * 1024L
@@ -184,13 +184,22 @@ internal object DiagnosticsSession {
                     val downloadsPath = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
                     val downloadsAvailable = StatFs(downloadsPath.absolutePath).availableBytes
                     if (cacheAvailable < requiredStorageBytes || downloadsAvailable < requiredStorageBytes) {
-                        notifyUser("Insufficient free storage for a complete ten-second diagnostic capture")
+                        notifyUser("Insufficient free storage for a complete five-second diagnostic capture")
                         finishWorker(thread)
                         return@post
                     }
                 }
-                if (!diagnosticStart()) {
-                    notifyUser("Connect the receiver or free memory for the complete ten-second raw capture")
+                val startResult = diagnosticStart()
+                if (startResult != "ok") {
+                    val message = when (startResult) {
+                        "receiver_closed" -> "Connect the receiver before capturing diagnostics"
+                        "insufficient_memory" -> "Not enough available memory for the complete five-second raw capture"
+                        "allocation_failed" -> "Android could not allocate the raw capture buffer; close other apps and retry"
+                        "memory_preflight_unsupported" -> "This device does not expose the memory information required for raw capture"
+                        else -> "Raw capture could not start ($startResult)"
+                    }
+                    log("diagnostics: raw capture start rejected ($startResult)")
+                    notifyUser(message)
                     finishWorker(thread)
                     return@post
                 }
@@ -201,7 +210,7 @@ internal object DiagnosticsSession {
                     finishWorker(thread)
                     return@post
                 }
-                notifyUser("Capturing diagnostics for 10 seconds…")
+                notifyUser("Capturing diagnostics for 5 seconds…")
                 var lastEnvironmentSampleNs = Long.MIN_VALUE
                 var environmentJson = "{}"
                 lateinit var poll: Runnable
@@ -233,7 +242,7 @@ internal object DiagnosticsSession {
                         val snapshot = capture.finish(now)
                             ?: throw java.io.IOException("Diagnostic capture state expired")
                         // Native raw data stays in RAM throughout capture. This call runs on the
-                        // diagnostics HandlerThread and performs the first disk write only after 10 s.
+                        // diagnostics HandlerThread and performs the first disk write only after 5 s.
                         val rawFile = File(appContext.cacheDir, "diagnostic-raw-$startNs.bin")
                         val rawByteCount = diagnosticFinish(rawFile.absolutePath)
                         if (rawByteCount <= 0L || !rawFile.isFile || rawFile.length() != rawByteCount) {

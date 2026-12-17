@@ -8,6 +8,7 @@
 #include <sstream>
 #include <stdexcept>
 #include <cstdio>
+#include <new>
 #if defined(__linux__)
 #include <sys/resource.h>
 #endif
@@ -247,10 +248,12 @@ bool read_cgroup_memory_budget(uint64_t &limit, uint64_t &usage) {
 
 uint64_t diagnostic_process_memory_budget_bytes() {
   uint64_t virtual_bytes = 0;
-  if (!read_proc_kib_value("VmSize: %llu kB", virtual_bytes)) return 0;
+  const bool have_virtual_bytes = read_proc_kib_value("VmSize: %llu kB", virtual_bytes);
 
   uint64_t address_limit_bytes = UINT64_MAX;
   struct rlimit address_limit {};
+  // RLIMIT_AS is independent of procfs visibility: always inspect it, and let
+  // the budget helper fail closed if a finite limit exists but VmSize is absent.
   if (::getrlimit(RLIMIT_AS, &address_limit) == 0 && address_limit.rlim_cur != RLIM_INFINITY)
     address_limit_bytes = static_cast<uint64_t>(address_limit.rlim_cur);
 
@@ -267,18 +270,34 @@ uint64_t diagnostic_process_memory_budget_bytes() {
     if (std::sscanf(line, "MemAvailable: %llu kB", &available_kib) == 1) break;
   }
   std::fclose(meminfo);
-  if (available_kib == 0) return 0;
-  return diagnostic_remaining_memory_budget(
+  if (available_kib == 0) {
+    KP_LOGI("diagnostics: memory preflight unavailable (VmSize=%s, RLIMIT_AS=%llu, cgroup_limit=%llu, cgroup_usage=%llu, MemAvailable=unavailable)",
+            have_virtual_bytes ? "known" : "unavailable",
+            static_cast<unsigned long long>(address_limit_bytes),
+            static_cast<unsigned long long>(cgroup_limit_bytes),
+            static_cast<unsigned long long>(cgroup_usage_bytes));
+    return 0;
+  }
+  const uint64_t system_available = static_cast<uint64_t>(available_kib) * 1024ULL;
+  const uint64_t budget = diagnostic_remaining_memory_budget(
       virtual_bytes, address_limit_bytes, cgroup_limit_bytes, cgroup_usage_bytes,
-      static_cast<uint64_t>(available_kib) * 1024ULL);
+      system_available, have_virtual_bytes);
+  KP_LOGI("diagnostics: memory preflight VmSize=%llu (known=%d), RLIMIT_AS=%llu, cgroup_limit=%llu, cgroup_usage=%llu, MemAvailable=%llu, budget=%llu",
+          static_cast<unsigned long long>(virtual_bytes), have_virtual_bytes ? 1 : 0,
+          static_cast<unsigned long long>(address_limit_bytes),
+          static_cast<unsigned long long>(cgroup_limit_bytes),
+          static_cast<unsigned long long>(cgroup_usage_bytes),
+          static_cast<unsigned long long>(system_available),
+          static_cast<unsigned long long>(budget));
+  return budget;
 }
 #endif  // defined(__linux__)
 }  // namespace
 
-bool Radio::diagnostic_start() {
+std::string Radio::diagnostic_start() {
   {
     std::lock_guard<std::mutex> state(_m);
-    if (!_open) return false;
+    if (!_open) return "receiver_closed";
   }
   std::lock_guard<std::mutex> lock(_diagnostic_m);
   _diagnostic_active.store(false, std::memory_order_seq_cst);
@@ -286,13 +305,20 @@ bool Radio::diagnostic_start() {
          _diagnostic_timing_producers.load(std::memory_order_seq_cst) != 0)
     std::this_thread::yield();
 
-  // Refuse before capture unless the complete ten-second maximum-rate buffer plus a 256 MiB
+  // Refuse before capture unless the complete five-second maximum-rate buffer plus a 256 MiB
   // operating margin is available. The capture itself never grows or reallocates this vector.
   constexpr uint64_t kMemorySafetyMargin = 256ULL * 1024ULL * 1024ULL;
   #if defined(__linux__)
-  if (diagnostic_process_memory_budget_bytes() < kDiagnosticCapacityBytes + kMemorySafetyMargin) return false;
+  const uint64_t available_budget = diagnostic_process_memory_budget_bytes();
+  const uint64_t required_budget = kDiagnosticCapacityBytes + kMemorySafetyMargin;
+  if (available_budget < required_budget) {
+    KP_LOGI("diagnostics: start rejected: insufficient memory budget=%llu required=%llu",
+            static_cast<unsigned long long>(available_budget),
+            static_cast<unsigned long long>(required_budget));
+    return "insufficient_memory";
+  }
 #else
-  return false;  // no verified process memory budget is available on this platform
+  return "memory_preflight_unsupported";
 #endif
   try {
     std::vector<uint8_t> fresh;
@@ -307,8 +333,16 @@ bool Radio::diagnostic_start() {
     _diagnostic_first_sample_ns = 0;
     _diagnostic_last_sample_ns = 0;
     _diagnostic_last_sample_period_ns = 0;
+  } catch (const std::bad_alloc &) {
+    KP_LOGI("diagnostics: start rejected: raw staging allocation failed (%llu bytes)",
+            static_cast<unsigned long long>(kDiagnosticCapacityBytes));
+    return "allocation_failed";
+  } catch (const std::exception &error) {
+    KP_LOGI("diagnostics: start rejected: raw staging allocation error: %s", error.what());
+    return "allocation_failed";
   } catch (...) {
-    return false;
+    KP_LOGI("diagnostics: start rejected: unknown raw staging allocation error");
+    return "allocation_failed";
   }
   _diagnostic_dropped.store(0, std::memory_order_relaxed);
   _diagnostic_dropped_bytes.store(0, std::memory_order_relaxed);
@@ -336,7 +370,9 @@ bool Radio::diagnostic_start() {
   _diagnostic_start_ns.store(start_ns, std::memory_order_relaxed);
   _diagnostic_end_ns.store(start_ns + static_cast<int64_t>(kDiagnosticDurationNs), std::memory_order_relaxed);
   _diagnostic_active.store(true, std::memory_order_seq_cst);
-  return true;
+  KP_LOGI("diagnostics: raw IQ capture started (capacity=%llu bytes)",
+          static_cast<unsigned long long>(kDiagnosticCapacityBytes));
+  return "ok";
 }
 
 bool Radio::diagnostic_finish(const std::string &path, uint64_t *written_bytes) {
@@ -541,7 +577,7 @@ void Radio::on_bank(const uint8_t *b, size_t n, const wsdr::BankMeta &m) {
     }
   }
 
-  // During the explicit ten-second session, append directly into the fully preallocated RAM
+  // During the explicit five-second session, append directly into the fully preallocated RAM
   // staging vector. No worker thread drains it and no disk operation occurs until diagnostic_finish().
   if (_diagnostic_active.load(std::memory_order_seq_cst)) {
     _diagnostic_producers.fetch_add(1, std::memory_order_seq_cst);

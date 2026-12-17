@@ -28,21 +28,21 @@ import java.util.concurrent.atomic.AtomicLong
 @Config(sdk = [35])
 class DiagnosticsCaptureTest {
     @Test
-    fun captureBeginsOnlyAtExplicitTriggerAndContainsNextTenSeconds() {
+    fun captureBeginsOnlyAtExplicitTriggerAndContainsNextFiveSeconds() {
         val capture = DiagnosticsCapture()
         assertFalse(capture.record(50, """{"old":true}""", "{}"))
         assertTrue(capture.begin(100))
         assertFalse(capture.record(99, """{"before":true}""", "{}"))
         assertTrue(capture.record(100, """{"n":0}""", """{"refresh_hz":60}"""))
-        assertTrue(capture.record(5_000_000_100L, """{"n":1}""", "{}"))
-        assertTrue(capture.record(10_000_000_100L, """{"n":2}""", "{}"))
-        assertFalse(capture.record(10_000_000_101L, """{"after":true}""", "{}"))
+        assertTrue(capture.record(2_500_000_100L, """{"n":1}""", "{}"))
+        assertTrue(capture.record(5_000_000_100L, """{"n":2}""", "{}"))
+        assertFalse(capture.record(5_000_000_101L, """{"after":true}""", "{}"))
 
-        val snapshot = capture.finish(10_000_000_100L)
+        val snapshot = capture.finish(5_000_000_100L)
         assertNotNull(snapshot)
         snapshot!!
         assertEquals(100L, snapshot.startElapsedRealtimeNs)
-        assertEquals(10_000_000_100L, snapshot.endElapsedRealtimeNs)
+        assertEquals(5_000_000_100L, snapshot.endElapsedRealtimeNs)
         assertEquals(3, snapshot.sampleCount)
         val rows = snapshot.telemetryJsonl.trim().lines()
         assertEquals(3, rows.size)
@@ -307,17 +307,17 @@ class DiagnosticsSessionLifecycleTest {
         val publishes = AtomicInteger()
         val completed = CountDownLatch(1)
         // Robolectric keeps Android elapsed realtime fixed on a HandlerThread; advance a
-        // monotonic test clock so the worker can reach the ten-second completion path.
+        // monotonic test clock so the worker can reach the five-second completion path.
         val testClock = AtomicLong(1_000_000_000L)
 
         DiagnosticsSession.attach(firstActivity)
         assertTrue(DiagnosticsSession.start(
             context = context,
-            diagnosticStart = { starts.incrementAndGet(); true },
+            diagnosticStart = { starts.incrementAndGet(); "ok" },
             status = { "{}" },
             latency = { "{}" },
             diagnosticFinish = { path -> finishes.incrementAndGet(); if (path.isNotEmpty()) File(path).writeBytes(byteArrayOf(1, 2, 3)); 3L },
-            diagnosticSummary = { """{"sample_count":3,"actual_sample_duration_ns":10000000000,"payload_bytes":3,"framed_bytes":3,"lossless":true}""" },
+            diagnosticSummary = { """{"sample_count":3,"actual_sample_duration_ns":5000000000,"payload_bytes":3,"framed_bytes":3,"lossless":true}""" },
             droppedBanks = { 0L },
             droppedBytes = { 0L },
             sequenceGaps = { 0L },
@@ -333,7 +333,7 @@ class DiagnosticsSessionLifecycleTest {
         DiagnosticsSession.attach(recreatedActivity)
         assertFalse(DiagnosticsSession.start(
             context = context,
-            diagnosticStart = { starts.incrementAndGet(); true },
+            diagnosticStart = { starts.incrementAndGet(); "ok" },
             status = { "{}" },
             latency = { "{}" },
             diagnosticFinish = { path -> finishes.incrementAndGet(); if (path.isNotEmpty()) File(path).writeBytes(byteArrayOf()); 0L },
