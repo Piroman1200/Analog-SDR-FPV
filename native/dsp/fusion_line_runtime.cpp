@@ -380,8 +380,11 @@ FusionRuntimeResult FusionLineRuntime::process(double now, std::span<uint32_t> o
           a_head->pal_v_switched == b_head->pal_v_switched &&
           a_head->width == b_head->width;
       if (same_identity) {
-        if (_live_clock.observe(*a_head, *b_head, now)) if (_diagnostics_enabled) ++_diagnostics.clock_observations;
-        else if (_diagnostics_enabled) ++_diagnostics.clock_rejections;
+        const bool clock_observed = _live_clock.observe(*a_head, *b_head, now);
+        if (_diagnostics_enabled) {
+          if (clock_observed) ++_diagnostics.clock_observations;
+          else ++_diagnostics.clock_rejections;
+        }
         // Until the relative source-clock mapping is trustworthy, never pass these
         // timestamps to the pairer. Still advance both matching queue heads together:
         // publishing only one and popping only that lane would permanently offset the
@@ -480,7 +483,8 @@ FusionRuntimeResult FusionLineRuntime::process(double now, std::span<uint32_t> o
         a_head->picture_row == b_head->picture_row &&
         a_head->pal_v_switched == b_head->pal_v_switched &&
         a_head->width == b_head->width) {
-      if (_live_clock.observe(*a_head, *b_head, now)) if (_diagnostics_enabled) ++_diagnostics.clock_observations;
+      const bool clock_observed = _live_clock.observe(*a_head, *b_head, now);
+      if (_diagnostics_enabled && clock_observed) ++_diagnostics.clock_observations;
     }
     live_calibration = _live_clock.calibration(now);
   }
