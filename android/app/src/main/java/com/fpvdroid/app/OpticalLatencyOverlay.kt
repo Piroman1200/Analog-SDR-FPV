@@ -316,10 +316,9 @@ internal class OpticalLatencyOverlay(
             val timestampSource = if (lastResultUsedPresentFence == true)
                 "SurfaceFlinger present-fence timestamp (compositor presentation proxy)"
             else "HWUI frame-commit proxy"
-            append("Timestamp: $timestampSource; not a direct panel-pixel photodiode measurement. Scope: optical loopback.")
-            append("Received preview presentation: unavailable; SurfaceView buffer presentation is not timestamped on this path. No glass-to-glass value is claimed.\\n")
-            append("Source-clock calibration: unavailable; no USB/acquisition offset correction is applied.\\n")
-            append(displayScheduleSummary())
+            append("Timestamp: $timestampSource; not a direct panel-pixel photodiode measurement. Scope: optical loopback.\\n")
+            append("Absolute adapter/acquisition clock offset remains uncalibrated; the rate fit below does not remove USB transport delay.\\n")
+            append(displayScheduleSummary()).append('\\n')
             append(hostPipelineSummary()).append('\n')
             append(adapterClockSummary()).append('\n')
         }
