@@ -7,7 +7,10 @@
 #include <cstring>
 #include <sstream>
 #include <stdexcept>
-#include <cstdio>\n#if defined(__linux__)\n#include <sys/resource.h>\n#endif
+#include <cstdio>
+#if defined(__linux__)
+#include <sys/resource.h>
+#endif
 #if defined(__linux__)
 #include <sched.h>
 #include <unistd.h>
@@ -186,7 +189,7 @@ bool read_numeric_file(const std::string &path, uint64_t &value) {
   char text[128]{};
   const bool read = std::fgets(text, sizeof(text), file) != nullptr;
   std::fclose(file);
-  if (!read || text[0] == '-' || text[0] == '\\0' || text[0] == 'm') return false;
+  if (!read || text[0] == '-' || text[0] == '\0' || text[0] == 'm') return false;
   char *end = nullptr;
   const unsigned long long parsed = std::strtoull(text, &end, 10);
   if (end == text) return false;
@@ -205,10 +208,10 @@ bool read_cgroup_memory_budget(uint64_t &limit, uint64_t &usage) {
     if (!first) continue;
     char *second = std::strchr(first + 1, ':');
     if (!second) continue;
-    *second = '\\0';
+    *second = '\0';
     const std::string controllers(first + 1);
     std::string path(second + 1);
-    while (!path.empty() && (path.back() == '\\n' || path.back() == '\\r')) path.pop_back();
+    while (!path.empty() && (path.back() == '\n' || path.back() == '\r')) path.pop_back();
     if (controllers.empty()) v2_path = path;
     else if (controllers.find("memory") != std::string::npos) v1_path = path;
   }
