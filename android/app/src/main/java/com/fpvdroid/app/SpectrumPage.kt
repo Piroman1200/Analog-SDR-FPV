@@ -188,7 +188,10 @@ internal class SpectrumPage(
 
     /** A channel chosen on the Channel tab is also the pending centre for the local retune. */
     fun selectChannelForRetune() {
-        if (s.hdzero || s.exactFrequencyMhz > 0.0 || s.channelMhz <= 0) return
+        if (s.hdzero || s.exactFrequencyMhz > 0.0 || s.channelMhz <= 0) {
+            clearRetuneSelection()
+            return
+        }
         selectedRetuneMhz = s.channelMhz.toDouble()
         retuneStatus = "Selected %.2f MHz".format(selectedRetuneMhz)
         retuneBusy = false
