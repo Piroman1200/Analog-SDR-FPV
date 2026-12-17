@@ -45,13 +45,15 @@ The upstream repository's license could not be verified (no LICENSE, LICENSE.txt
 - Synthetic PAL and NTSC tests with known delay, noise, baseline drift, unequal black/white levels, slow ramps, flicker, missing rows, opposite-parity stale data and source/decoder restarts.
 - Verify first-departure <= settled for every accepted transition.
 - [x] Verify average is computed from paired transition samples and lies between the paired first/full values (synthetic PAL/NTSC assertions added; execution still pending).
-- [ ] Verify first-departure <= settled for every accepted transition.
+- [x] Add per-transition second-earliest departure and 90th-percentile settled timing, with robust local baseline/plateau estimates and MAD quality flags.
+- [ ] Verify first-departure <= settled for every accepted transition on PAL and NTSC replay.
 - Verify quality warnings and rejection thresholds on low-SNR and ambiguous fixtures.
 - [ ] Verify host timing aggregation deduplicates emitting bank generation/sequence and ignores unavailable zero timestamps.
+- [ ] Run synthetic slow-ramp, low-SNR and field-flicker regression cases.
 - [ ] Verify request-to-vsync and vsync-to-present are non-negative, monotonic and kept separate from optical decoder latency.
 - Run native CMake/CTest, sanitizers, Android unit/instrumentation tests and exact-head CI.
 - Hardware acceptance: repeat the same physical start/end boundary with a high-speed camera and report uncertainty. Software tests do not establish panel-photon accuracy.
 
 ## Current status
 
-PR #194 already adds opt-in host-pipeline timestamp propagation and JSON export. That instrumentation is diagnostic only; it does not yet calibrate source acquisition time or measure the received preview's final panel presentation. The paired average, deduplicated host-stage summaries and target request-to-vsync/vsync-to-present breakdown are implemented. Local baseline/plateau and MAD transition characterization, quality warnings, a trustworthy received-preview presentation endpoint and source-clock calibration remain outstanding. This document deliberately records those boundaries rather than claiming the discrepancy is fixed.
+PR #194 already adds opt-in host-pipeline timestamp propagation and JSON export. That instrumentation is diagnostic only; it does not yet calibrate source acquisition time or measure the received preview's final panel presentation. The paired average, deduplicated host-stage summaries, target request-to-vsync/vsync-to-present breakdown and local transition characterization are implemented. For each responsive row the analyzer estimates local pre-transition baseline and post-transition plateau using medians, estimates noise with MAD, detects first departure at max(3×baseline MAD, 10% contrast), and detects settling at 90% of local contrast. Per-transition departure uses the second-earliest row; settled timing uses the 90th-percentile row. It exports baseline MAD, plateau MAD, contrast, departure and settled timings, plus low-SNR and unstable-plateau warnings to the Android UI. Synthetic tests now cover slow ramps, low-SNR warnings and 25 Hz field-to-field flicker; execution is still pending. A trustworthy received-preview presentation endpoint, source-clock calibration and physical bench validation remain outstanding. This document deliberately records those boundaries rather than claiming the discrepancy is fixed.
