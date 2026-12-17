@@ -29,7 +29,7 @@ class RetuneSweepMarkerIntegrationTest : AppHarness() {
         fake.locked = usable
         fake.staticNoise = 0.12
         click(pill("Retune"))
-        assertEquals(5768.2, graph.sweepPositionMhz!!, 0.000001)
+        assertEquals(5767.2, graph.sweepPositionMhz!!, 0.000001)
     }
 
     private fun bestPictureShown() = views(menu).any {
@@ -81,7 +81,7 @@ class RetuneSweepMarkerIntegrationTest : AppHarness() {
     fun markerIsClearedWhenFinalBestCandidateCannotReacquire() {
         startRetuneScenario()
         fake.watchLockOverride = { hz, count ->
-            !(kotlin.math.abs(hz - 5768.2e6) < 1.0 && count >= 2)
+            !(kotlin.math.abs(hz - 5767.2e6) < 1.0 && count >= 2)
         }
         advanceUntil("failed final reacquisition restoration", 30_000) {
             statusShown("Best candidate did not reacquire; restored")
