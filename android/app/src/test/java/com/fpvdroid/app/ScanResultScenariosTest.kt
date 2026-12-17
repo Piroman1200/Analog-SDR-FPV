@@ -33,7 +33,7 @@ class ScanResultScenariosTest : MenuScenarioSteps() {
         layOut()
         fake.clearCalls()
         click(tile("R4"))
-        assertEquals("analog channel selection is passive", emptyList(), fake.calls("watch"))
+        assertTrue("analog channel selection is passive", fake.calls("watch").isEmpty())
 
         advance(10_000)   // the pilots age: the radio last saw them 10 s ago
         fake.clearCalls()
@@ -50,7 +50,7 @@ class ScanResultScenariosTest : MenuScenarioSteps() {
         fake.clearCalls()
         layOut()
         click(tile("R4"))
-        assertEquals("selecting a channel does not start a watch", emptyList(), fake.calls("watch"))
+        assertTrue("selecting a channel does not start a watch", fake.calls("watch").isEmpty())
     }
 
     // ------------------------------------------------------------------------------------------ a scan cut short
