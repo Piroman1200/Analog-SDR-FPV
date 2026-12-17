@@ -1,14 +1,6 @@
 #include "optical_line_capture.h"
 
-#include <chrono>
-
 namespace kp {
-namespace {
-int64_t steady_now_ns() {
-  return std::chrono::duration_cast<std::chrono::nanoseconds>(
-      std::chrono::steady_clock::now().time_since_epoch()).count();
-}
-}  // namespace
 
 bool OpticalLineCapture::push(const CompletedLine &line) {
   if (!_enabled.load(std::memory_order_relaxed)) return false;
@@ -40,8 +32,8 @@ bool OpticalLineCapture::push(const CompletedLine &line) {
       (line.row_completion_time_valid ? 64u : 0u));
   sample.source_line_time_s = line.source_line_time_valid ? line.source_line_time_estimate : 0.0;
   sample.row_completion_time_s = line.row_completion_time_valid ? line.row_completion_time_estimate : 0.0;
+  sample.line_grid_sample = line.line_grid_sample;
   sample.pipeline_timing = line.pipeline_timing;
-  sample.capture_callback_ns = steady_now_ns();
 
   // Frame pixels are byte-ordered RGBX. Thirty-two horizontal luma bins preserve enough spatial
   // detail for coarse ROI classification while keeping the diagnostic record compact.
