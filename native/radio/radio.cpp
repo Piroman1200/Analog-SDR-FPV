@@ -186,7 +186,7 @@ bool Radio::diagnostic_start() {
          _diagnostic_timing_producers.load(std::memory_order_seq_cst) != 0)
     std::this_thread::yield();
 
-  // Refuse before capture unless the complete ten-second maximum-rate buffer plus a 64 MiB
+  // Refuse before capture unless the complete ten-second maximum-rate buffer plus a 256 MiB
   // operating margin is available. The capture itself never grows or reallocates this vector.
   constexpr uint64_t kMemorySafetyMargin = 256ULL * 1024ULL * 1024ULL;
   if (diagnostic_available_memory_bytes() < kDiagnosticCapacityBytes + kMemorySafetyMargin) return false;
