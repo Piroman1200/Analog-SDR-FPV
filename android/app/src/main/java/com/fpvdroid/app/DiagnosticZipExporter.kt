@@ -83,7 +83,7 @@ internal object DiagnosticZipExporter {
             .put("telemetry_dropped_samples", snapshot.droppedSamples)
             .put("dongle_bank_drop_count", droppedBanks)
             .put("dongle_bank_dropped_bytes", droppedBytes)
-            .put("dongle_raw_staging", "complete ten-second capture preallocated in native RAM; no disk writes during capture; background dump after capture")
+            .put("dongle_raw_staging", "complete five-second capture preallocated in native RAM; no disk writes during capture; background dump after capture")
             .put("dongle_raw_capacity_bytes", 40_000_000L * 8L * 10L + 48_829L * 64L + 32L * 1024L * 1024L)
             .put("dongle_memory_safety_margin_bytes", 256L * 1024L * 1024L)
             .put("required_storage_bytes_raw_plus_zip", (40_000_000L * 8L * 10L + 48_829L * 64L + 32L * 1024L * 1024L) * 2L + 128L * 1024L * 1024L)
@@ -110,7 +110,7 @@ internal object DiagnosticZipExporter {
             .put("dongle_output_truncated", !rawSummary.optBoolean("lossless", false) ||
                 droppedBanks > 0 || droppedBytes > 0 || sequenceGaps > 0)
             .put("files", files)
-            .put("limitations", "Binary contains packed Bank.data at the radio stream boundary, not raw USB transfer framing. The RTL8812BU exposes two spatial RX paths packed into one 64-bit sample word; they are not independent tuners. Raw data is staged in preallocated RAM for the full ten-second interval, then dumped by the diagnostics worker. Any rejected bank, sequence gap or short capture is reported and the recording must not be described as lossless.")
+            .put("limitations", "Binary contains packed Bank.data at the radio stream boundary, not raw USB transfer framing. The RTL8812BU exposes two spatial RX paths packed into one 64-bit sample word; they are not independent tuners. Raw data is staged in preallocated RAM for the full five-second interval, then dumped by the diagnostics worker. Any rejected bank, sequence gap or short capture is reported and the recording must not be described as lossless.")
 
         // Include the manifest's own final byte size. Iterate because adding the size field can change digit count.
         var manifestBytes = manifest.toString(2).toByteArray(Charsets.UTF_8)
@@ -209,7 +209,7 @@ internal object DiagnosticZipExporter {
         .toString() + "\n"
 
     private val readme = """
-        fpvDROID ten-second diagnostic capture
+        fpvDROID five-second diagnostic capture
 
         Contents
         - manifest.json: schema, device/build metadata, exact raw sample count and sample-time coverage, payload/framed byte counts, SHA-256, integrity checks and drop counts.
@@ -224,13 +224,13 @@ internal object DiagnosticZipExporter {
         - README.txt: this document.
 
         The app retains the ten newest diagnostic ZIPs in Downloads and prunes older app-generated captures only after a new archive has been verified and published. Move/share an older archive elsewhere if it must be retained.
-        The complete telemetry JSONL is also buffered in RAM for the entire ten-second capture, then atomically saved and read-back verified in app-private internal storage under files/diagnostics/. The ten newest internal telemetry snapshots are retained.
+        The complete telemetry JSONL is also buffered in RAM for the entire five-second capture, then atomically saved and read-back verified in app-private internal storage under files/diagnostics/. The ten newest internal telemetry snapshots are retained.
 
         Capture starts at the user's button press; no pre-trigger rolling history is included. The native
         capture clips sample-aligned bank payloads to the ten-second monotonic-time window. The RTL8812BU
         stream format carries 8 bytes per sample (both spatial receive paths packed into one word), with
         8192 samples per 64 KiB bank and a maximum 40 MS/s rate. The resulting raw-payload upper bound is
-        3.2 GB for ten seconds; framed bank headers and a 32 MiB metadata margin are added to the reserved
+        3.2 GB for five seconds; framed bank headers and a 32 MiB metadata margin are added to the reserved
         capacity. Before capture, native code checks MemAvailable and reserves the full capacity plus a
         256 MiB safety margin. If that cannot be done, capture is rejected before it starts.
         
