@@ -44,11 +44,9 @@ The upstream repository's license could not be verified (no LICENSE, LICENSE.txt
 
 - Synthetic PAL and NTSC tests cover known delay, noise, baseline drift, unequal black/white levels, slow ramps, flicker, missing rows, opposite-parity stale data and source/decoder restarts.
 - [x] Add per-transition second-earliest departure and 90th-percentile settled timing, with robust local baseline/plateau estimates and MAD quality flags.
+- [x] Add synthetic PAL/NTSC slow-ramp, low-SNR and flicker/unstable-plateau warning fixtures (execution pending).
+- [x] Verify paired average uses first/full values from the same transition and stays between its endpoints (execution pending).
 - [ ] Verify first-departure <= settled for every accepted transition on PAL and NTSC replay.
-- [x] Verify average is computed from paired transition samples and lies between the paired first/full values (synthetic PAL/NTSC assertions added; execution still pending).
-- [x] Add per-transition second-earliest departure and 90th-percentile settled timing, with robust local baseline/plateau estimates and MAD quality flags.
-- [ ] Verify first-departure <= settled for every accepted transition on PAL and NTSC replay.
-- [x] Add synthetic slow-ramp, low-SNR and flicker/unstable-plateau warning fixtures (execution pending).
 - [ ] Add explicit multiple-crossing/ambiguous-edge assertions and verify rejection thresholds.
 - [ ] Verify host timing aggregation deduplicates emitting bank generation/sequence and ignores unavailable zero timestamps.
 - [ ] Verify request-to-vsync and vsync-to-present are non-negative, monotonic and kept separate from optical decoder latency.
