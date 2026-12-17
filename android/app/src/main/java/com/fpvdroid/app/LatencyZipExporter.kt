@@ -12,6 +12,30 @@ import java.util.Locale
 
 /** Publishes a verified optical-latency result through the same ZIP codec and Downloads transaction as diagnostics. */
 internal object LatencyZipExporter {
+    fun exportText(context: Context, startedAtWallClockMs: Long, resultText: String): String {
+        val stamp = SimpleDateFormat("yyyy-MM-dd_HH-mm-ss", Locale.US).format(Date(startedAtWallClockMs))
+        val filename = "latency-test_${stamp}_optical-loopback.txt"
+        val values = ContentValues().apply {
+            put(MediaStore.MediaColumns.DISPLAY_NAME, filename)
+            put(MediaStore.MediaColumns.MIME_TYPE, "text/plain")
+            put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS)
+            put(MediaStore.MediaColumns.IS_PENDING, 1)
+        }
+        val resolver = context.contentResolver
+        val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+            ?: throw IOException("Downloads provider refused to create the latency results file")
+        try {
+            resolver.openOutputStream(uri, "w")?.use { it.write(resultText.toByteArray(Charsets.UTF_8)) }
+                ?: throw IOException("Downloads provider returned no output stream")
+            val published = ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }
+            if (resolver.update(uri, published, null, null) != 1) throw IOException("Could not publish latency results file")
+        } catch (e: Exception) {
+            resolver.delete(uri, null, null)
+            throw e
+        }
+        return "Downloads/$filename"
+    }
+
     fun export(
         context: Context,
         startedAtWallClockMs: Long,
