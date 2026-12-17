@@ -444,6 +444,7 @@ bool Radio::diagnostic_finish(const std::string &path, uint64_t *written_bytes) 
 }
 
 std::string Radio::diagnostic_state_json() {
+  std::lock_guard<std::mutex> capture_lock(_diagnostic_m);
   const int64_t now_ns = std::chrono::duration_cast<std::chrono::nanoseconds>(
       std::chrono::steady_clock::now().time_since_epoch()).count();
   bool active = _diagnostic_active.load(std::memory_order_seq_cst);
