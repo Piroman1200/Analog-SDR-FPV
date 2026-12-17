@@ -284,6 +284,8 @@ internal class OpticalLatencyOverlay(
                 "SurfaceFlinger present-fence timestamp (compositor presentation proxy)"
             else "HWUI frame-commit proxy"
             append("Timestamp: $timestampSource; not a direct panel-pixel photodiode measurement. Scope: optical loopback.")
+            append("Received preview presentation: unavailable; SurfaceView buffer presentation is not timestamped on this path. No glass-to-glass value is claimed.\\n")
+            append("Source-clock calibration: unavailable; no USB/acquisition offset correction is applied.\\n")
             append(displayScheduleSummary())
             append(hostPipelineSummary()).append('\n')
         }
