@@ -182,7 +182,8 @@ std::string Radio::status_json() {
     << ",\"frame_gate_hidden\":" << _fusion_status.frame_gate_hidden << "}";
   if (_diagnostic_active.load(std::memory_order_acquire)) {
     o << ",\"diagnostic_stage_timing\":{"
-      << "\"decoder_a\":" << _diagnostic_decoder_a.json()
+      << "\"dsp_demod\":" << _diagnostic_dsp_demod.json()
+      << ",\"decoder_a\":" << _diagnostic_decoder_a.json()
       << ",\"decoder_b\":" << _diagnostic_decoder_b.json()
       << ",\"decoder_line_a\":" << _diagnostic_decoder_line_a.json()
       << ",\"decoder_line_b\":" << _diagnostic_decoder_line_b.json()
