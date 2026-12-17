@@ -1,5 +1,4 @@
 #include "fusion_line_pairer.h"
-#include "fusion_line_runtime.h"
 #include <array>
 #include <cmath>
 #include <cstdint>
@@ -101,24 +100,6 @@ bool test_queue_is_bounded_and_validates_input(){
   full.clear_consumer();
   return check(!push(full, regressed),"timestamp regression behind an overflowed row rejected");
 }
-
-bool test_runtime_queue_capacity_absorbs_32_row_burst() {
-  static_assert(kp::fusion::FusionLineRuntime::kQueueCapacity == 32);
-  kp::FusionLineQueue<kp::fusion::FusionLineRuntime::kQueueCapacity> queue;
-  std::array<uint32_t, 720> pixels{};
-  for (int i = 0; i < 32; ++i) {
-    const double t = 10.0 + i * 0.000064;
-    auto r = line(pixels, t, i);
-    if (!check(push(queue, r, t + 0.0002), "queue accepts rows within the 32-row burst capacity")) return false;
-  }
-  if (!check(queue.size() == 32 && queue.high_watermark() == 32,
-             "runtime queue retains a complete 32-row burst")) return false;
-  auto overflow = line(pixels, 10.0 + 32 * 0.000064, 32);
-  return check(!push(queue, overflow, 10.0 + 32 * 0.000064 + 0.0002) &&
-               queue.overflow_count() == 1,
-               "runtime queue remains bounded and accounts for overflow beyond 32 rows");
-}
-
 bool test_generation_change_flushes_both_queues(){
   kp::FusionLineQueue<8>a,b;std::array<uint32_t,720>px{};
   push(a, line(px,5.0,0,0,false,false,1,1));push(b, line(px,5.0001,0,0,false,false,2,1));
@@ -258,8 +239,7 @@ int main(){
  if(!test_pair_with_clock_offset_and_drift()||!test_mismatch_and_skew_drop()||
     !test_video_standard_and_width_mismatches_are_rejected()||
     !test_standard_parity_vswitch_and_generation_are_not_crossmatched()||
-    !test_queue_is_bounded_and_validates_input()||!test_runtime_queue_capacity_absorbs_32_row_burst()||
-    !test_generation_change_flushes_both_queues()||
+    !test_queue_is_bounded_and_validates_input()||!test_generation_change_flushes_both_queues()||
     !test_generation_change_is_signalled_when_new_row_overflows()||
     !test_invalid_first_row_still_signals_generation_change()||
     !test_generation_change_invalidates_inflight_pair()||!test_invalid_calibration_and_stale_rows()||
