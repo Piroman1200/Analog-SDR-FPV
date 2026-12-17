@@ -310,8 +310,8 @@ internal object DiagnosticsSession {
                         val captureDetails = "${mode.label}, ${actualDurationMs} ms, ${snapshot.stopReason}"
                         log("diagnostics: $captureDetails; finalizing raw data and exporting archive")
                         notifyUser("Capture ended ($captureDetails); saving files…")
-                        // Native raw data stays in RAM throughout capture. This call runs on the
-                        // diagnostics HandlerThread and performs the first disk write only after 5 s.
+                        // Native raw data stays in RAM throughout the selected capture mode. This call runs on
+                        // the diagnostics HandlerThread and performs the first disk write only after capture stops.
                         val rawFile = File(appContext.cacheDir, "diagnostic-raw-$startNs.bin")
                         val rawByteCount = diagnosticFinish(rawFile.absolutePath)
                         if (rawByteCount < 0L || !rawFile.isFile || rawFile.length() != rawByteCount) {
@@ -340,7 +340,7 @@ internal object DiagnosticsSession {
                         val gaps = runCatching(sequenceGaps).getOrDefault(0L)
                         val internalTelemetryPath = try {
                             DiagnosticTelemetryStore.save(appContext, snapshot).also {
-                                log("diagnostics: verified complete telemetry in internal storage at $it (${snapshot.sampleCount} samples)")
+                                log("diagnostics: verified telemetry snapshot in internal storage at $it (${snapshot.sampleCount} samples)")
                             }
                         } catch (e: Exception) {
                             log("diagnostics: internal telemetry save failed ($e)")
