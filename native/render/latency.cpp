@@ -131,11 +131,12 @@ std::string latency_log(const LatencyStats &s) {
   std::snprintf(b, sizeof b,
                 "screen%s: %d presents in %.1f s (%d shown, %d replaced, %d not known), display %.0f Hz; picture taken "
                 "-> handed over: top %.1f ms, bottom %.1f ms; -> shown: top %.1f ms (95%% %.1f), bottom %.1f ms; -> "
-                "expected shown: top %.1f ms, bottom %.1f ms; to the screen %.1f ms, render %.1f ms (swap %.1f)",
+                "expected shown: top %.1f ms, bottom %.1f ms (paired mean %.1f ms, p95 %.1f); "
+                "shown paired mean %.1f ms (p95 %.1f); to the screen %.1f ms, render %.1f ms (swap %.1f)",
                 s.front ? " (front buffer: handed over = drawn on screen)" : "", s.presents, s.seconds, s.shown,
                 s.dropped, s.unknown, s.refresh_hz, s.handed.top, s.handed.bottom, s.displayed.top,
-                s.displayed_top_p95, s.displayed.bottom, s.expected.top, s.expected.bottom, s.to_screen, s.render,
-                s.swap);
+                s.displayed_top_p95, s.displayed.bottom, s.expected.top, s.expected.bottom, s.expected_pair_ms,
+                s.expected_pair_p95_ms, s.displayed_pair_ms, s.displayed_pair_p95_ms, s.to_screen, s.render, s.swap);
   return b;
 }
 
