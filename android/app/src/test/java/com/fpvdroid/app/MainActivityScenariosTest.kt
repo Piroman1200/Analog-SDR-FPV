@@ -80,10 +80,12 @@ class MainActivityScenariosTest : AppHarness() {
         assertEquals(call("startOpticalMeasurement"), fake.last("startOpticalMeasurement"))
         assertTrue("elapsed time appears over the centre of the target", elapsedTime.isShown)
         assertTrue("elapsed time includes millisecond precision", elapsedTime.text.matches(Regex("\\d{2}:\\d{2}\\.\\d{3}")))
+        val initialElapsedText = elapsedTime.text.toString()
         // The closing menu must not move the video out from under the test's transparent window.
         val preview = fake.last("setPreview")
         advance(500)
         assertEquals(preview, fake.last("setPreview"))
+        assertNotEquals("elapsed timer refreshes between target transitions", initialElapsedText, elapsedTime.text.toString())
 
         assertEquals("Cancel", start.text.toString())
         assertTrue("Exit remains available while a run is active", views().filterIsInstance<TextView>().any {
