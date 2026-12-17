@@ -403,7 +403,11 @@ void Radio::on_bank(const uint8_t *b, size_t n, const wsdr::BankMeta &m) {
       }
     }
     _q.push_back(Bank{std::move(v), m.seq, m.gen, m.fs, m.centre_hz, m.shift_hz, t_sampled, m.gain_db});
-    if (_diagnostic_active.load(std::memory_order_acquire)) _diagnostic_bank_queue.observe(_q.size());
+    if (_diagnostic_active.load(std::memory_order_acquire)) {
+      _diagnostic_timing_producers.fetch_add(1, std::memory_order_seq_cst);
+      if (_diagnostic_active.load(std::memory_order_acquire)) _diagnostic_bank_queue.observe(_q.size());
+      _diagnostic_timing_producers.fetch_sub(1, std::memory_order_seq_cst);
+    }
   }
 
   // During the explicit ten-second session, append directly into the fully preallocated RAM
@@ -1188,8 +1192,11 @@ void Radio::decode_loop() {
     DemodBlock blk;
     if (!_decq.pop(blk, 200, _stop)) continue;
     const auto ta = std::chrono::steady_clock::now();
-    if (_diagnostic_active.load(std::memory_order_acquire))
-      _diagnostic_decode_queue.observe(_decq.size());
+    if (_diagnostic_active.load(std::memory_order_acquire)) {
+      _diagnostic_timing_producers.fetch_add(1, std::memory_order_seq_cst);
+      if (_diagnostic_active.load(std::memory_order_acquire)) _diagnostic_decode_queue.observe(_decq.size());
+      _diagnostic_timing_producers.fetch_sub(1, std::memory_order_seq_cst);
+    }
     const unsigned path = std::min<unsigned>(blk.fusion_path, 1);
     auto &cur = current[path];
     auto &cur_line_identity = current_identity[path];
