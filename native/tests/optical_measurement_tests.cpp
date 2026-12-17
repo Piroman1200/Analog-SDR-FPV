@@ -116,7 +116,8 @@ bool characterizes_transitions() {
   flicker.flicker = 80;
   const Run flick = run(flicker);
   const bool flicker_ok = flick.accepted && flick.s.first_pixel.latest.valid &&
-                          flick.s.first_pixel.latest.departure_ms > 0;
+                          flick.s.first_pixel.latest.departure_ms > 0 &&
+                          flick.s.first_pixel.latest.multiple_crossings;
   Scene unstable;
   unstable.dark = 40;
   unstable.light = 180;
