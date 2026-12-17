@@ -190,7 +190,12 @@ std::string Radio::status_json() {
       << ",\"fusion_rows_b\":" << _diagnostic_fusion_queue_b.json(fusion::FusionLineRuntime::kQueueCapacity)
       << ",\"bank_queue_dropped\":" << _diagnostic_bank_dropped.load(std::memory_order_relaxed)
       << ",\"decoder_a_dropped\":" << _diagnostic_decode_dropped_a.load(std::memory_order_relaxed)
-      << ",\"decoder_b_dropped\":" << _diagnostic_decode_dropped_b.load(std::memory_order_relaxed) << "}";
+      << ",\"decoder_b_dropped\":" << _diagnostic_decode_dropped_b.load(std::memory_order_relaxed)
+      << ",\"last_bank_drop_ns\":" << _diagnostic_last_bank_drop_ns.load(std::memory_order_relaxed)
+      << ",\"last_decoder_a_drop_ns\":" << _diagnostic_last_decode_drop_a_ns.load(std::memory_order_relaxed)
+      << ",\"last_decoder_b_drop_ns\":" << _diagnostic_last_decode_drop_b_ns.load(std::memory_order_relaxed)
+      << ",\"event_clock\":\"native_steady_clock_epoch_ns\"}";
+
   }
   o << ",\"test\":" << (_test_result.empty() ? "null" : _test_result);
   o << ",\"pilots\":[";
