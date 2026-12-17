@@ -53,6 +53,14 @@ class MainActivityScenariosTest : AppHarness() {
         layOut()
         click(control("Open optical latency test"))
 
+        // The native preview rectangle must match the enlarged transparent aperture exactly.
+        val insetWidth = minOf((root.width * 0.375f).toInt(), (root.height * 0.575f).toInt())
+        val insetHeight = (insetWidth * 9f / 16f).toInt()
+        val margin = (16f * root.resources.displayMetrics.density + 0.5f).toInt()
+        val previewRect = fake.last("setPreview")!!.args
+        assertEquals(listOf(margin, root.height - margin - insetHeight,
+            margin + insetWidth, root.height - margin), previewRect.take(4))
+
         // Robolectric gives no hardware-accelerated frame-commit callback, so no result can be
         // produced here: check that the native run starts with the sequence, then cancel it.
         val start = views().filterIsInstance<TextView>().firstOrNull { it.text == "Start" }
