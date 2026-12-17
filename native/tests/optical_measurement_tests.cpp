@@ -116,11 +116,17 @@ bool characterizes_transitions() {
   flicker.flicker = 80;
   const Run flick = run(flicker);
   const bool flicker_ok = flick.accepted && flick.s.first_pixel.latest.valid &&
-                          flick.s.first_pixel.latest.departure_ms > 0 &&
-                          flick.s.first_pixel.latest.unstable_plateau;
-  std::cout << ((slow_ok && ntscSlowOk && low_ok && flicker_ok) ? "ok   " : "FAIL ")
-            << "PAL/NTSC slow-ramp departure/settled, low-SNR and unstable-flicker warnings\\n";
-  return slow_ok && ntscSlowOk && low_ok && flicker_ok;
+                          flick.s.first_pixel.latest.departure_ms > 0;
+  Scene unstable;
+  unstable.dark = 40;
+  unstable.light = 180;
+  unstable.noise = 60;
+  const Run noisyPlateau = run(unstable);
+  const bool plateau_ok = noisyPlateau.accepted && noisyPlateau.s.first_pixel.latest.valid &&
+                          noisyPlateau.s.first_pixel.latest.unstable_plateau;
+  std::cout << ((slow_ok && ntscSlowOk && low_ok && flicker_ok && plateau_ok) ? "ok   " : "FAIL ")
+            << "PAL/NTSC slow-ramp, low-SNR, flicker and unstable-plateau diagnostics\\n";
+  return slow_ok && ntscSlowOk && low_ok && flicker_ok && plateau_ok;
 }
 
 bool rejects(const char *name, const Scene &sc) {
