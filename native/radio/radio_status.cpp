@@ -182,7 +182,13 @@ std::string Radio::status_json() {
       << ",\"decoder_line_a\":" << _diagnostic_decoder_line_a.json()
       << ",\"decoder_line_b\":" << _diagnostic_decoder_line_b.json()
       << ",\"fusion\":" << _diagnostic_fusion.json()
-      << ",\"frame_output\":" << _diagnostic_frame_output.json() << "}";
+      << ",\"frame_output\":" << _diagnostic_frame_output.json() << "}"
+      << ",\"diagnostic_queue_state\":{"
+      << "\"bank_to_dsp\":" << _diagnostic_bank_queue.json(_qcap)
+      << ",\"dsp_to_decoder\":" << _diagnostic_decode_queue.json(DecodeQueue::kCap)
+      << ",\"bank_queue_dropped\":" << _diagnostic_bank_dropped.load(std::memory_order_relaxed)
+      << ",\"decoder_a_dropped\":" << _diagnostic_decode_dropped_a.load(std::memory_order_relaxed)
+      << ",\"decoder_b_dropped\":" << _diagnostic_decode_dropped_b.load(std::memory_order_relaxed) << "}";
   }
   o << ",\"test\":" << (_test_result.empty() ? "null" : _test_result);
   o << ",\"pilots\":[";
