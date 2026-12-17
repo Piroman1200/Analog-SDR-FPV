@@ -184,6 +184,7 @@ internal object DiagnosticsSession {
         publishArchive: ((DiagnosticsCapture.Snapshot, File, String, Long, Long, Long) -> String)? = null,
         elapsedRealtimeNanos: () -> Long = { android.os.SystemClock.elapsedRealtimeNanos() },
         storagePreflight: Boolean = true,
+        environmentSnapshotProvider: (android.content.Context) -> String = { environmentSnapshot(it) },
     ): Boolean {
         val appContext = context.applicationContext
         val thread: android.os.HandlerThread
@@ -276,7 +277,7 @@ internal object DiagnosticsSession {
                             val latencyJson = latency()
                             if (lastEnvironmentSampleNs == Long.MIN_VALUE ||
                                 sampleTimestamp - lastEnvironmentSampleNs >= 1_000_000_000L) {
-                                environmentJson = environmentSnapshot(appContext)
+                                environmentJson = environmentSnapshotProvider(appContext)
                                 lastEnvironmentSampleNs = sampleTimestamp
                             }
                             capture.record(sampleTimestamp, statusJson, latencyJson, environmentJson)
