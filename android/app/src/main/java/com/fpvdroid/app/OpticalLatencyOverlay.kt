@@ -173,32 +173,30 @@ internal class OpticalLatencyOverlay(
             .apply { rightMargin = dp(16); bottomMargin = controlsMinimumHeight() + dp(26) + dp(48) })
     }
 
-    private val elapsedTimerHandler = Handler(Looper.getMainLooper())
-    private val elapsedTimerTick = object : Runnable {
-        override fun run() {
-            if (!target.isRunning) return
-            updateElapsedTimeText()
-            elapsedTimerHandler.postDelayed(this, 50L)
-        }
+    // Choreographer schedules one update per display vsync, so the readout follows the
+    // device's actual refresh rate instead of polling at a fixed interval.
+    private val elapsedTimerFrameCallback = Choreographer.FrameCallback {
+        if (!target.isRunning) return@FrameCallback
+        updateElapsedTimeText()
+        Choreographer.getInstance().postFrameCallback(elapsedTimerFrameCallback)
     }
 
     private fun updateElapsedTimeText() {
         val elapsedMs = (SystemClock.elapsedRealtime() - runStartedElapsedRealtimeMs).coerceAtLeast(0L)
-        val minutes = elapsedMs / 60_000L
-        val seconds = (elapsedMs / 1_000L) % 60L
+        val seconds = elapsedMs / 1_000L
         val milliseconds = elapsedMs % 1_000L
-        elapsedTime.text = String.format(java.util.Locale.US, "%02d:%02d.%03d", minutes, seconds, milliseconds)
+        elapsedTime.text = String.format(java.util.Locale.US, "%02d:%03d", seconds, milliseconds)
     }
 
     private fun startElapsedTimer() {
-        elapsedTimerHandler.removeCallbacks(elapsedTimerTick)
+        Choreographer.getInstance().removeFrameCallback(elapsedTimerFrameCallback)
         elapsedTime.visibility = VISIBLE
         updateElapsedTimeText()
-        elapsedTimerHandler.postDelayed(elapsedTimerTick, 50L)
+        Choreographer.getInstance().postFrameCallback(elapsedTimerFrameCallback)
     }
 
     private fun stopElapsedTimer() {
-        elapsedTimerHandler.removeCallbacks(elapsedTimerTick)
+        Choreographer.getInstance().removeFrameCallback(elapsedTimerFrameCallback)
         elapsedTime.visibility = GONE
     }
 
