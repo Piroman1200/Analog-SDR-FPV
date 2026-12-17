@@ -491,7 +491,7 @@ class MainActivity : Activity(), MenuView.Listener, UsbLink.Events {
             sequenceGaps = engine::diagnosticSequenceGaps,
             log = engine::log,
         )
-        if (!started) Toast.makeText(this, "A diagnostic capture is already running", Toast.LENGTH_SHORT).show()
+        if (!started) Toast.makeText(this, "A diagnostic capture or export is already in progress", Toast.LENGTH_SHORT).show()
     }
 
     override fun onTune() {
