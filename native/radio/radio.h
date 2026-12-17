@@ -403,6 +403,8 @@ private:
   DiagnosticQueueStats _diagnostic_fusion_queue_a, _diagnostic_fusion_queue_b;
   std::atomic<uint64_t> _diagnostic_bank_dropped{0};
   std::atomic<uint64_t> _diagnostic_decode_dropped_a{0}, _diagnostic_decode_dropped_b{0};
+  std::atomic<int64_t> _diagnostic_last_bank_drop_ns{0};
+  std::atomic<int64_t> _diagnostic_last_decode_drop_a_ns{0}, _diagnostic_last_decode_drop_b_ns{0};
   std::atomic<bool> _diagnostic_active{false};
   std::atomic<int64_t> _diagnostic_start_ns{0};
   std::atomic<int64_t> _diagnostic_end_ns{0};
