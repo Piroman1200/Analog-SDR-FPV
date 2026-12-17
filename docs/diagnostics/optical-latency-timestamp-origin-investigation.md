@@ -50,7 +50,7 @@ The existing optical line-capture gate now enables host timing at these boundari
 - completed-line callback entry, before quality-statistics work;
 - decoder PLL line-grid sample coordinate, source-line estimate and row-completion estimate.
 
-The trace carries bank generation/sequence and the decoder's sample-grid coordinate. The bank identity is explicitly the **emitting bank**: a comb-filtered row can be emitted while processing a later block than the block containing its source samples. Do not treat it as the source-bank identity. All host timestamps are monotonic nanoseconds in the same `steady_clock` domain; source-line and row-completion values remain source-time estimates in seconds.
+The trace carries bank generation/sequence, bank sample count and sample rate, the raw `BankMeta::end_us` value in microseconds, and the decoder's sample-grid coordinate. The bank identity is explicitly the **emitting bank**: a comb-filtered row can be emitted while processing a later block than the block containing its source samples. Do not treat it as the source-bank identity. All host timestamps are monotonic nanoseconds in the same `steady_clock` domain; source-line and row-completion values remain source-time estimates in seconds.
 
 The optical JSON exposes the raw timestamps. Queue and service intervals can be derived without conflating them:
 
