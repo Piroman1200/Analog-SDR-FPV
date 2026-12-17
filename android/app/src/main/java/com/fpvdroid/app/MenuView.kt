@@ -599,6 +599,7 @@ class MenuView(ctx: Context, private val s: Settings, private val on: Listener) 
         systemPicker = Segmented(context, systems, if (s.hdzero) 1 else 0) { i ->
             s.clearExactFrequency()
             s.hdzero = i == 1
+            if (s.hdzero) spectrumPage.clearRetuneSelection()
             syncChannel()
             if (s.channelMhz > 0) on.onTune()
         }.apply { label = "System" }
@@ -620,7 +621,12 @@ class MenuView(ctx: Context, private val s: Settings, private val on: Listener) 
                     s.channelMhz = ch.mhz
                     s.band = ch.band
                     syncChannel()
-                    on.onTune()
+                    // Analog selection supplies a pending Retune centre without changing the watch.
+                    // HDZero clears that target and keeps its established immediate-watch behavior.
+                    if (s.hdzero) {
+                        spectrumPage.clearRetuneSelection()
+                        on.onTune()
+                    } else spectrumPage.selectChannelForRetune()
                 }
                 line.addView(tile, LinearLayout.LayoutParams(0, -1, 1f).apply { if (c > 0) marginStart = dpi(8f) })
             }

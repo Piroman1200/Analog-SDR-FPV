@@ -79,11 +79,11 @@ internal class SpectrumPage(
         }
         frequencyRow.addView(correctionMinus, LinearLayout.LayoutParams(-2, dpi(36f)).apply { marginStart = dpi(8f) })
         correctionText = label(ctx, "Correction +0.0 MHz", 11.5f, Skin.TEXT_2)
-        frequencyRow.addView(correctionText, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dpi(8f) })
+        frequencyRow.addView(correctionText, LinearLayout.LayoutParams(-2, -2).apply { marginStart = dpi(8f) })
         correctionPlus = PillButton(ctx, "+0.1").apply {
             setOnClickListener { adjustCorrection(0.1f) }
         }
-        frequencyRow.addView(correctionPlus, LinearLayout.LayoutParams(-2, dpi(36f)))
+        frequencyRow.addView(correctionPlus, LinearLayout.LayoutParams(-2, dpi(36f)).apply { marginStart = dpi(8f) })
         page.addView(frequencyRow, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dpi(8f) })
         // the graph takes whatever height the card has left (the page fills the card: MenuView.scrolling)
         page.addView(graph, LinearLayout.LayoutParams(-1, 0, 1f).apply { topMargin = dpi(10f) })
@@ -184,6 +184,18 @@ internal class SpectrumPage(
         }
         syncChannel()
         on.onTune()
+    }
+
+    /** A channel chosen on the Channel tab is also the pending centre for the local retune. */
+    fun selectChannelForRetune() {
+        if (s.hdzero || s.exactFrequencyMhz > 0.0 || s.channelMhz <= 0) {
+            clearRetuneSelection()
+            return
+        }
+        selectedRetuneMhz = s.channelMhz.toDouble()
+        retuneStatus = "Selected %.2f MHz".format(selectedRetuneMhz)
+        retuneBusy = false
+        updateRetuneControls()
     }
 
     fun clearRetuneSelection() {

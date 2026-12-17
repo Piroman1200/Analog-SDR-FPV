@@ -161,6 +161,25 @@ class SpectrumScenariosTest : AppHarness() {
     }
 
     @Test
+    fun selectingChannelOnChannelTabSetsRetuneCentreWithoutTuning() {
+        running()
+        fake.clearCalls()
+        pick(segmented("Band"), Channels.indexOf('R'), Channels.bands.size)
+
+        val channel = views(menu).filterIsInstance<ChannelTile>().first { it.channel?.name == "R5" }
+        click(channel)
+        assertEquals(0, fake.count("watch"))
+        assertEquals(0, fake.count("scan"))
+        assertEquals(5806, savedSettings().channelMhz)
+
+        showTab("Spectrum")
+        assertEquals(5806.0, graph.chosenMhz, 0.000001)
+        assertTrue("Retune is enabled for a channel-tab selection", pill("Retune").isEnabled)
+        assertEquals(0, fake.count("watch"))
+        assertEquals(0, fake.count("scan"))
+    }
+
+    @Test
     fun selectingFoundAnalogFrequencyDoesNotTuneUntilRetuneIsPressed() {
         running()
         fake.carriers += Carrier(5769.2, 12.0, 31f)   // R4

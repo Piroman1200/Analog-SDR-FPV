@@ -802,12 +802,12 @@ class MainActivityScenariosTest : AppHarness() {
     }
 
     @Test
-    fun channelTileWatchesItAndScanScansFromTheCurrentChannel() {
+    fun channelTileSelectsRetuneCentreAndScanUsesThatChannel() {
         running()
         layOut()
         fake.clearCalls()
         click(tile("F4"))
-        assertChanges(call("setCardLabel", "F4"), call("watch", 5800e6, true))   // the card names it before the picture goes
+        assertChanges()  // analog channel selection is passive; Retune/Scan performs the radio operation
         assertEquals(5800, savedSettings().channelMhz)
         assertEquals('F', savedSettings().band)
         assertTrue(tile("F4").chosen)
