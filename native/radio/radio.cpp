@@ -435,7 +435,7 @@ void Radio::on_bank(const uint8_t *b, size_t n, const wsdr::BankMeta &m) {
       const int64_t start_ns = _diagnostic_start_ns.load(std::memory_order_relaxed);
       const int64_t end_ns = _diagnostic_end_ns.load(std::memory_order_relaxed);
       const int64_t last_sample_ns = static_cast<int64_t>(t_sampled * 1e9);
-      if (m.fs <= 0.0 || m.fs > kDiagnosticMaxSampleRate || n == 0 ||
+      if (!std::isfinite(m.fs) || m.fs <= 0.0 || m.fs > kDiagnosticMaxSampleRate || n == 0 ||
           !diagnostic_raw_bank_size_valid(n, kDiagnosticMaxBankSamples, kDiagnosticBytesPerSample) ||
           n > UINT32_MAX) {
         _diagnostic_dropped.fetch_add(1, std::memory_order_relaxed);
@@ -468,6 +468,7 @@ void Radio::on_bank(const uint8_t *b, size_t n, const wsdr::BankMeta &m) {
                   _diagnostic_last_sample_ns, _diagnostic_last_sample_period_ns,
                   first_kept_ns, sample_period_ns)) {
             ++_diagnostic_sample_gaps;
+            flags |= 2u;
           }
           const uint8_t *payload = b + first_index * kDiagnosticBytesPerSample;
           const size_t record_bytes = kDiagnosticHeaderBytes + payload_size;
