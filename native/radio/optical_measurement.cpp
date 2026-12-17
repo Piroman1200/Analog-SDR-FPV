@@ -28,7 +28,7 @@ double mad(const std::vector<double> &values, double center) {
   std::vector<double> deviations;
   deviations.reserve(values.size());
   for (double value : values) deviations.push_back(std::abs(value - center));
-  return median_copy(std::move(deviations));
+  return median_copy(deviations);
 }
 
 // Subtract a centred moving mean (in time) from x.
