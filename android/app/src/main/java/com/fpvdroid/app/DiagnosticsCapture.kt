@@ -2,6 +2,7 @@ package com.fpvdroid.app
 
 import org.json.JSONException
 import org.json.JSONObject
+import java.io.File
 
 /**
  * Explicitly triggered ten-second diagnostic session. There is deliberately no rolling history:
@@ -145,14 +146,14 @@ internal object DiagnosticsSession {
         diagnosticStart: () -> Boolean,
         status: () -> String,
         latency: () -> String,
-        diagnosticFinish: () -> ByteArray,
+        diagnosticFinish: (String) -> Long,
         droppedBanks: () -> Long,
         droppedBytes: () -> Long,
         sequenceGaps: () -> Long,
         log: (String) -> Unit,
         durationNanos: Long = DiagnosticsCapture.DURATION_NANOS,
         pollIntervalMillis: Long = 100L,
-        publishArchive: ((DiagnosticsCapture.Snapshot, ByteArray, Long, Long, Long) -> String)? = null,
+        publishArchive: ((DiagnosticsCapture.Snapshot, File, Long, Long, Long) -> String)? = null,
         elapsedRealtimeNanos: () -> Long = { android.os.SystemClock.elapsedRealtimeNanos() },
     ): Boolean {
         val appContext = context.applicationContext
@@ -174,7 +175,7 @@ internal object DiagnosticsSession {
                 }
                 val startNs = elapsedRealtimeNanos()
                 if (!capture.begin(startNs)) {
-                    diagnosticFinish()
+                    diagnosticFinish("")
                     notifyUser("Could not start diagnostic capture")
                     finishWorker(thread)
                     return@post
@@ -203,7 +204,14 @@ internal object DiagnosticsSession {
                     try {
                         val snapshot = capture.finish(now)
                             ?: throw java.io.IOException("Diagnostic capture state expired")
-                        val rawBanks = diagnosticFinish()
+                        // Native raw data stays in RAM throughout capture. This call runs on the
+                        // diagnostics HandlerThread and performs the first disk write only after 10 s.
+                        val rawFile = File(appContext.cacheDir, "diagnostic-raw-$startNs.bin")
+                        val rawByteCount = diagnosticFinish(rawFile.absolutePath)
+                        if (rawByteCount < 0L || !rawFile.isFile || rawFile.length() != rawByteCount) {
+                            rawFile.delete()
+                            throw java.io.IOException("Could not dump the complete RAM-staged raw capture")
+                        }
                         val bankDrops = runCatching(droppedBanks).getOrDefault(0L)
                         val byteDrops = runCatching(droppedBytes).getOrDefault(0L)
                         val gaps = runCatching(sequenceGaps).getOrDefault(0L)
@@ -215,12 +223,13 @@ internal object DiagnosticsSession {
                             log("diagnostics: internal telemetry save failed ($e)")
                             null
                         }
-                        val result = publishArchive?.invoke(snapshot, rawBanks, bankDrops, byteDrops, gaps)
+                        val result = publishArchive?.invoke(snapshot, rawFile, bankDrops, byteDrops, gaps)
                             ?: DiagnosticZipExporter.export(
-                                appContext, snapshot, rawBanks, bankDrops, byteDrops, gaps,
+                                appContext, snapshot, rawFile, bankDrops, byteDrops, gaps,
                                 internalTelemetryPath = internalTelemetryPath,
                             )
-                        log("diagnostics: verified $result (${rawBanks.size} raw bytes, $bankDrops dropped banks / $byteDrops omitted bytes, $gaps sequence gaps)")
+                        log("diagnostics: verified $result ($rawByteCount raw bytes, $bankDrops dropped banks / $byteDrops omitted bytes, $gaps sequence gaps)")
+                        rawFile.delete()
                         if (internalTelemetryPath == null) {
                             notifyUser("Saved $result; internal telemetry copy failed")
                         } else {
@@ -236,7 +245,7 @@ internal object DiagnosticsSession {
                 workHandler.post(poll)
             } catch (e: Exception) {
                 log("diagnostics: capture start failed ($e)")
-                runCatching(diagnosticFinish)
+                runCatching { diagnosticFinish("") }
                 notifyUser("Diagnostic capture failed: ${e.message}")
                 finishWorker(thread)
             }
