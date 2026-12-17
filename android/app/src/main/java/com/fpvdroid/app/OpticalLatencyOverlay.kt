@@ -110,6 +110,7 @@ internal class OpticalLatencyOverlay(
             telemetryOption.isEnabled = false
             updateActionTextContrast(false)
             target.startSequence()
+            startElapsedTimer()
         }
     }
     private val exit = TextView(context).apply {
@@ -124,6 +125,7 @@ internal class OpticalLatencyOverlay(
         isFocusable = true
         setOnClickListener {
             if (target.isRunning) {
+                stopElapsedTimer()
                 target.stopSequence()
                 updateActionTextContrast(false)
                 onAbortMeasurement()
@@ -171,6 +173,35 @@ internal class OpticalLatencyOverlay(
             .apply { rightMargin = dp(16); bottomMargin = controlsMinimumHeight() + dp(26) + dp(48) })
     }
 
+    private val elapsedTimerHandler = Handler(Looper.getMainLooper())
+    private val elapsedTimerTick = object : Runnable {
+        override fun run() {
+            if (!target.isRunning) return
+            updateElapsedTimeText()
+            elapsedTimerHandler.postDelayed(this, 50L)
+        }
+    }
+
+    private fun updateElapsedTimeText() {
+        val elapsedMs = (SystemClock.elapsedRealtime() - runStartedElapsedRealtimeMs).coerceAtLeast(0L)
+        val minutes = elapsedMs / 60_000L
+        val seconds = (elapsedMs / 1_000L) % 60L
+        val milliseconds = elapsedMs % 1_000L
+        elapsedTime.text = String.format(java.util.Locale.US, "%02d:%02d.%03d", minutes, seconds, milliseconds)
+    }
+
+    private fun startElapsedTimer() {
+        elapsedTimerHandler.removeCallbacks(elapsedTimerTick)
+        elapsedTime.visibility = VISIBLE
+        updateElapsedTimeText()
+        elapsedTimerHandler.postDelayed(elapsedTimerTick, 50L)
+    }
+
+    private fun stopElapsedTimer() {
+        elapsedTimerHandler.removeCallbacks(elapsedTimerTick)
+        elapsedTime.visibility = GONE
+    }
+
     private fun updateActionTextContrast(targetIsWhite: Boolean) {
         targetWhite = targetIsWhite
         val textColor = if (targetIsWhite) Color.BLACK else Color.WHITE
@@ -178,14 +209,8 @@ internal class OpticalLatencyOverlay(
         exit.setTextColor(textColor)
         start.setShadowLayer(0f, 0f, 0f, Color.TRANSPARENT)
         exit.setShadowLayer(0f, 0f, 0f, Color.TRANSPARENT)
-        elapsedTime.visibility = if (target.isRunning) VISIBLE else GONE
-        if (target.isRunning) {
-            val elapsedMs = (SystemClock.elapsedRealtime() - runStartedElapsedRealtimeMs).coerceAtLeast(0L)
-            val minutes = elapsedMs / 60_000L
-            val seconds = (elapsedMs / 1_000L) % 60L
-            val milliseconds = elapsedMs % 1_000L
-            elapsedTime.text = String.format(java.util.Locale.US, "%02d:%02d.%03d", minutes, seconds, milliseconds)
-        }
+        if (!target.isRunning) stopElapsedTimer()
+        else if (elapsedTime.visibility != VISIBLE) startElapsedTimer()
     }
 
     private fun setRunUi(active: Boolean) {
@@ -224,6 +249,7 @@ internal class OpticalLatencyOverlay(
     private fun controlsMinimumHeight(): Int = dp(54)
 
     private fun cancelCurrentRun() {
+        stopElapsedTimer()
         target.stopSequence()
         onAbortMeasurement()
         resultDisplayed = true
@@ -242,7 +268,7 @@ internal class OpticalLatencyOverlay(
     }
 
     private fun handleRunError(message: String) {
-        elapsedTime.visibility = GONE
+        stopElapsedTimer()
         resultDisplayed = true // keep telemetry refreshes from overwriting the actionable failure
         // Discard any partial native run so retries cannot inherit stale transitions or ROI data.
         onAbortMeasurement()
@@ -262,7 +288,7 @@ internal class OpticalLatencyOverlay(
     }
 
     private fun completeRun(usedPresentFence: Boolean) {
-        elapsedTime.visibility = GONE
+        stopElapsedTimer()
         resultDisplayed = true
         lastResultUsedPresentFence = usedPresentFence
         val result = try { JSONObject(onFinishMeasurement()) } catch (_: Exception) { JSONObject() }
