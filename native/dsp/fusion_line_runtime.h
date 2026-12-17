@@ -114,7 +114,7 @@ class FusionLineRuntime {
   const FusionRuntimeDiagnostics &diagnostics() const noexcept { return _diagnostics; }
   void reset_diagnostics() noexcept;
   void set_diagnostics_enabled(bool enabled) noexcept {
-    _diagnostics_enabled = enabled;
+    _diagnostics_enabled.store(enabled, std::memory_order_relaxed);
     _a.set_diagnostics_enabled(enabled);
     _b.set_diagnostics_enabled(enabled);
   }
@@ -192,7 +192,7 @@ class FusionLineRuntime {
   uint64_t _output_input_generation = 0;
   FusionRuntimeDiagnostics _diagnostics{};
   // Set by the fusion worker; detailed counters are dormant outside explicit capture.
-  bool _diagnostics_enabled = true;
+  std::atomic<bool> _diagnostics_enabled{true};
 };
 
 }  // namespace kp::fusion
