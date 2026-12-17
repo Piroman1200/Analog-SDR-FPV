@@ -1491,9 +1491,12 @@ void Radio::fusion_loop() {
     if (current && diagnostic_active_now && !diagnostic_was_active) {
       current->runtime.reset_diagnostics();
       current->assembler.reset_diagnostics();
+      _gate.reset_diagnostics();
+      _gate.set_diagnostics_enabled(true);
     } else if (current && !diagnostic_active_now && diagnostic_was_active) {
       current->runtime.set_diagnostics_enabled(false);
       current->assembler.set_diagnostics_enabled(false);
+      _gate.set_diagnostics_enabled(false);
     }
     diagnostic_was_active = diagnostic_active_now;
     FusionWork work;
