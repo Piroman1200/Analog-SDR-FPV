@@ -620,6 +620,7 @@ class MenuView(ctx: Context, private val s: Settings, private val on: Listener) 
                     s.channelMhz = ch.mhz
                     s.band = ch.band
                     syncChannel()
+                    spectrumPage.selectChannelForRetune()
                     on.onTune()
                 }
                 line.addView(tile, LinearLayout.LayoutParams(0, -1, 1f).apply { if (c > 0) marginStart = dpi(8f) })
