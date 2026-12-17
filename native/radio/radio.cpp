@@ -164,7 +164,8 @@ bool Radio::diagnostic_start() {
   }
   std::lock_guard<std::mutex> lock(_diagnostic_m);
   _diagnostic_active.store(false, std::memory_order_seq_cst);
-  while (_diagnostic_producers.load(std::memory_order_seq_cst) != 0)
+  while (_diagnostic_producers.load(std::memory_order_seq_cst) != 0 ||
+         _diagnostic_timing_producers.load(std::memory_order_seq_cst) != 0)
     std::this_thread::yield();
 
   // Refuse before capture unless the complete ten-second maximum-rate buffer plus a 64 MiB
@@ -183,6 +184,10 @@ bool Radio::diagnostic_start() {
   }
   _diagnostic_dropped.store(0, std::memory_order_relaxed);
   _diagnostic_dropped_bytes.store(0, std::memory_order_relaxed);
+  _diagnostic_decoder_a.reset();
+  _diagnostic_decoder_b.reset();
+  _diagnostic_fusion.reset();
+  _diagnostic_frame_output.reset();
   _diagnostic_sequence_gaps.store(0, std::memory_order_relaxed);
   _diagnostic_have_saved = false;
   const auto now = std::chrono::steady_clock::now().time_since_epoch();
@@ -196,7 +201,8 @@ bool Radio::diagnostic_start() {
 bool Radio::diagnostic_finish(const std::string &path, uint64_t *written_bytes) {
   std::lock_guard<std::mutex> lock(_diagnostic_m);
   _diagnostic_active.store(false, std::memory_order_seq_cst);
-  while (_diagnostic_producers.load(std::memory_order_seq_cst) != 0)
+  while (_diagnostic_producers.load(std::memory_order_seq_cst) != 0 ||
+         _diagnostic_timing_producers.load(std::memory_order_seq_cst) != 0)
     std::this_thread::yield();
   if (written_bytes) *written_bytes = _diagnostic_size;
   if (path.empty()) {
@@ -1106,7 +1112,18 @@ void Radio::decode_loop() {
       cur_line_identity = blk.line_identity;
     }
     if (blk.gap) _gate.gap(now_ms());
-    cur->decode(blk.d, blk.t_sampled);
+    const bool time_decoder = _diagnostic_active.load(std::memory_order_acquire);
+    if (time_decoder) _diagnostic_timing_producers.fetch_add(1, std::memory_order_seq_cst);
+    if (time_decoder && _diagnostic_active.load(std::memory_order_acquire)) {
+      const auto stage_start = std::chrono::steady_clock::now();
+      cur->decode(blk.d, blk.t_sampled);
+      const uint64_t elapsed_ns = static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(
+          std::chrono::steady_clock::now() - stage_start).count());
+      (path == 0 ? _diagnostic_decoder_a : _diagnostic_decoder_b).record(elapsed_ns);
+    } else {
+      cur->decode(blk.d, blk.t_sampled);
+    }
+    if (time_decoder) _diagnostic_timing_producers.fetch_sub(1, std::memory_order_seq_cst);
 
     if (blk.fusion_context && path == 1) {
       // A and B blocks are queued consecutively for each bank. Wait until B has also
@@ -1122,11 +1139,37 @@ void Radio::decode_loop() {
       const double now_s = std::chrono::duration<double>(
           std::chrono::steady_clock::now().time_since_epoch()).count();
       for (int rows = 0; rows < 16; ++rows) {
-        const auto result = context->runtime.process(now_s, context->output);
+        fusion::FusionRuntimeResult result{};
+        const bool time_fusion = _diagnostic_active.load(std::memory_order_acquire);
+        if (time_fusion) _diagnostic_timing_producers.fetch_add(1, std::memory_order_seq_cst);
+        if (time_fusion && _diagnostic_active.load(std::memory_order_acquire)) {
+          const auto stage_start = std::chrono::steady_clock::now();
+          result = context->runtime.process(now_s, context->output);
+          const uint64_t elapsed_ns = static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(
+              std::chrono::steady_clock::now() - stage_start).count());
+          _diagnostic_fusion.record(elapsed_ns);
+        } else {
+          result = context->runtime.process(now_s, context->output);
+        }
+        if (time_fusion) _diagnostic_timing_producers.fetch_sub(1, std::memory_order_seq_cst);
         if (result.output == fusion::FusionRuntimeOutput::None) break;
         const PictureOpts picture = _picture.load(std::memory_order_relaxed);
-        if (!context->assembler.push(result, context->output.data(), context->output_sink,
-                                     picture.strips, picture.smooth_lines)) {
+        bool pushed = false;
+        const bool time_output = _diagnostic_active.load(std::memory_order_acquire);
+        if (time_output) _diagnostic_timing_producers.fetch_add(1, std::memory_order_seq_cst);
+        if (time_output && _diagnostic_active.load(std::memory_order_acquire)) {
+          const auto stage_start = std::chrono::steady_clock::now();
+          pushed = context->assembler.push(result, context->output.data(), context->output_sink,
+                                            picture.strips, picture.smooth_lines);
+          const uint64_t elapsed_ns = static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(
+              std::chrono::steady_clock::now() - stage_start).count());
+          _diagnostic_frame_output.record(elapsed_ns);
+        } else {
+          pushed = context->assembler.push(result, context->output.data(), context->output_sink,
+                                            picture.strips, picture.smooth_lines);
+        }
+        if (time_output) _diagnostic_timing_producers.fetch_sub(1, std::memory_order_seq_cst);
+        if (!pushed) {
           // A decoder-row gap or identity change can tear a field without a USB-bank gap.
           // Tell FrameGate too: otherwise already-emitted strips remain mixed with stale rows.
           _gate.gap(now_ms());
