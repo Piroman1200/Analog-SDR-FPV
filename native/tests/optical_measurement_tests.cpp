@@ -14,6 +14,8 @@ struct Scene {
   bool target = true, restart = false;
   double field_s = 0.02, line_s = 64e-6, delay_s = 0.150;
   double ramp_s = 0, flicker = 0;
+  double second_delay_s = 0;
+  bool split_target = false;
   int rows = 288;
   bool decoder_restart = false;
 };
@@ -36,7 +38,6 @@ Run run(const Scene &sc) {
     for (int r = 0; r < sc.rows; ++r) {
       const double now = f + r * sc.line_s;
       while (next < at.size() && at[next] + sc.delay_s <= now) ++next;
-      const bool white = next && ((next - 1) & 1) == 0;
       kp::OpticalLineSample s;
       s.input_stream_generation = sc.restart && now > at[32] ? 2 : 1;
       s.decoder_instance_generation = sc.decoder_restart && now > at[32] ? 2 : 1;
@@ -46,13 +47,20 @@ Run run(const Scene &sc) {
       s.flags = 2 | 4 | 16 | 32 | 64;
       s.source_line_time_s = now;
       s.row_completion_time_s = now + 50e-6;
-      const double transition_elapsed = next ? now - (at[next - 1] + sc.delay_s) : 1.0;
-      const double ramp = sc.ramp_s > 0 ? std::clamp(transition_elapsed / sc.ramp_s, 0.0, 1.0) : 1.0;
       const double flicker = sc.flicker * std::sin(2.0 * 3.141592653589793 * 10.0 * now);
       for (int b = 0; b < 32; ++b) {
         const bool inside = sc.target && r >= 60 && r < 220 && b >= 8 && b < 24;
+        const bool secondPatch = sc.split_target && inside && b >= 16;
+        const double delay = secondPatch ? sc.second_delay_s : sc.delay_s;
+        const size_t transitionIndex = secondPatch
+            ? static_cast<size_t>(std::upper_bound(at.begin(), at.end(), now - delay) - at.begin())
+            : next;
+        const bool white = transitionIndex && ((transitionIndex - 1) & 1) == 0;
+        const double transitionElapsed = transitionIndex
+            ? now - (at[transitionIndex - 1] + delay) : 1.0;
+        const double ramp = sc.ramp_s > 0 ? std::clamp(transitionElapsed / sc.ramp_s, 0.0, 1.0) : 1.0;
         const double target_level = white ? sc.light : sc.dark;
-        const double previous_level = next > 0 && ((next - 2) & 1) == 0 ? sc.light : sc.dark;
+        const double previous_level = transitionIndex > 0 && ((transitionIndex - 2) & 1) == 0 ? sc.light : sc.dark;
         const double v = (inside ? previous_level + (target_level - previous_level) * ramp : sc.dark) +
                          sc.noise * n(rng) + sc.drift * std::sin(now) + (inside ? flicker : 0.0);
         s.luma[static_cast<size_t>(b)] = static_cast<uint8_t>(std::clamp(v, 0.0, 255.0));
@@ -138,6 +146,18 @@ bool rejects(const char *name, const Scene &sc) {
   std::cout << (ok ? "ok   " : "FAIL ") << name << '\n';
   return ok;
 }
+bool rejects_ambiguous_transition_correlation() {
+  Scene split;
+  split.split_target = true;
+  split.second_delay_s = 0.250;
+  const Run result = run(split);
+  const bool ok = !result.accepted && result.s.first_pixel.latest.ambiguous &&
+                  result.s.full_frame.latest.ambiguous;
+  std::cout << (ok ? "ok   " : "FAIL ")
+            << "two equally responsive regions with different delays are rejected as ambiguous correlation\\n";
+  return ok;
+}
+
 bool rejects_invalid_raster_metadata() {
   kp::OpticalMeasurement m;
   kp::OpticalLineSample s;
@@ -222,6 +242,7 @@ int main() {
   decoderRestart.decoder_restart = true;
   ok = rejects("decoder restart", decoderRestart) && ok;
   ok = characterizes_transitions() && ok;
+  ok = rejects_ambiguous_transition_correlation() && ok;
   ok = rejects_invalid_raster_metadata() && ok;
   ok = keeps_state_safe() && ok;
   ok = rejects_invalid_presentation_timestamps() && ok;
