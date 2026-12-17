@@ -20,6 +20,19 @@ internal object DiagnosticZipArchive {
         output: OutputStream,
         manifest: ByteArray,
         telemetry: ByteArray,
+        dongleOutput: ByteArray,
+        readme: ByteArray,
+    ) = writeEntries(output, linkedMapOf(
+        "manifest.json" to manifest,
+        "telemetry.jsonl" to telemetry,
+        "dongle-output.bin" to dongleOutput,
+        "README.txt" to readme,
+    ))
+
+    fun write(
+        output: OutputStream,
+        manifest: ByteArray,
+        telemetry: ByteArray,
         dongleOutput: java.io.File,
         readme: ByteArray,
     ) {
