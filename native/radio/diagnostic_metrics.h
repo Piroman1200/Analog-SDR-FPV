@@ -143,11 +143,13 @@ struct DiagnosticQueueStats {
     depth_sum.store(0, std::memory_order_relaxed);
     high_water.store(0, std::memory_order_relaxed);
     current_depth.store(0, std::memory_order_relaxed);
+    current_depth.store(0, std::memory_order_relaxed);
   }
   void observe(size_t depth) noexcept {
     current_depth.store(depth, std::memory_order_relaxed);
     samples.fetch_add(1, std::memory_order_relaxed);
     depth_sum.fetch_add(depth, std::memory_order_relaxed);
+    current_depth.store(depth, std::memory_order_relaxed);
     uint64_t old = high_water.load(std::memory_order_relaxed);
     while (old < depth &&
            !high_water.compare_exchange_weak(old, depth, std::memory_order_relaxed)) {}
@@ -157,6 +159,7 @@ struct DiagnosticQueueStats {
     std::ostringstream out;
     out << "{\"capacity\":" << capacity
         << ",\"samples\":" << n
+        << ",\"current_depth\":" << current_depth.load(std::memory_order_relaxed)
         << ",\"average_depth\":";
     if (n) out << static_cast<double>(depth_sum.load(std::memory_order_relaxed)) / n;
     else out << "null";
