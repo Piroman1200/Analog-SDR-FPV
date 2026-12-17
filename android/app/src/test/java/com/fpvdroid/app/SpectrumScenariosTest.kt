@@ -164,6 +164,7 @@ class SpectrumScenariosTest : AppHarness() {
     fun selectingChannelOnChannelTabSetsRetuneCentreWithoutTuning() {
         running()
         fake.clearCalls()
+        pick(segmented("Band"), Channels.indexOf('R'), Channels.bands.size)
 
         val channel = views(menu).filterIsInstance<ChannelTile>().first { it.channel?.name == "R5" }
         click(channel)
