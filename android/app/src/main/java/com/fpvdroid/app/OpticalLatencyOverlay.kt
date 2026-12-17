@@ -390,7 +390,7 @@ internal class OpticalLatencyOverlay(
                     val callback = pipeline.optLong("bankCallbackNs")
                     val bankSampleCount = pipeline.optLong("bankSampleCount")
                     val sampleRateHz = pipeline.optDouble("sampleRateHz", 0.0)
-                    if (callback > 0L && bankSequence > 0L && bankSampleCount > 0L && sampleRateHz > 0.0) {
+                    if (hasValidMonotonicTimestamp(callback) && bankSequence > 0L && bankSampleCount > 0L && sampleRateHz > 0.0) {
                         if (adapterClockGeneration != bankGeneration) {
                             adapterClockGeneration = bankGeneration
                             adapterClockSamples.clear()
