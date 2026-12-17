@@ -1202,4 +1202,11 @@ class MainActivityScenariosTest : AppHarness() {
         assertEquals(app.getExternalFilesDir(null), app.dataDir())
         assertNotEquals(app.filesDir, app.dataDir())
     }
+    @Test
+    fun completedLatencyRunCanDescribeNativeFinalizationFailure() {
+        val summary = latencyFinalizationFailureSummary(IllegalStateException("native result unavailable"))
+        assertTrue(summary.startsWith("Measurement finalization failed"))
+        assertTrue(summary.contains("Reason: native result unavailable"))
+    }
+
 }
