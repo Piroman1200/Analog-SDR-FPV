@@ -442,10 +442,11 @@ FusionRuntimeResult FusionLineRuntime::process(double now, std::span<uint32_t> o
           if (!copied) {
             FusionRuntimeResult held{};
             if (identity && hold_previous_row(next_row, now, output, held)) return held;
-            if (identity && output.size() < static_cast<std::size_t>(next_row.width))
+            if (identity && output.size() < static_cast<std::size_t>(next_row.width)) {
               if (_diagnostics_enabled) ++_diagnostics.output_bounds_failures;
-            else
+            } else {
               if (_diagnostics_enabled) ++_diagnostics.ineligible_source_consumes;
+            }
             if (_diagnostics_enabled) ++_diagnostics.lost_rows;
             if (_diagnostics_enabled) ++_diagnostics.no_output_rows;
             return none;
