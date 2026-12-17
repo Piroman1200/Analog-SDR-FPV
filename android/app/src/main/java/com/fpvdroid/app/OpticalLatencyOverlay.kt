@@ -25,7 +25,7 @@ import android.widget.TextView
 import kotlin.math.min
 
 internal fun latencyFinalizationFailureSummary(error: Throwable): String =
-    "Measurement finalization failed\\nReason: ${error.message ?: error.javaClass.simpleName}"
+    "Measurement finalization failed\nReason: ${error.message ?: error.javaClass.simpleName}"
 
 internal class OpticalCallbackGeneration {
     private var value = 0L
@@ -259,7 +259,7 @@ internal class OpticalLatencyOverlay(
             start.alpha = 1f
             runCatching { onExportText(runStartedWallClockMs, captureSummary) }
                 .onFailure { exportError ->
-                    captureSummary += "\\nTXT export failed: ${exportError.message ?: exportError.javaClass.simpleName}"
+                    captureSummary += "\nTXT export failed: ${exportError.message ?: exportError.javaClass.simpleName}"
                     status.text = captureSummary
                 }
             return
