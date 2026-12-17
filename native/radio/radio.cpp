@@ -1067,10 +1067,7 @@ void Radio::demod_for_decoder(bool gap, const Bank &bank) {
   if (blk.pipeline_timing.bank_callback_ns) blk.pipeline_timing.demod_start_ns = steady_now_ns();
   _fe->set_picture(_picture.load(std::memory_order_relaxed));  // whatever set_picture() last said, block by block
   _fe->demod(_iq.data(), _iq.size(), blk.d);
-  if (blk.pipeline_timing.bank_callback_ns) {
-    blk.pipeline_timing.demod_complete_ns = steady_now_ns();
-    blk.pipeline_timing.decode_enqueue_ns = steady_now_ns();
-  }
+  if (blk.pipeline_timing.bank_callback_ns) blk.pipeline_timing.demod_complete_ns = steady_now_ns();
   _decq.push(std::move(blk));
 }
 
@@ -1089,10 +1086,7 @@ void Radio::demod_for_fusion_decoders(bool gap, const Bank &bank) {
   if (a.pipeline_timing.bank_callback_ns) a.pipeline_timing.demod_start_ns = steady_now_ns();
   _fe->set_picture(picture);
   _fe->demod(_iq.data(), _iq.size(), a.d);
-  if (a.pipeline_timing.bank_callback_ns) {
-    a.pipeline_timing.demod_complete_ns = steady_now_ns();
-    a.pipeline_timing.decode_enqueue_ns = steady_now_ns();
-  }
+  if (a.pipeline_timing.bank_callback_ns) a.pipeline_timing.demod_complete_ns = steady_now_ns();
   _decq.push(std::move(a));
 
   DemodBlock b = _decq.blank();
@@ -1106,10 +1100,7 @@ void Radio::demod_for_fusion_decoders(bool gap, const Bank &bank) {
   if (b.pipeline_timing.bank_callback_ns) b.pipeline_timing.demod_start_ns = steady_now_ns();
   _fe_b->set_picture(picture);
   _fe_b->demod(_iqb.data(), _iqb.size(), b.d);
-  if (b.pipeline_timing.bank_callback_ns) {
-    b.pipeline_timing.demod_complete_ns = steady_now_ns();
-    b.pipeline_timing.decode_enqueue_ns = steady_now_ns();
-  }
+  if (b.pipeline_timing.bank_callback_ns) b.pipeline_timing.demod_complete_ns = steady_now_ns();
   _decq.push(std::move(b));
 }
 
