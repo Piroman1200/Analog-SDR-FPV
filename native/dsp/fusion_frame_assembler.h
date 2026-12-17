@@ -109,10 +109,12 @@ class FusionFieldAssembler {
         return false;
       }
       const int gap = static_cast<int>(result.picture_row - _next_row);
-      if (gap == 1) if (_diagnostics_enabled) ++_diagnostics.gap_1;
-      else if (gap == 2) if (_diagnostics_enabled) ++_diagnostics.gap_2;
-      else if (gap <= 5) if (_diagnostics_enabled) ++_diagnostics.gap_3_5;
-      else if (_diagnostics_enabled) ++_diagnostics.gap_6_plus;
+      if (_diagnostics_enabled) {
+        if (gap == 1) ++_diagnostics.gap_1;
+        else if (gap == 2) ++_diagnostics.gap_2;
+        else if (gap <= 5) ++_diagnostics.gap_3_5;
+        else ++_diagnostics.gap_6_plus;
+      }
       if (_diagnostics_enabled) _diagnostics.last_gap_expected = _next_row;
       if (_diagnostics_enabled) _diagnostics.last_gap_received = result.picture_row;
       if (_diagnostics_enabled) _diagnostics.last_gap_previous_output = static_cast<int>(_last_output);
@@ -210,8 +212,8 @@ class FusionFieldAssembler {
     _next_row = 0;
     _part_y = 0;
     if (_diagnostics_enabled) ++_diagnostics.rejected_rows;
-    if (reason == 1) if (_diagnostics_enabled) ++_diagnostics.invalid_rows;
-    else if (reason == 2) if (_diagnostics_enabled) ++_diagnostics.field_start_rejections;
+    if (_diagnostics_enabled && reason == 1) ++_diagnostics.invalid_rows;
+    else if (_diagnostics_enabled && reason == 2) ++_diagnostics.field_start_rejections;
     else if (reason == 3) {
       if (_diagnostics_enabled) ++_diagnostics.row_order_rejections;
       if (_diagnostics_enabled) _diagnostics.last_gap_expected = expected;
@@ -219,10 +221,12 @@ class FusionFieldAssembler {
       if (_diagnostics_enabled) _diagnostics.last_gap_previous_output = static_cast<int>(_last_output);
       if (_diagnostics_enabled) _diagnostics.last_gap_current_output = static_cast<int>(current_output);
       const int64_t gap = received - expected;
-      if (gap == 1) if (_diagnostics_enabled) ++_diagnostics.gap_1;
-      else if (gap == 2) if (_diagnostics_enabled) ++_diagnostics.gap_2;
-      else if (gap >= 3 && gap <= 5) if (_diagnostics_enabled) ++_diagnostics.gap_3_5;
-      else if (gap > 5) if (_diagnostics_enabled) ++_diagnostics.gap_6_plus;
+      if (_diagnostics_enabled) {
+        if (gap == 1) ++_diagnostics.gap_1;
+        else if (gap == 2) ++_diagnostics.gap_2;
+        else if (gap >= 3 && gap <= 5) ++_diagnostics.gap_3_5;
+        else if (gap > 5) ++_diagnostics.gap_6_plus;
+      }
     }
     if (_diagnostics_enabled) _diagnostics.waiting_for_row_zero = true;
     if (_diagnostics_enabled) _diagnostics.last_reject = reason;
