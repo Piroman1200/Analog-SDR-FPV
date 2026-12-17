@@ -55,7 +55,7 @@ internal object DiagnosticZipExporter {
             .put("hardware", Build.HARDWARE)
             .put("bootloader", Build.BOOTLOADER)
             .put("supported_abis", org.json.JSONArray(Build.SUPPORTED_ABIS.toList()))
-            .put("build_type", BuildConfig.BUILD_TYPE)
+            .put("build_type", if ((context.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0) "debug" else "release")
             .put("git_commit_sha", JSONObject.NULL)
             .put("capture_trigger", "user_button_press")
             .put("telemetry_buffering", "in-memory for the complete ten-second window; persisted to app-private internal storage after capture")
