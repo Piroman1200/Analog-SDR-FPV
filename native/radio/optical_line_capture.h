@@ -20,6 +20,8 @@ struct OpticalLineSample {
   uint8_t flags = 0;  // PAL, identity, sync lock, holdover, samples, source-time, completion-time
   double source_line_time_s = 0;
   double row_completion_time_s = 0;
+  PipelineTiming pipeline_timing{};
+  int64_t capture_callback_ns = 0;  // entry to this bounded observer, steady-clock nanoseconds
   std::array<uint8_t, kLumaBins> luma{};
 };
 
