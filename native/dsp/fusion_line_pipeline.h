@@ -57,6 +57,7 @@ struct FusionLineProcessResult {
   float source_quality_b = 0.0f;
   float selected_fusion_quality = 0.0f;
   float quality_gain = 0.0f;
+  // Percent of overlap regions where both source candidates pass all quality eligibility gates.
   float both_usable_percent = 0.0f;
   uint32_t quality_regions = 0;
 };
