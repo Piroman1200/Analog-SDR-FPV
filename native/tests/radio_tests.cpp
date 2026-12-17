@@ -1359,6 +1359,17 @@ static void decoder_helps_not_by_other_names() {
   }
 }
 
+static void diagnostic_memory_preflight_requires_a_process_scoped_budget() {
+  constexpr uint64_t unlimited = UINT64_MAX;
+  constexpr uint64_t gib = 1024ULL * 1024ULL * 1024ULL;
+  CHECK(kp::diagnostic_remaining_memory_budget(2 * gib, unlimited, 6 * gib, 2 * gib, 8 * gib) == 4 * gib);
+  CHECK(kp::diagnostic_remaining_memory_budget(2 * gib, 5 * gib, unlimited, 0, 8 * gib) == 3 * gib);
+  CHECK(kp::diagnostic_remaining_memory_budget(2 * gib, unlimited, 3 * gib, 3 * gib, 8 * gib) == 0);
+  CHECK(kp::diagnostic_remaining_memory_budget(2 * gib, unlimited, unlimited, 0, 8 * gib) == 0);
+  CHECK(kp::diagnostic_remaining_memory_budget(2 * gib, 5 * gib, 6 * gib, 4 * gib, 8 * gib) == 2 * gib);
+  CHECK(kp::diagnostic_remaining_memory_budget(6 * gib, 5 * gib, unlimited, 0, 8 * gib) == 0);
+}
+
 static void diagnostic_raw_capture_clips_exact_sample_boundaries() {
   // Ten samples at 1 GHz occupy [100 ns, 110 ns); the capture window is [103 ns, 107 ns).
   const auto clipped = diagnostic_clip_sample_window(10, 109, 1.0e9, 103, 107);
@@ -1493,7 +1504,7 @@ int main(int argc, char **argv) {
   diagnostic_sample_window_and_raw_bank_validation();
   diagnostic_sdfp_v2_record_preserves_payload_and_header();
   diagnostic_metrics_emit_embeddable_json();
-  diagnostic_raw_capture_clips_exact_sample_boundaries();
+  diagnostic_memory_preflight_requires_a_process_scoped_budget();\n  diagnostic_raw_capture_clips_exact_sample_boundaries();
   diagnostic_raw_capture_detects_sample_time_gaps();
   diagnostic_raw_capture_reports_sequence_and_generation_gaps();
   diagnostic_sdfp_v2_preserves_packed_sample_words_and_bounds_capacity();
