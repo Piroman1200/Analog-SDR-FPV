@@ -41,7 +41,12 @@ class FusionFieldAssembler {
   // Larger gaps remain fatal. Configure before the decoder callback starts.
   void set_max_gap_rows(int rows) noexcept { _max_gap_rows = std::clamp(rows, 0, 32); }
   void set_diagnostics_enabled(bool enabled) noexcept { _diagnostics_enabled = enabled; }
-  void reset_diagnostics() noexcept { _diagnostics = FusionAssemblerDiagnostics{}; _diagnostics_enabled = true; }
+  void reset_diagnostics() noexcept {
+    _diagnostics = FusionAssemblerDiagnostics{};
+    _diagnostics.active_rows = _next_row;
+    _diagnostics.waiting_for_row_zero = _require_row_zero;
+    _diagnostics_enabled = true;
+  }
 
   // Allocate both the field and output buffers, and warm the deinterlacer's scratch storage
   // before the completed-row callback starts. No allocation is needed in push().
@@ -77,16 +82,16 @@ class FusionFieldAssembler {
         result.width != _width;
 
     if (new_field) {
-      // A new field may begin only at row zero. This also prevents a source switch or
-      // generation change halfway through a field from mixing old and new rows.
-      if (result.picture_row != 0) {
+      // Never mix rows across field identity changes. During initial acquisition or a
+      // clean identity transition, however, the first usable row may be mid-field. Seed
+      // the unseen prefix from that row so output can resume immediately instead of
+      // rejecting every row until the next row-zero boundary.
+      if (result.picture_row != 0 && _require_row_zero) {
         reject(2);
         return false;
       }
-      // A clean row-zero boundary can arrive before the previous field completed. Count that
-      // partial field as aborted rather than silently losing it during the identity transition.
+      // A new identity aborts any incomplete previous field before starting a fresh buffer.
       if (_active && _next_row > 0) if (_diagnostics_enabled) ++_diagnostics.aborted_fields;
-      if (_diagnostics_enabled) _diagnostics.waiting_for_row_zero = false;
       _width = result.width;
       _height = height;
       _pal = result.pal;
@@ -99,6 +104,22 @@ class FusionFieldAssembler {
       _strips = strips;
       _smooth_lines = smooth_lines;
       _active = true;
+      _require_row_zero = false;
+      if (result.picture_row > 0) {
+        const std::size_t row_pixels = static_cast<std::size_t>(_width);
+        for (int missing = 0; missing < result.picture_row; ++missing) {
+          const std::size_t destination = static_cast<std::size_t>(missing) * row_pixels;
+          std::copy_n(pixels, _width, _field_pixels.begin() + destination);
+          _row_times[static_cast<std::size_t>(missing)] = result.source_time_seconds;
+        }
+        _next_row = static_cast<int>(result.picture_row);
+        if (_diagnostics_enabled) {
+          _diagnostics.accepted_rows += static_cast<uint64_t>(_next_row);
+          _diagnostics.filled_rows += static_cast<uint64_t>(_next_row);
+          _diagnostics.active_rows = _next_row;
+        }
+      }
+      if (_diagnostics_enabled) _diagnostics.waiting_for_row_zero = false;
     }
 
     if (result.picture_row != _next_row) {
@@ -193,8 +214,9 @@ class FusionFieldAssembler {
   void reset() noexcept {
     if (_active && _next_row > 0) {
       if (_diagnostics_enabled) ++_diagnostics.aborted_fields;
-      if (_diagnostics_enabled) _diagnostics.waiting_for_row_zero = true;
     }
+    _require_row_zero = true;
+    if (_diagnostics_enabled) _diagnostics.waiting_for_row_zero = true;
     _active = false;
     _next_row = 0;
     if (_diagnostics_enabled) _diagnostics.active_rows = 0;
@@ -229,6 +251,7 @@ class FusionFieldAssembler {
         else if (gap > 5) ++_diagnostics.gap_6_plus;
       }
     }
+    _require_row_zero = true;
     if (_diagnostics_enabled) _diagnostics.waiting_for_row_zero = true;
     if (_diagnostics_enabled) _diagnostics.last_reject = reason;
     if (_diagnostics_enabled) _diagnostics.active_rows = _next_row;
@@ -256,7 +279,7 @@ class FusionFieldAssembler {
   std::array<double, 288> _row_times{};
   int _max_width = 0, _width = 0, _height = 0, _next_row = 0, _part_y = 0, _field_parity = -1;
   bool _pal = false, _active = false, _strips = true, _smooth_lines = false;
-  bool _timing_valid = true;
+  bool _timing_valid = true, _require_row_zero = false;
   double _last_source_time = 0;
   uint64_t _input_generation = 0;
   int _max_gap_rows = 3;
