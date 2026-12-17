@@ -62,7 +62,8 @@ internal class OpticalLatencyOverlay(
     private var presentationDrops = 0L
     // One timing sample per emitting bank, not per decoded row. Bounded to avoid diagnostic memory growth.
     private val pipelineSamples = LinkedHashMap<String, LongArray>()
-    private val adapterClockSamples = ArrayList<Pair<Double, Double>>() // adapter us -> host monotonic ns
+    private val adapterClockSamples = ArrayList<Triple<Double, Double, Double>>() // cumulative sample index, host ns, nominal sample rate
+    private var adapterClockGeneration: Long? = null
     @Volatile private var resultDisplayed = false
     private var lastResultUsedPresentFence: Boolean? = null
     private var runStartedWallClockMs = 0L
@@ -100,6 +101,7 @@ internal class OpticalLatencyOverlay(
             runStartedWallClockMs = System.currentTimeMillis()
             pipelineSamples.clear()
             adapterClockSamples.clear()
+            adapterClockGeneration = null
             requestToVsyncMs.clear()
             vsyncToPresentMs.clear()
             if (!onStartMeasurement()) {
@@ -380,9 +382,18 @@ internal class OpticalLatencyOverlay(
                     val key = "$bankGeneration:$bankSequence"
                     if (!pipelineSamples.containsKey(key)) {
                         val callback = pipeline.optLong("bankCallbackNs")
-                        val adapterEndUs = pipeline.optLong("adapterEndUs")
-                        if (callback > 0L && adapterEndUs > 0L) {
-                            adapterClockSamples.add(adapterEndUs.toDouble() to callback.toDouble())
+                        val bankGeneration = pipeline.optLong("bankGeneration")
+                        val bankSampleCount = pipeline.optLong("bankSampleCount")
+                        val sampleRateHz = pipeline.optDouble("sampleRateHz", 0.0)
+                        if (callback > 0L && bankSequence > 0L && bankSampleCount > 0L && sampleRateHz > 0.0) {
+                            if (adapterClockGeneration != bankGeneration) {
+                                adapterClockGeneration = bankGeneration
+                                adapterClockSamples.clear()
+                            }
+                            adapterClockSamples.add(Triple(
+                                bankSequence.toDouble() * bankSampleCount.toDouble(),
+                                callback.toDouble(), sampleRateHz,
+                            ))
                             if (adapterClockSamples.size > 256) adapterClockSamples.removeAt(0)
                         }
                         val enqueue = pipeline.optLong("bankEnqueueNs")
@@ -450,7 +461,7 @@ internal class OpticalLatencyOverlay(
 
     private fun adapterClockSummary(): String {
         if (adapterClockSamples.size < 8) {
-            return "Adapter clock rate: unavailable (need at least 8 paired adapter/host timestamps)."
+            return "Adapter sample-clock fit: unavailable (need at least 8 paired bank/host timestamps)."
         }
         val originX = adapterClockSamples.first().first
         val originY = adapterClockSamples.first().second
@@ -465,16 +476,18 @@ internal class OpticalLatencyOverlay(
             covariance += dx * (ys[i] - meanY)
             variance += dx * dx
         }
-        if (variance <= 0.0) return "Adapter clock rate: unavailable (adapter timestamps did not advance)."
-        val slopeNsPerUs = covariance / variance
-        val ppm = (slopeNsPerUs / 1000.0 - 1.0) * 1e6
-        val residuals = xs.indices.map { ys[it] - (meanY + slopeNsPerUs * (xs[it] - meanX)) }.sorted()
+        if (variance <= 0.0) return "Adapter sample-clock fit: unavailable (bank sample index did not advance)."
+        val slopeNsPerSample = covariance / variance
+        val nominalRate = adapterClockSamples.map { it.third }.sorted()[adapterClockSamples.size / 2]
+        val nominalNsPerSample = 1e9 / nominalRate
+        val ppm = (slopeNsPerSample / nominalNsPerSample - 1.0) * 1e6
+        val residuals = xs.indices.map { ys[it] - (meanY + slopeNsPerSample * (xs[it] - meanX)) }.sorted()
         val center = residuals[residuals.size / 2]
         val deviations = residuals.map { kotlin.math.abs(it - center) }.sorted()
         val madMs = deviations[deviations.size / 2] / 1e6
-        return ("Adapter clock-rate fit: %.1f ppm from nominal 1 MHz, residual MAD %.3f ms (n=%d). " +
-            "This estimates rate/drift only; callback/USB transport delay is inseparable from clock offset. No offset correction is applied.")
-            .format(java.util.Locale.US, ppm, madMs, adapterClockSamples.size)
+        return ("Adapter sample-clock/host fit: %.1f ppm from nominal %.2f MS/s, residual MAD %.3f ms (n=%d). " +
+            "This estimates relative sample-rate drift only; USB delivery jitter remains in the residuals. No absolute acquisition offset is inferred or corrected.")
+            .format(java.util.Locale.US, ppm, nominalRate / 1e6, madMs, adapterClockSamples.size)
     }
 
     private fun hostPipelineSummary(): String {
