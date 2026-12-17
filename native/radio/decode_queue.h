@@ -1,6 +1,7 @@
 // fpvDROID radio: demodulated blocks on their way from the DSP thread to the decode thread.
 #pragma once
 #include <atomic>
+#include <chrono>
 #include <cstdint>
 #include <memory>
 #include <utility>
@@ -44,6 +45,11 @@ public:
     _q.push(std::move(b), [this](DemodBlock &lost, DemodBlock &next) {
       next.gap |= lost.gap;
       _pool.give(std::move(lost.d));
+    }, [](DemodBlock &queued) {
+      if (queued.pipeline_timing.bank_callback_ns) {
+        queued.pipeline_timing.decode_enqueue_ns = std::chrono::duration_cast<std::chrono::nanoseconds>(
+            std::chrono::steady_clock::now().time_since_epoch()).count();
+      }
     });
   }
   // Decode thread: the oldest block, waiting up to wait_ms for one (or for wake() with stop set). False: none.
