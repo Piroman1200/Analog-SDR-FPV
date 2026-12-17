@@ -45,6 +45,7 @@ static void whole_fields() {
   CHECK(near(s.handed.top, 16.0) && near(s.handed.bottom, 1.0));
   CHECK(near(s.displayed.top, 26.0) && near(s.displayed.bottom, 11.0) && near(s.displayed_top_p95, 26.0));
   CHECK(near(s.displayed_pair_ms, 18.5) && near(s.displayed_pair_p95_ms, 18.5));
+  CHECK(near(s.expected_pair_ms, 18.5) && near(s.expected_pair_p95_ms, 18.5));
   CHECK(near(s.expected.top, 26.0) && near(s.expected.bottom, 11.0) && near(s.render, 2.0));
   // a new window
   const LatencyStats e = m.take(103);
@@ -100,8 +101,8 @@ static void the_window_for_the_app_and_the_log() {
   const std::string json = latency_json(s);
   CHECK(json == "{\"presents_s\":2,\"shown_s\":0,\"queued_top_ms\":10.0,\"queued_bottom_ms\":6.0,\"shown_top_ms\":0.0,"
                 "\"shown_bottom_ms\":0.0,\"shown_top_p95_ms\":0.0,\"shown_pair_ms\":0.0,\"shown_pair_p95_ms\":0.0,"
-                "\"expected_top_ms\":14.0,\"expected_bottom_ms\":10.0,"
-                "\"refresh_hz\":120.0,\"front\":true}");
+                "\"expected_top_ms\":14.0,\"expected_bottom_ms\":10.0,\"expected_pair_ms\":12.0,"
+                "\"expected_pair_p95_ms\":12.0,\"refresh_hz\":120.0,\"front\":true}");
   if (g_failed) std::fprintf(stderr, "  %s\n", json.c_str());
   const std::string log = latency_log(s);
   CHECK(log.find("screen (front buffer: handed over = drawn on screen): 2 presents in 1.0 s") == 0);
