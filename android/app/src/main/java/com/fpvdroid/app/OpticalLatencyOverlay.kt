@@ -43,7 +43,7 @@ internal class OpticalLatencyOverlay(
     private val onFinishMeasurement: () -> String,
     private val onExit: () -> Unit,
     private val onExportLatency: (startedAtWallClockMs: Long, mode: String, resultJson: String, telemetryJsonl: String?) -> Unit,
-    private val onFrameCommit: (white: Boolean, frameTimeNs: Long, presentationTimeNs: Long, presentFence: Boolean) -> Unit,
+    private val onFrameCommit: (white: Boolean, requestTimeNs: Long, frameTimeNs: Long, presentationTimeNs: Long, presentFence: Boolean) -> Unit,
 ) : FrameLayout(context) {
     private val target = TargetView(context, onFrameCommit, ::completeRun, ::handleRunError)
     private val instructions = "OPTICAL LOOPBACK TEST\nThe full-screen target alternates black and white at a capped rate of no more than eight state changes per second. Do not use if photosensitive; stop at any time.\nAim the camera at the centre of the screen. Keep the target visible, avoid reflections and hold still. The lower-left live-video inset is masked from the target.\n\nThe test finds the parts of the camera image that follow the pattern, so black and white need not be exact. A run is bounded to 112 presented transitions. First-change timing is line-quantized; full-frame completion requires two adjacent opposite-parity fields. API 35+ uses a valid SurfaceFlinger present fence when available and falls back to an explicitly labelled HWUI frame-commit proxy if the fence is unavailable."
@@ -56,6 +56,8 @@ internal class OpticalLatencyOverlay(
     private var frameCommits = 0L
     private var presentFenceCommits = 0L
     private var commitProxyCommits = 0L
+    private val requestToVsyncMs = ArrayList<Double>()
+    private val vsyncToPresentMs = ArrayList<Double>()
     private var presentationDrops = 0L
     // One timing sample per emitting bank, not per decoded row. Bounded to avoid diagnostic memory growth.
     private val pipelineSamples = LinkedHashMap<String, LongArray>()
@@ -279,6 +281,7 @@ internal class OpticalLatencyOverlay(
                 "SurfaceFlinger present-fence timestamp (compositor presentation proxy)"
             else "HWUI frame-commit proxy"
             append("Timestamp: $timestampSource; not a direct panel-pixel photodiode measurement. Scope: optical loopback.")
+            append(displayScheduleSummary())
         }
         status.post { if (isAttachedToWindow) showRunResult(captureSummary) }
         start.text = "Start"
@@ -362,8 +365,18 @@ internal class OpticalLatencyOverlay(
         if (presentations != null) {
             frameCommits += presentations.length()
             for (i in 0 until presentations.length()) {
-                if (presentations.optJSONObject(i)?.optBoolean("presentFence") == true) presentFenceCommits++
-                else commitProxyCommits++
+                val event = presentations.optJSONObject(i) ?: continue
+                if (event.optBoolean("presentFence")) presentFenceCommits++ else commitProxyCommits++
+                val requestToVsync = event.optDouble("requestToVsyncMs", Double.NaN)
+                val vsyncToPresent = event.optDouble("vsyncToPresentMs", Double.NaN)
+                if (requestToVsync.isFinite() && requestToVsync >= 0.0) {
+                    requestToVsyncMs.add(requestToVsync)
+                    if (requestToVsyncMs.size > 256) requestToVsyncMs.removeAt(0)
+                }
+                if (vsyncToPresent.isFinite() && vsyncToPresent >= 0.0) {
+                    vsyncToPresentMs.add(vsyncToPresent)
+                    if (vsyncToPresentMs.size > 256) vsyncToPresentMs.removeAt(0)
+                }
             }
         }
         presentationDrops = root.optLong("presentationDrops")
@@ -389,6 +402,22 @@ internal class OpticalLatencyOverlay(
             "Timestamp source is kept consistent within each run; start a bounded run to calculate an optical-loopback estimate."
         val summary = "$instructions\n\n$captureSummary"
         status.post { if (isAttachedToWindow && !resultDisplayed && !target.isRunning) status.text = summary }
+    }
+
+    private fun displayScheduleSummary(): String {
+        fun median(values: List<Double>): Double? {
+            if (values.isEmpty()) return null
+            val sorted = values.sorted()
+            val middle = sorted.size / 2
+            return if (sorted.size % 2 == 0) (sorted[middle - 1] + sorted[middle]) * 0.5 else sorted[middle]
+        }
+        val request = median(requestToVsyncMs)
+        val present = median(vsyncToPresentMs)
+        return "Target display scheduling: request→vsync " +
+            (request?.let { "%.2f ms (n=%d)".format(java.util.Locale.US, it, requestToVsyncMs.size) } ?: "unavailable") +
+            "; vsync→present " +
+            (present?.let { "%.2f ms (n=%d)".format(java.util.Locale.US, it, vsyncToPresentMs.size) } ?: "unavailable") +
+            ". Present time is a compositor/commit proxy, not panel-photon timing."
     }
 
     fun updateCaptureError() {
