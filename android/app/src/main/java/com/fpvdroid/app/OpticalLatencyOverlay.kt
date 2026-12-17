@@ -244,7 +244,23 @@ internal class OpticalLatencyOverlay(
         stopElapsedTimer()
         resultDisplayed = true
         lastResultUsedPresentFence = usedPresentFence
-        val rawResultJson = onFinishMeasurement()
+        val rawResultJson = try {
+            onFinishMeasurement()
+        } catch (error: Exception) {
+            captureSummary = "Measurement finalization failed\\nReason: ${error.message ?: error.javaClass.simpleName}"
+            // Finalization failed, but the run completed: restore the controls and save the failure record.
+            showRunResult(captureSummary)
+            start.text = "Start"
+            start.background = actionButton(Color.GREEN, dp(18f))
+            start.isEnabled = true
+            start.alpha = 1f
+            runCatching { onExportText(runStartedWallClockMs, captureSummary) }
+                .onFailure { exportError ->
+                    captureSummary += "\\nTXT export failed: ${exportError.message ?: exportError.javaClass.simpleName}"
+                    status.text = captureSummary
+                }
+            return
+        }
         val result = try { JSONObject(rawResultJson) } catch (_: Exception) { JSONObject() }
         val first = result.optJSONObject("firstChangedRow")
         val full = result.optJSONObject("fullFrame")
