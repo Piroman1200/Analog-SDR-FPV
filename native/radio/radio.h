@@ -56,6 +56,7 @@ namespace kp {
 struct FusionDecodeContext {
   explicit FusionDecodeContext(FrameSink sink)
       : runtime(FusionClockCalibration{}), output_sink(std::move(sink)) { assembler.prepare(DecoderOpts{}.width); }
+  std::atomic<bool> active{true};
   fusion::FusionLineRuntime runtime;
   fusion::FusionFieldAssembler assembler;
   FrameSink output_sink;
@@ -351,7 +352,7 @@ private:
   std::atomic<uint64_t> _cores_back{0};
   DecoderHelps _helps;  // set_decoder_help()
 
-  // decode thread: watch mode runs demod on the DSP thread and the video decoder here (two cores)
+  // The DSP, antenna-A decoder, antenna-B decoder and fusion assembler have independent workers.
   FrameGate _gate;  // between the decoders and the frame sink: the frames torn by a hole in the stream stop here
   LineSink _line_sink;  // optional diagnostic observer, called only while explicitly enabled
   LineSinkIdentity _line_identity{};
