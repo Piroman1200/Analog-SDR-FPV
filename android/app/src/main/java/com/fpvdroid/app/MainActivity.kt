@@ -1016,7 +1016,7 @@ class MainActivity : Activity(), MenuView.Listener, UsbLink.Events {
                 append("\nFusion: ${f.clockState}")
                 if (f.qualitySamples > 0L) {
                     append(" · video quality A ${"%.0f".format(f.sourceQualityA * 100)} / B ${"%.0f".format(f.sourceQualityB * 100)}")
-                    append(" · both usable ${"%.0f".format(f.bothUsablePercent)}%")
+                    append(" · both usable regions ${"%.0f".format(f.bothUsablePercent)}%")
                     append(" · gain ${if (f.qualityGain >= 0f) "+" else ""}${"%.1f".format(f.qualityGain * 100)} pp")
                 } else {
                     append(" · quality acquiring")
