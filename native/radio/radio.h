@@ -177,7 +177,8 @@ public:
   // as PREFIX_b.cs16 (recording.h).
   void record(double seconds, const std::string &prefix) { _rec.request(seconds, prefix); }
   bool diagnostic_start();
-  std::vector<uint8_t> diagnostic_finish();
+  // Stops capture and writes the fully RAM-staged raw stream to path on the caller's (background) thread.
+  bool diagnostic_finish(const std::string &path, uint64_t *written_bytes);
   uint64_t diagnostic_dropped() const { return _diagnostic_dropped.load(std::memory_order_relaxed); }
   uint64_t diagnostic_dropped_bytes() const { return _diagnostic_dropped_bytes.load(std::memory_order_relaxed); }
   uint64_t diagnostic_sequence_gaps() const { return _diagnostic_sequence_gaps.load(std::memory_order_relaxed); }
@@ -305,16 +306,21 @@ private:
   bool _wedged = false;      // ... because the chip's C2H path wedged: only open() again recovers (RxGaveUp::Wedged)
   Recording _rec;  // record(): the DSP thread writes it, the request is for any thread
   mutable std::mutex _diagnostic_m;
-  static constexpr size_t kDiagnosticSlots = 16;
-  static constexpr size_t kDiagnosticSlotBytes = 512u * 1024u;
-  static constexpr size_t kDiagnosticByteLimit = 8u * 1024u * 1024u;
-  std::vector<uint8_t> _diagnostic_bytes;
-  std::vector<uint8_t> _diagnostic_slots;
-  std::array<uint32_t, kDiagnosticSlots> _diagnostic_slot_lengths{};
-  std::atomic<uint64_t> _diagnostic_head{0}, _diagnostic_tail{0};
+  // wifi-sdr Stream8822b: 8 raw bytes per sample (both 12-bit RX paths packed in one word),
+  // 8192 samples per 64 KiB bank, maximum supported rate 40 MS/s.
+  static constexpr uint64_t kDiagnosticDurationNs = 10'000'000'000ULL;
+  static constexpr uint64_t kDiagnosticMaxSampleRate = 40'000'000ULL;
+  static constexpr uint64_t kDiagnosticBytesPerSample = 8ULL;
+  static constexpr uint64_t kDiagnosticMaxBankSamples = 8192ULL;
+  static constexpr uint64_t kDiagnosticHeaderBytes = 64ULL;
+  static constexpr uint64_t kDiagnosticMaxBanks =
+      (kDiagnosticMaxSampleRate * 10ULL + kDiagnosticMaxBankSamples - 1) / kDiagnosticMaxBankSamples;
+  static constexpr size_t kDiagnosticCapacityBytes = static_cast<size_t>(
+      kDiagnosticMaxSampleRate * kDiagnosticBytesPerSample * 10ULL +
+      kDiagnosticMaxBanks * kDiagnosticHeaderBytes + 32ULL * 1024ULL * 1024ULL);
+  std::vector<uint8_t> _diagnostic_bytes;  // entire capture, reserved before the trigger; no writer during capture
   std::atomic<uint32_t> _diagnostic_producers{0};
   std::atomic<bool> _diagnostic_active{false};
-  std::atomic<bool> _diagnostic_output_full{false};
   std::atomic<int64_t> _diagnostic_start_ns{0};
   std::atomic<int64_t> _diagnostic_end_ns{0};
   std::atomic<uint64_t> _diagnostic_dropped{0};
@@ -323,8 +329,6 @@ private:
   uint64_t _diagnostic_last_saved_seq = 0;
   uint32_t _diagnostic_last_saved_gen = 0;
   bool _diagnostic_have_saved = false;
-  std::thread _diagnostic_writer;
-  void diagnostic_writer_loop();
   Pilots _pilots;  // what the scan under way, or the last one, found (begin_scan empties it)
   BandPicture _band;  // what scans and sweeps have seen, and what sweeps have recognised in it (sweep.h)
   Sweep _sweep;       // the span and the passes of the sweep asked for last
