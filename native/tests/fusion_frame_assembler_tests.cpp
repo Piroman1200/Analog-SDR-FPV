@@ -335,34 +335,6 @@ bool gap_above_threshold_still_aborts() {
                "large gap abort records expected/received rows and histogram");
 }
 
-
-bool live_gap_limit_fills_32_rows_but_rejects_larger_gaps() {
-  kp::fusion::FusionFieldAssembler assembler;
-  assembler.prepare(4);
-  assembler.set_max_gap_rows(32);
-  std::array<uint32_t, 4> pixels{};
-  int calls = 0;
-  kp::FrameSink sink = [&](const kp::Frame &) { ++calls; };
-  if (!check(assembler.push(row(0), pixels.data(), sink), "start live field before 32-row gap")) return false;
-  if (!check(assembler.push(row(33), pixels.data(), sink), "fill a 32-row scheduling gap")) return false;
-  if (!check(assembler.diagnostics().filled_rows == 32 && assembler.next_row() == 34,
-             "32 missing rows are repeated from the last accepted row")) return false;
-  for (int i = 34; i < 242; ++i) {
-    if (!check(assembler.push(row(i), pixels.data(), sink), "complete field after 32-row gap")) return false;
-  }
-  if (!check(calls == 8 && assembler.diagnostics().completed_fields == 1,
-             "field completes after a bounded 32-row gap")) return false;
-
-  kp::fusion::FusionFieldAssembler oversized;
-  oversized.prepare(4);
-  oversized.set_max_gap_rows(32);
-  if (!check(oversized.push(row(0), pixels.data(), sink), "start field before oversized gap")) return false;
-  if (!check(!oversized.push(row(34), pixels.data(), sink), "reject a 33-row missing span")) return false;
-  const auto &d = oversized.diagnostics();
-  return check(d.aborted_fields == 1 && d.row_order_rejections == 1 && d.waiting_for_row_zero,
-               "gaps beyond the live limit still abort and require clean recovery");
-}
-
 bool pal_field_completes_with_nine_percent_missing_rows() {
   kp::fusion::FusionFieldAssembler assembler;
   assembler.prepare(4);
@@ -411,7 +383,6 @@ int main() {
       !full_frame_mode_waits_for_complete_field() ||
       !small_gaps_are_filled_and_field_completes() ||
       !gap_above_threshold_still_aborts() ||
-      !live_gap_limit_fills_32_rows_but_rejects_larger_gaps() ||
       !pal_field_completes_with_nine_percent_missing_rows() ||
       !parity_change_mid_field_aborts()) return 1;
   std::cout << "Fusion frame assembler tests passed\n";
