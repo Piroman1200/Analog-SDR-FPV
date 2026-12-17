@@ -136,6 +136,28 @@ class DiagnosticZipArchiveTest {
     }
 
     @Test
+    fun streamsRawCaptureFileIntoArchiveWithoutMaterializingItAsAByteArray() {
+        val telemetry = """{"elapsed_realtime_ns":123}""".toByteArray()
+        val dongle = ByteArray(256 * 1024) { (it and 0xff).toByte() }
+        val readme = "diagnostic readme".toByteArray()
+        val rawFile = File.createTempFile("diagnostic-raw", ".bin")
+        try {
+            rawFile.writeBytes(dongle)
+            val manifest = manifestFor(telemetry, dongle, readme)
+            val output = ByteArrayOutputStream()
+            DiagnosticZipArchive.write(output, manifest, telemetry, rawFile, readme)
+            DiagnosticZipArchive.verify(ByteArrayInputStream(output.toByteArray()))
+            val extracted = java.util.zip.ZipInputStream(ByteArrayInputStream(output.toByteArray())).use { zip ->
+                while (zip.nextEntry?.name != "dongle-output.bin") { }
+                zip.readBytes()
+            }
+            assertTrue(dongle.contentEquals(extracted))
+        } finally {
+            rawFile.delete()
+        }
+    }
+
+    @Test
     fun rejectsManifestWithIncorrectEntrySizes() {
         val telemetry = "telemetry".toByteArray()
         val dongle = byteArrayOf(1, 2, 3)
