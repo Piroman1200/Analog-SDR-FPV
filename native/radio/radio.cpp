@@ -451,14 +451,11 @@ void Radio::on_bank(const uint8_t *b, size_t n, const wsdr::BankMeta &m) {
         if (payload_size > 0) {
           uint32_t flags = 0;
           if (_diagnostic_have_saved) {
-            if (m.gen != _diagnostic_last_saved_gen) {
+            const DiagnosticSequenceGap gap = diagnostic_sequence_gap(
+                _diagnostic_last_saved_gen, _diagnostic_last_saved_seq, m.gen, m.seq);
+            if (gap.discontinuity) {
               flags |= 1u;
-              _diagnostic_sequence_gaps.fetch_add(1, std::memory_order_relaxed);
-            } else if (m.seq != _diagnostic_last_saved_seq + 1) {
-              flags |= 1u;
-              const uint64_t missing = m.seq > _diagnostic_last_saved_seq + 1
-                  ? m.seq - _diagnostic_last_saved_seq - 1 : 1;
-              _diagnostic_sequence_gaps.fetch_add(missing, std::memory_order_relaxed);
+              _diagnostic_sequence_gaps.fetch_add(gap.missing, std::memory_order_relaxed);
             }
           }
           const int64_t first_kept_ns = last_sample_ns - static_cast<int64_t>(
