@@ -20,6 +20,7 @@
 #include <mutex>
 #include <string>
 #include <string_view>
+#include <sstream>
 #include <thread>
 #include <utility>
 #include <vector>
@@ -52,6 +53,48 @@ struct BankMeta;
 }
 
 namespace kp {
+
+struct DiagnosticStageTiming {
+  static constexpr std::array<uint64_t, 20> kUpperUs{
+      1, 2, 4, 8, 16, 32, 64, 128, 256, 512,
+      1024, 2048, 4096, 8192, 16384, 32768, 65536, 131072, 262144, 524288};
+  std::atomic<uint64_t> count{0}, total_ns{0}, worst_ns{0};
+  std::array<std::atomic<uint64_t>, kUpperUs.size()> histogram{};
+
+  void reset() noexcept {
+    count.store(0, std::memory_order_relaxed);
+    total_ns.store(0, std::memory_order_relaxed);
+    worst_ns.store(0, std::memory_order_relaxed);
+    for (auto &bucket : histogram) bucket.store(0, std::memory_order_relaxed);
+  }
+  void record(uint64_t elapsed_ns) noexcept {
+    count.fetch_add(1, std::memory_order_relaxed);
+    total_ns.fetch_add(elapsed_ns, std::memory_order_relaxed);
+    uint64_t old = worst_ns.load(std::memory_order_relaxed);
+    while (old < elapsed_ns &&
+           !worst_ns.compare_exchange_weak(old, elapsed_ns, std::memory_order_relaxed)) {}
+    const uint64_t elapsed_us = (elapsed_ns + 999) / 1000;
+    std::size_t bucket = 0;
+    while (bucket + 1 < kUpperUs.size() && elapsed_us > kUpperUs[bucket]) ++bucket;
+    histogram[bucket].fetch_add(1, std::memory_order_relaxed);
+  }
+  std::string json() const {
+    const uint64_t n = count.load(std::memory_order_relaxed);
+    if (!n) return "{\\\"count\\\":0,\\\"avg_us\\\":null,\\\"worst_us\\\":null,\\\"p95_us\\\":null}";
+    const uint64_t target = (n * 95 + 99) / 100;
+    uint64_t cumulative = 0, p95 = kUpperUs.back();
+    for (std::size_t i = 0; i < histogram.size(); ++i) {
+      cumulative += histogram[i].load(std::memory_order_relaxed);
+      if (cumulative >= target) { p95 = kUpperUs[i]; break; }
+    }
+    std::ostringstream out;
+    out << "{\\\"count\\\":" << n
+        << ",\\\"avg_us\\\":" << static_cast<double>(total_ns.load(std::memory_order_relaxed)) / n / 1000.0
+        << ",\\\"worst_us\\\":" << static_cast<double>(worst_ns.load(std::memory_order_relaxed)) / 1000.0
+        << ",\\\"p95_us\\\":" << p95 << "}";
+    return out.str();
+  }
+};
 
 struct FusionDecodeContext {
   explicit FusionDecodeContext(FrameSink sink)
@@ -321,6 +364,8 @@ private:
   std::vector<uint8_t> _diagnostic_bytes;  // fully sized/touched before trigger; no writer during capture
   size_t _diagnostic_size = 0;
   std::atomic<uint32_t> _diagnostic_producers{0};
+  std::atomic<uint32_t> _diagnostic_timing_producers{0};
+  DiagnosticStageTiming _diagnostic_decoder_a, _diagnostic_decoder_b, _diagnostic_fusion, _diagnostic_frame_output;
   std::atomic<bool> _diagnostic_active{false};
   std::atomic<int64_t> _diagnostic_start_ns{0};
   std::atomic<int64_t> _diagnostic_end_ns{0};
