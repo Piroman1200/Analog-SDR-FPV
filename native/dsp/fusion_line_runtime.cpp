@@ -214,6 +214,7 @@ void FusionLineRuntime::reset_diagnostics() noexcept {
   _diagnostics.last_registration_confidence = live.last_registration_confidence;
   _a.reset_diagnostics();
   _b.reset_diagnostics();
+  set_diagnostics_enabled(true);
 }
 
 FusionRuntimeResult FusionLineRuntime::fallback(double now, std::span<uint32_t> output,
