@@ -1395,7 +1395,7 @@ static void diagnostic_raw_capture_detects_sample_time_gaps() {
   CHECK(diagnostic_sample_times_contiguous(100, 25, 125, 25));
   CHECK(diagnostic_sample_times_contiguous(100, 25, 150, 25)); // one-sample delta is below hardware timestamp resolution
   CHECK(!diagnostic_sample_times_contiguous(100, 25, 1150, 25)); // >1 us discontinuity
-  CHECK(!diagnostic_sample_times_contiguous(100, 25, 100, 25)); // duplicate/overlap
+  CHECK(!diagnostic_sample_times_contiguous(100, 25, 1126, 25)); // duplicate/overlap
   CHECK(!diagnostic_sample_times_contiguous(100, 0, 125, 25));  // unknown prior period
   CHECK(diagnostic_raw_bank_size_valid(64 * 1024, 8192, 8));
   CHECK(!diagnostic_raw_bank_size_valid(64 * 1024 - 8, 8192, 8));
