@@ -49,11 +49,14 @@ struct LineSinkIdentity {
 };
 
 // Host-side pipeline timestamps for the bank/block that caused a decoded-line callback.
-// All values are steady-clock nanoseconds in one host clock domain; zero means unavailable.
+// Host *_ns values are steady-clock nanoseconds in one host clock domain; zero means unavailable.
 // The bank identity is the block being decoded, not necessarily the source bank of a delayed/comb-filtered row.
 struct PipelineTiming {
   uint64_t bank_sequence = 0;
   uint32_t bank_generation = 0;
+  uint64_t bank_sample_count = 0;
+  double sample_rate_hz = 0;
+  double adapter_end_us = 0;  // raw BankMeta::end_us; relative chip interval, not a host timestamp
   int64_t bank_callback_ns = 0;
   int64_t bank_enqueue_ns = 0;
   int64_t dsp_dequeue_ns = 0;
