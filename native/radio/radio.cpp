@@ -250,7 +250,9 @@ uint64_t diagnostic_process_memory_budget_bytes() {
 
   uint64_t address_limit_bytes = UINT64_MAX;
   struct rlimit address_limit {};
-  if (have_virtual_bytes && ::getrlimit(RLIMIT_AS, &address_limit) == 0 && address_limit.rlim_cur != RLIM_INFINITY)
+  // RLIMIT_AS is independent of procfs visibility: always inspect it, and let
+  // the budget helper fail closed if a finite limit exists but VmSize is absent.
+  if (::getrlimit(RLIMIT_AS, &address_limit) == 0 && address_limit.rlim_cur != RLIM_INFINITY)
     address_limit_bytes = static_cast<uint64_t>(address_limit.rlim_cur);
 
   uint64_t cgroup_limit_bytes = UINT64_MAX;
@@ -277,7 +279,7 @@ uint64_t diagnostic_process_memory_budget_bytes() {
   const uint64_t system_available = static_cast<uint64_t>(available_kib) * 1024ULL;
   const uint64_t budget = diagnostic_remaining_memory_budget(
       virtual_bytes, address_limit_bytes, cgroup_limit_bytes, cgroup_usage_bytes,
-      system_available);
+      system_available, have_virtual_bytes);
   KP_LOGI("diagnostics: memory preflight VmSize=%llu (known=%d), RLIMIT_AS=%llu, cgroup_limit=%llu, cgroup_usage=%llu, MemAvailable=%llu, budget=%llu",
           static_cast<unsigned long long>(virtual_bytes), have_virtual_bytes ? 1 : 0,
           static_cast<unsigned long long>(address_limit_bytes),
