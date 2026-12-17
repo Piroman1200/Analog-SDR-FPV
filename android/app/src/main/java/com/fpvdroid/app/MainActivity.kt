@@ -663,6 +663,18 @@ class MainActivity : Activity(), MenuView.Listener, UsbLink.Events {
                     }
                 }, "latency-zip-export").start()
             },
+            { startedAt, resultText ->
+                Thread({
+                    try {
+                        val saved = LatencyZipExporter.exportText(applicationContext, startedAt, resultText)
+                        engine.log("optical: saved latency results $saved")
+                        runOnUiThread { Toast.makeText(this, "Saved $saved", Toast.LENGTH_LONG).show() }
+                    } catch (e: Exception) {
+                        engine.log("optical: latency TXT export failed ($e)")
+                        runOnUiThread { Toast.makeText(this, "Latency TXT export failed: ${e.message}", Toast.LENGTH_LONG).show() }
+                    }
+                }, "latency-text-export").start()
+            },
         ) { white, frameTimeNs, presentationTimeNs, presentFence ->
             engine.recordOpticalFrameCommit(white, frameTimeNs, presentationTimeNs, presentFence)
         }
