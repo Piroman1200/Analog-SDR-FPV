@@ -66,8 +66,9 @@ OpticalMeasurementStats g_optical_stats_baseline{};
 // Serializes JNI-side queue consumers and clear operations; decoder push remains the sole producer.
 std::mutex g_optical_line_poll_mutex;
 struct OpticalFrameCommit {
-  int64_t presentation_time_ns = 0;  // sampled from native steady_clock in the Android frame-commit callback
-  int64_t frame_time_ns = 0;   // Choreographer's vsync/frame timeline timestamp
+  int64_t request_time_ns = 0;       // target state selected/requested on the host
+  int64_t frame_time_ns = 0;         // Choreographer's next-vsync timestamp
+  int64_t presentation_time_ns = 0;  // SurfaceFlinger present fence or HWUI commit proxy
   bool white = false;
   bool present_fence = false;
 };
@@ -451,9 +452,9 @@ JNIEXPORT void JNICALL Java_com_fpvdroid_app_Native_setOpticalCapture(JNIEnv *, 
 // Both are monotonic timestamps in the decoder's CLOCK_MONOTONIC domain, but are never mixed
 // within one measurement because their systematic offsets are not interchangeable.
 JNIEXPORT void JNICALL Java_com_fpvdroid_app_Native_recordOpticalFrameCommit(
-    JNIEnv *, jclass, jboolean white, jlong frame_time_ns, jlong presentation_time_ns,
-    jboolean present_fence) {
-  if (frame_time_ns <= 0 || presentation_time_ns <= 0) return;
+    JNIEnv *, jclass, jboolean white, jlong request_time_ns, jlong frame_time_ns,
+    jlong presentation_time_ns, jboolean present_fence) {
+  if (request_time_ns <= 0 || frame_time_ns <= 0 || presentation_time_ns <= 0) return;
   const bool is_present_fence = present_fence == JNI_TRUE;
   {
     std::lock_guard<std::mutex> measurement_lock(g_optical_measurement_mutex);
@@ -470,8 +471,8 @@ JNIEXPORT void JNICALL Java_com_fpvdroid_app_Native_recordOpticalFrameCommit(
     return;
   }
   g_optical_frame_commits[g_optical_frame_commit_tail] = {
-      static_cast<int64_t>(presentation_time_ns), static_cast<int64_t>(frame_time_ns),
-      white == JNI_TRUE, is_present_fence};
+      static_cast<int64_t>(request_time_ns), static_cast<int64_t>(frame_time_ns),
+      static_cast<int64_t>(presentation_time_ns), white == JNI_TRUE, is_present_fence};
   g_optical_frame_commit_tail = (g_optical_frame_commit_tail + 1) % kOpticalFrameCommitCapacity;
   ++g_optical_frame_commit_count;
 }
