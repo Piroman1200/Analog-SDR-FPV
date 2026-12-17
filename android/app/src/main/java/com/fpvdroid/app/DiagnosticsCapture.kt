@@ -14,7 +14,7 @@ import android.os.StatFs
  * native raw-payload budget is reached or input stops. There is deliberately no rolling history:
  * samples before begin() are never retained or exported.
  */
-internal enum class DiagnosticCaptureMode(val nativeId: Int, val label: String, val durationNanos: Long?) {
+enum class DiagnosticCaptureMode(val nativeId: Int, val label: String, val durationNanos: Long?) {
     FIVE_SECONDS(0, "5 seconds", DiagnosticsCapture.DURATION_NANOS),
     TWENTY_FOUR_MIB(1, "24 MiB", null),
 }
