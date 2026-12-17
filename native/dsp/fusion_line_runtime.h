@@ -111,6 +111,7 @@ class FusionLineRuntime {
   FusionRuntimeResult process(double now_seconds, std::span<uint32_t> output) noexcept;
 
   const FusionRuntimeDiagnostics &diagnostics() const noexcept { return _diagnostics; }
+  void set_diagnostics_enabled(bool enabled) noexcept { _diagnostics_enabled = enabled; }
   FusionClockLockStatus clock_lock_status(double now_seconds) noexcept { return _live_clock.status(now_seconds); }
   size_t queue_depth_a() const noexcept { return _a.size(); }
   size_t queue_depth_b() const noexcept { return _b.size(); }
@@ -184,6 +185,8 @@ class FusionLineRuntime {
   int _output_next_row = 0;
   uint64_t _output_input_generation = 0;
   FusionRuntimeDiagnostics _diagnostics{};
+  // Set by the fusion worker; detailed counters are dormant outside explicit capture.
+  bool _diagnostics_enabled = false;
 };
 
 }  // namespace kp::fusion
