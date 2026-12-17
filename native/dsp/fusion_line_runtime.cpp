@@ -172,25 +172,29 @@ void FusionLineRuntime::record_contribution(double now_seconds, uint64_t a_pixel
 }
 
 void FusionLineRuntime::record_quality(double now_seconds, const FusionLineProcessResult &result) noexcept {
-  if (!std::isfinite(now_seconds) || now_seconds < 0.0 || result.quality_regions == 0) return;
+  if (!std::isfinite(now_seconds) || now_seconds < 0.0) return;
   const int64_t slot = static_cast<int64_t>(std::floor(now_seconds * 100.0));
   auto &bucket = _contribution_buckets[static_cast<std::size_t>(slot % static_cast<int64_t>(kContributionBuckets))];
   if (bucket.slot != slot) return;  // record_contribution() owns expiry and slot initialization.
-  bucket.quality_a_sum += result.source_quality_a;
-  bucket.quality_b_sum += result.source_quality_b;
-  bucket.quality_gain_sum += result.quality_gain;
-  ++bucket.quality_a_samples;
-  ++bucket.quality_b_samples;
-  ++bucket.quality_gain_samples;
-  bucket.both_usable_percent_sum += result.both_usable_percent;
+  if (result.quality_regions > 0) {
+    bucket.quality_a_sum += result.source_quality_a;
+    bucket.quality_b_sum += result.source_quality_b;
+    bucket.quality_gain_sum += result.quality_gain;
+    ++bucket.quality_a_samples;
+    ++bucket.quality_b_samples;
+    ++bucket.quality_gain_samples;
+    _diagnostics.window_quality_a_sum += result.source_quality_a;
+    _diagnostics.window_quality_b_sum += result.source_quality_b;
+    _diagnostics.window_quality_gain_sum += result.quality_gain;
+    ++_diagnostics.window_quality_a_samples;
+    ++_diagnostics.window_quality_b_samples;
+    ++_diagnostics.window_quality_gain_samples;
+  }
+  // Every paired-row attempt contributes to this denominator. A failed registration or
+  // quality gate therefore counts as a row where both sources were not jointly usable.
+  bucket.both_usable_percent_sum += result.quality_regions > 0 ? result.both_usable_percent : 0.0;
   ++bucket.both_usable_samples;
-  _diagnostics.window_quality_a_sum += result.source_quality_a;
-  _diagnostics.window_quality_b_sum += result.source_quality_b;
-  _diagnostics.window_quality_gain_sum += result.quality_gain;
-  ++_diagnostics.window_quality_a_samples;
-  ++_diagnostics.window_quality_b_samples;
-  ++_diagnostics.window_quality_gain_samples;
-  _diagnostics.window_both_usable_percent_sum += result.both_usable_percent;
+  _diagnostics.window_both_usable_percent_sum += result.quality_regions > 0 ? result.both_usable_percent : 0.0;
   ++_diagnostics.window_both_usable_samples;
 }
 
@@ -540,7 +544,7 @@ FusionRuntimeResult FusionLineRuntime::process(double now, std::span<uint32_t> o
     const bool fused = register_score_and_fuse_pair(
         pair, now, _config.quality, _config.registration, _selector, _workspace,
         std::span<uint32_t>(_staging), processed);
-    if (processed.valid) record_quality(now, processed);
+    record_quality(now, processed);
     _diagnostics.last_registration_valid = processed.registration_valid;
     _diagnostics.last_registration_confidence = processed.registration_confidence;
     if (_diagnostics_enabled) _diagnostics.last_registration_error = processed.registration_error;
