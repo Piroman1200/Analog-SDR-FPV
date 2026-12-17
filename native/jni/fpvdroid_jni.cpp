@@ -516,6 +516,9 @@ JNIEXPORT jstring JNICALL Java_com_fpvdroid_app_Native_opticalLines(JNIEnv *env,
            ",\"lineGridSample\":" + std::to_string(sample.line_grid_sample) +
            ",\"pipeline\":{\"bankSequence\":" + std::to_string(sample.pipeline_timing.bank_sequence) +
            ",\"bankGeneration\":" + std::to_string(sample.pipeline_timing.bank_generation) +
+           ",\"bankSampleCount\":" + std::to_string(sample.pipeline_timing.bank_sample_count) +
+           ",\"sampleRateHz\":" + std::to_string(sample.pipeline_timing.sample_rate_hz) +
+           ",\"adapterEndUs\":" + std::to_string(sample.pipeline_timing.adapter_end_us) +
            ",\"bankCallbackNs\":" + std::to_string(sample.pipeline_timing.bank_callback_ns) +
            ",\"bankEnqueueNs\":" + std::to_string(sample.pipeline_timing.bank_enqueue_ns) +
            ",\"dspDequeueNs\":" + std::to_string(sample.pipeline_timing.dsp_dequeue_ns) +
