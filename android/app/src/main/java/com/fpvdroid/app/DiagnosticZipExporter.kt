@@ -94,7 +94,6 @@ internal object DiagnosticZipExporter {
             .put("dongle_raw_payload_bytes", rawSummary.optLong("payload_bytes"))
             .put("dongle_raw_framed_bytes", rawSummary.optLong("framed_bytes"))
             .put("dongle_raw_record_count", rawSummary.optLong("record_count"))
-        .put("dongle_raw_sample_time_gaps", rawSummary.optLong("sample_time_gaps"))
             .put("dongle_raw_payload_integrity_valid", rawSummary.optBoolean("payload_integrity_valid", false))
             .put("dongle_raw_framing_integrity_valid", rawSummary.optBoolean("framing_integrity_valid", false))
             .put("dongle_raw_first_sample_steady_ns", rawSummary.optLong("first_sample_steady_ns"))
@@ -203,6 +202,7 @@ internal object DiagnosticZipExporter {
         .put("dongle_raw_sample_count", rawSummary.optLong("sample_count"))
         .put("dongle_raw_actual_sample_duration_ns", rawSummary.optLong("actual_sample_duration_ns"))
         .put("dongle_raw_record_count", rawSummary.optLong("record_count"))
+        .put("dongle_raw_sample_time_gaps", rawSummary.optLong("sample_time_gaps"))
         .put("dongle_output_truncated", !rawSummary.optBoolean("lossless", false) ||
             droppedBanks > 0 || droppedBytes > 0 || sequenceGaps > 0)
         .toString() + "\n"
