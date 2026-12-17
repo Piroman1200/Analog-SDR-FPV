@@ -91,10 +91,10 @@ interface Engine {
     fun setCardLabel(label: String)
     /** Debug: save the next [seconds] of watched IQ as [prefix].cs16 + .json. */
     fun record(seconds: Double, prefix: String)
-    /** Start a five-second packed dongle-bank capture; returns "ok" or a stable failure code. */
+    /** Start mode 0 (five seconds) or 1 (24 MiB); returns "ok" or a stable failure code. */
     fun diagnosticStart(mode: Int): String = "receiver_closed"
     fun diagnosticState(): String = "{\"active\":false,\"stop_reason\":\"unknown\"}"
-    /** Stop and dump the complete RAM-staged capture to rawPath after the five-second window; returns bytes written or -1. */
+    /** Stop and dump the RAM-staged capture to rawPath on the diagnostics worker; returns framed bytes written or -1. */
     fun diagnosticFinish(rawPath: String): Long = -1L
     fun diagnosticSummary(): String = "{}"
     fun diagnosticDropped(): Long = 0L
