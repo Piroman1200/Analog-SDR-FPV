@@ -402,7 +402,7 @@ internal class OpticalLatencyOverlay(
 
     private class TargetView(
         context: Context,
-        private val onFrameCommit: (Boolean, Long, Long, Boolean) -> Unit,
+        private val onFrameCommit: (Boolean, Long, Long, Long, Boolean) -> Unit,
         private val onRunComplete: (usedPresentFence: Boolean) -> Unit,
         private val onRunError: (String) -> Unit,
     ) : View(context) {
@@ -444,17 +444,19 @@ internal class OpticalLatencyOverlay(
                     failRun("The optical target requires Android hardware acceleration. No latency result was produced.")
                     return
                 }
-                // Change state on a display-vsync callback, then timestamp the HW-renderer frame commit.
+                // Select the next state now, then timestamp the next vsync and its presentation.
+                // This gives request→vsync and vsync→present separate, monotonic intervals.
                 val callbackRunGeneration = activeGeneration
+                // Match OpticalTransitionSequence::next(): one xorshift draw for the
+                // dwell, then a second draw for the next state. Keep unsigned modulo
+                // semantics identical to the native uint32_t implementation.
+                val holdRandom = nextRandom()
+                val baseHoldMs = 125L + ((holdRandom.toLong() and 0xffffffffL) % 73L)
+                val holdMs = if (slowRate) baseHoldMs * 2L else baseHoldMs
+                val nextWhite = (nextRandom() and 1) != 0
+                val requestTimeNs = System.nanoTime()
                 Choreographer.getInstance().postFrameCallback { frameTimeNs ->
                     if (!running || !isAttachedToWindow || !callbackGeneration.isCurrent(callbackRunGeneration)) return@postFrameCallback
-                    // Match OpticalTransitionSequence::next(): one xorshift draw for the
-                    // dwell, then a second draw for the next state. Keep unsigned modulo
-                    // semantics identical to the native uint32_t implementation.
-                    val holdRandom = nextRandom()
-                    val baseHoldMs = 125L + ((holdRandom.toLong() and 0xffffffffL) % 73L)
-                    val holdMs = if (slowRate) baseHoldMs * 2L else baseHoldMs
-                    val nextWhite = (nextRandom() and 1) != 0
                     if (nextWhite == white) {
                         scheduleNext(holdMs) // same-state dwell: no display transition to timestamp
                         return@postFrameCallback
@@ -476,7 +478,7 @@ internal class OpticalLatencyOverlay(
                         }
                         sequencePresentFence = presentFence
                         handler.removeCallbacks(startupWatchdog)
-                        onFrameCommit(committedState, frameTimeNs, presentationTimeNs, presentFence)
+                        onFrameCommit(committedState, requestTimeNs, frameTimeNs, presentationTimeNs, presentFence)
                         acceptedTransitions++
                         if (acceptedTransitions >= requiredTransitions) {
                             running = false
