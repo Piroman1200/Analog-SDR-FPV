@@ -1364,7 +1364,6 @@ void Radio::decode_loop(unsigned path) {
   std::shared_ptr<FusionDecodeContext> current_fusion;
   double busy = 0;
   int64_t t0 = now_ms();
-  bool diagnostic_was_active = false;
   auto publish_load = [&](int64_t now) {
     if (now - t0 < 1000) return;
     if (cores.look()) _cores_back++;
@@ -1471,6 +1470,7 @@ void Radio::fusion_loop() {
   std::shared_ptr<FusionDecodeContext> current;
   double busy = 0;
   int64_t t0 = now_ms();
+  bool diagnostic_was_active = false;
   auto publish_load = [&](int64_t now) {
     if (now - t0 < 1000) return;
     if (cores.look()) _cores_back++;
