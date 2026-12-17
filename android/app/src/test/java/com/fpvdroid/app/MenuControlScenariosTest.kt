@@ -275,6 +275,26 @@ class MenuControlScenariosTest : MenuScenarioSteps() {
         assertEquals(listOf(Settings.STRETCH, Settings.CROP, Settings.FIT), fake.calls("setView").map { viewOf(it).fit })
     }
 
+
+    @Test
+    fun opticalLatencyTestLivesOnPictureTabAndRetuneRangeIsFixedAtTwoMhz() {
+        running()
+        assertEquals(2.0, savedSettings().retuneRangeMhz, 0.0)
+
+        showTab("Picture")
+        assertTrue("optical latency control is on Picture", control("Optical latency").isShown)
+
+        showTab("Signal")
+        assertFalse("optical latency control is no longer on Signal",
+            views(menu).filterIsInstance<SettingRow>().any { row ->
+                views(row).any { it is TextView && it.text.toString() == "Optical latency" }
+            })
+        assertFalse("retune range selector is removed from Signal",
+            views(menu).filterIsInstance<SettingRow>().any { row ->
+                views(row).any { it is TextView && it.text.toString() == "Spectrum retune range" }
+            })
+    }
+
     // ------------------------------------------------------------------------------------------ accessibility
     @Test
     fun controlsSayWhatTheyAreToAScreenReader() {
