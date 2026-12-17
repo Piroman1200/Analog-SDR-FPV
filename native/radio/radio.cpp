@@ -30,6 +30,10 @@ int diagnostic_cpu_core() noexcept {
   return -1;
 #endif
 }
+int64_t diagnostic_now_ns() noexcept {
+  return std::chrono::duration_cast<std::chrono::nanoseconds>(
+      std::chrono::steady_clock::now().time_since_epoch()).count();
+}
 }  // namespace
 
 int64_t now_ms() {
@@ -206,6 +210,9 @@ bool Radio::diagnostic_start() {
   _diagnostic_fusion_queue_b.reset();
   _diagnostic_bank_dropped.store(0, std::memory_order_relaxed);
   _diagnostic_decode_dropped_a.store(0, std::memory_order_relaxed);
+  _diagnostic_last_bank_drop_ns.store(0, std::memory_order_relaxed);
+  _diagnostic_last_decode_drop_a_ns.store(0, std::memory_order_relaxed);
+  _diagnostic_last_decode_drop_b_ns.store(0, std::memory_order_relaxed);
   _diagnostic_decode_dropped_b.store(0, std::memory_order_relaxed);
   _diagnostic_decoder_line_a.reset();
   _diagnostic_decoder_line_b.reset();
@@ -386,8 +393,10 @@ void Radio::on_bank(const uint8_t *b, size_t n, const wsdr::BankMeta &m) {
       _pool.push_back(std::move(_q.front().data));
       _q.pop_front();
       _dropped++;
-      if (_diagnostic_active.load(std::memory_order_relaxed))
+      if (_diagnostic_active.load(std::memory_order_relaxed)) {
         _diagnostic_bank_dropped.fetch_add(1, std::memory_order_relaxed);
+        _diagnostic_last_bank_drop_ns.store(diagnostic_now_ns(), std::memory_order_relaxed);
+      }
     }
     _q.push_back(Bank{std::move(v), m.seq, m.gen, m.fs, m.centre_hz, m.shift_hz, t_sampled, m.gain_db});
     if (_diagnostic_active.load(std::memory_order_acquire)) _diagnostic_bank_queue.observe(_q.size());
@@ -1109,6 +1118,8 @@ void Radio::demod_for_decoder(bool gap, double t_sampled) {
   _decq.push(std::move(blk), [this](const DemodBlock &) {
     if (_diagnostic_active.load(std::memory_order_relaxed))
       _diagnostic_decode_dropped_a.fetch_add(1, std::memory_order_relaxed);
+    if (_diagnostic_active.load(std::memory_order_relaxed))
+      _diagnostic_last_decode_drop_a_ns.store(diagnostic_now_ns(), std::memory_order_relaxed);
   });
 }
 
@@ -1142,6 +1153,8 @@ void Radio::demod_for_fusion_decoders(bool gap, double t_sampled) {
   _decq.push(std::move(b), [this](const DemodBlock &) {
     if (_diagnostic_active.load(std::memory_order_relaxed))
       _diagnostic_decode_dropped_b.fetch_add(1, std::memory_order_relaxed);
+    if (_diagnostic_active.load(std::memory_order_relaxed))
+      _diagnostic_last_decode_drop_b_ns.store(diagnostic_now_ns(), std::memory_order_relaxed);
   });
 }
 
