@@ -14,25 +14,26 @@
 namespace kp {
 
 
-// Return the conservative remaining budget only when at least one finite process-scoped
-// limit is known. UINT64_MAX means that a limit is unavailable/unbounded.
+// Return a conservative allocation budget. UINT64_MAX means a process-scoped
+// limit is unavailable/unbounded; in that case system_available is still a useful
+// fallback instead of incorrectly treating the budget as zero (common on Android).
 inline uint64_t diagnostic_remaining_memory_budget(
     uint64_t virtual_bytes, uint64_t address_limit,
     uint64_t cgroup_limit, uint64_t cgroup_usage,
     uint64_t system_available) noexcept {
   uint64_t budget = UINT64_MAX;
-  bool has_process_limit = false;
   if (address_limit != UINT64_MAX) {
     if (address_limit <= virtual_bytes) return 0;
     budget = std::min(budget, address_limit - virtual_bytes);
-    has_process_limit = true;
   }
   if (cgroup_limit != UINT64_MAX) {
     if (cgroup_limit <= cgroup_usage) return 0;
     budget = std::min(budget, cgroup_limit - cgroup_usage);
     has_process_limit = true;
   }
-  if (!has_process_limit) return 0;
+  // With no finite RLIMIT_AS or cgroup limit, the process is not known to have
+  // a tighter cap. Bound the reservation by MemAvailable rather than rejecting
+  // every capture merely because Android hides its cgroup accounting.
   return std::min(budget, system_available);
 }
 
