@@ -17,9 +17,14 @@ void FrameGate::frame(const Frame &f) {
 }
 
 void FrameGate::gap(int64_t now_ms) {
-  if (!_on || now_ms - _last_ms < kEveryMs) return;
+  if (!_on) return;
+  int64_t last = _last_ms.load(std::memory_order_relaxed);
+  for (;;) {
+    if (now_ms - last < kEveryMs) return;
+    if (_last_ms.compare_exchange_weak(last, now_ms, std::memory_order_relaxed,
+                                       std::memory_order_relaxed)) break;
+  }
   _left = kFrames;
-  _last_ms = now_ms;
 }
 
 void FrameGate::reset() {
