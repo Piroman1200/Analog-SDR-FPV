@@ -223,7 +223,8 @@ private:
   enum Path { kPathA = 0, kPathB = 1 };
   static constexpr double kFs = 40e6;  // what scans, sweeps and HDZero watches stream at
   void dsp_loop();
-  void decode_loop();
+  void decode_loop(unsigned path);
+  void fusion_loop();
   void on_bank(const uint8_t *b, size_t n, const wsdr::BankMeta &m);
   // watching: for the carrier being watched (its gain: gain_control.h); as analog, off-centre tuning applies (the
   // hardware centre recomputed for this rate); at 40 MS/s on USB 3 its stream keeps more transfers posted
@@ -356,8 +357,14 @@ private:
   LineSinkIdentity _line_identity{};
   uint64_t _decoder_instance_generation = 0;
   std::atomic<bool> _line_capture_enabled{false};
-  std::thread _decoder;
-  DecodeQueue _decq;
+  struct FusionWork {
+    std::shared_ptr<FusionDecodeContext> context;
+    bool gap = false;
+  };
+  std::thread _decoder, _decoder_b, _fusion_worker;
+  DecodeQueue _decq, _decq_b;
+  ThreadQueue<FusionWork> _fusionq{128};
+  std::atomic<double> _worker_load[3]{};
 
   double _dload = 0;
 
