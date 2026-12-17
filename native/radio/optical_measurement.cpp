@@ -271,6 +271,7 @@ void OpticalMeasurement::analyze(OpticalCorrelationResult &first, OpticalCorrela
 
 bool OpticalMeasurement::finish_run() {
   OpticalCorrelationResult first, full;
+  _last_average = {};
   if (!_poisoned) analyze(first, full);
   _last_first = first;
   _last_full = full;
