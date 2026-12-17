@@ -21,6 +21,7 @@
 #include "blind_spot_repair.h"
 #include "combine.h"
 #include "decode_queue.h"
+#include "diagnostic_metrics.h"
 #include "decoder_helps.h"
 #include "fallback_policy.h"
 #include "frame_gate.h"
@@ -28,7 +29,6 @@
 #include "hdz_gain.h"
 #include "log.h"
 #include "recording.h"
-#include "radio.h"
 #include "steps.h"
 
 using namespace kp;
