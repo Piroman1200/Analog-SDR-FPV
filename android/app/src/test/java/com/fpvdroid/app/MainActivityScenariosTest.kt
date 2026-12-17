@@ -58,6 +58,11 @@ class MainActivityScenariosTest : AppHarness() {
         val start = views().filterIsInstance<TextView>().firstOrNull { it.text == "Start" }
             ?: throw AssertionError("optical Start control was not shown")
         val telemetryOption = views().filterIsInstance<CheckBox>().single()
+        val elapsedTime = views().filterIsInstance<TextView>().single {
+            it.contentDescription == "Latency test elapsed time"
+        }
+        assertEquals(View.GONE, elapsedTime.visibility)
+        assertEquals(Gravity.CENTER, (elapsedTime.layoutParams as FrameLayout.LayoutParams).gravity)
         val actionGroup = start.parent as LinearLayout
         assertTrue("Start and Exit share the lower-right action group", actionGroup.parent is OpticalLatencyOverlay)
         assertEquals(Gravity.BOTTOM or Gravity.END, (actionGroup.layoutParams as FrameLayout.LayoutParams).gravity)
@@ -73,6 +78,8 @@ class MainActivityScenariosTest : AppHarness() {
         })
         assertFalse("telemetry option is locked during a sequence", telemetryOption.isEnabled)
         assertEquals(call("startOpticalMeasurement"), fake.last("startOpticalMeasurement"))
+        assertTrue("elapsed time appears over the centre of the target", elapsedTime.isShown)
+        assertTrue("elapsed time includes millisecond precision", elapsedTime.text.matches(Regex("\\d{2}:\\d{2}\\.\\d{3}")))
         // The closing menu must not move the video out from under the test's transparent window.
         val preview = fake.last("setPreview")
         advance(500)
@@ -84,6 +91,7 @@ class MainActivityScenariosTest : AppHarness() {
         })
         assertTrue("the same lower-right control cancels the active sequence", start.performClick())
         assertEquals("Start", start.text.toString())
+        assertFalse("elapsed time is hidden after cancellation", elapsedTime.isShown)
         assertTrue("telemetry option is restored after cancellation", telemetryOption.isEnabled)
         assertEquals(call("abortOpticalMeasurement"), fake.last("abortOpticalMeasurement"))
         assertEquals("decoder capture stays enabled so the user can run again", call("setOpticalCapture", true), fake.last("setOpticalCapture"))
