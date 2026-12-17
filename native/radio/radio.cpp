@@ -792,7 +792,7 @@ void Radio::new_front_end(const Bank &b) {
           context->runtime.push_b(line, arrival);
         }, _line_identity_b);
   } else {
-    if (_fusion_context) _fusion_context->active.store(false, std::memory_order_release);
+    if (_fusion_context) _fusion_context->deactivate();
     _fusion_context.reset();
     _fe_b.reset();
     _line_identity_b = {};
@@ -844,7 +844,7 @@ bool Radio::blocks_lost(const Bank &b, int64_t t_ms) {
 void Radio::fall_back(double hz) {
   _fe.reset();
   _fe_b.reset();
-  if (_fusion_context) _fusion_context->active.store(false, std::memory_order_release);
+  if (_fusion_context) _fusion_context->deactivate();
   _fusion_context.reset();
   _watch_gen = ~0u;
   tune(hz, 2, true);  // as a watch: off-centre tuning picks the centre for 20 MS/s
