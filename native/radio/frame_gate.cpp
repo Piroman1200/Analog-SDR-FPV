@@ -3,9 +3,10 @@
 namespace kp {
 
 void FrameGate::frame(const Frame &f) {
-  if (_left.load(std::memory_order_relaxed) > 0) {  // in a picture that is hidden: counted once it has finished
+  std::lock_guard<std::mutex> lock(_mutex);
+  if (_left > 0) {  // in a picture that is hidden: counted once it has finished
     if (f.finished()) {
-      _left--;
+      --_left;
       _hidden++;
     }
     return;
@@ -18,16 +19,14 @@ void FrameGate::frame(const Frame &f) {
 
 void FrameGate::gap(int64_t now_ms) {
   if (!_on) return;
-  int64_t last = _last_ms.load(std::memory_order_relaxed);
-  for (;;) {
-    if (now_ms - last < kEveryMs) return;
-    if (_last_ms.compare_exchange_weak(last, now_ms, std::memory_order_relaxed,
-                                       std::memory_order_relaxed)) break;
-  }
+  std::lock_guard<std::mutex> lock(_mutex);
+  if (!_on || now_ms - _last_ms < kEveryMs) return;
+  _last_ms = now_ms;
   _left = kFrames;
 }
 
 void FrameGate::reset() {
+  std::lock_guard<std::mutex> lock(_mutex);
   _left = 0;
   _hidden = 0;
   _forwarded = 0;
