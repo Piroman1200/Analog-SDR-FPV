@@ -1013,47 +1013,19 @@ class MainActivity : Activity(), MenuView.Listener, UsbLink.Events {
                 append("\n").append(it)
             }
             st.fusion?.takeIf { it.active }?.let { f ->
-                append("\nFusion: ${f.fusedRows} fused · ${f.fallbackARows + f.fallbackBRows} fallback")
+                append("\nFusion: ${f.clockState}")
                 if (f.contributionAPercent != null && f.contributionBPercent != null) {
-                    append("\nFusion output contribution (last ${f.contributionWindowMs} ms): A ${"%.1f".format(f.contributionAPercent)}% / B ${"%.1f".format(f.contributionBPercent)}%")
-                } else if (f.totalContributionAPercent != null && f.totalContributionBPercent != null) {
-                    append("\nFusion output contribution (since runtime start): A ${"%.1f".format(f.totalContributionAPercent)}% / B ${"%.1f".format(f.totalContributionBPercent)}%")
-                } else append("\nFusion output contribution: awaiting first attributed output row")
-                append(" · ${f.clockState} · queues ${f.queueA}/${f.queueB}")
-                append(" · queue high-water ${f.queueHighWaterA}/${f.queueHighWaterB}")
-                if (f.lastOverflowTimeANs > 0L || f.lastOverflowTimeBNs > 0L) {
-                    append(" · last overflow A ${if (f.lastOverflowTimeANs > 0L) f.lastOverflowTimeANs.toString() else "N/A"} ns / B ${if (f.lastOverflowTimeBNs > 0L) f.lastOverflowTimeBNs.toString() else "N/A"} ns (native steady clock)")
+                    append(" · A ${"%.0f".format(f.contributionAPercent)}% / B ${"%.0f".format(f.contributionBPercent)}%")
+                } else {
+                    append(" · contribution unavailable")
                 }
-                append(" · skew ${"%.1f".format(f.pairSkewUs)} µs")
                 if (f.clockUncertaintyValid) {
-                    append(" · clock ±${"%.1f".format(f.clockUncertaintyUs)} µs")
-                    append(" · ${"%.0f".format(f.clockDriftPpm)} ppm")
-                } else append(" · clock acquiring")
-                if (f.registrationValid) append(" · registration confidence ${"%.0f".format(f.registrationConfidence * 100)}% (last pair)")
-                if (f.overflowA + f.overflowB > 0) append(" · queue overflows ${f.overflowA + f.overflowB}")
-                if (f.pairRejections + f.registrationRejections + f.staleRejections + f.skewRejections + f.mismatchRejections + f.invalidClockRejections + f.holdoverRejections > 0) {
-                    append("\nFusion rejects: ${f.pairRejections} pair · ${f.registrationRejections} registration · ${f.staleRejections} stale")
-                    append(" · ${f.skewRejections} skew · ${f.mismatchRejections} mismatch · ${f.invalidClockRejections} clock · ${f.holdoverRejections} holdover")
+                    append(" · skew ${"%.1f".format(f.pairSkewUs)} µs · uncertainty ±${"%.1f".format(f.clockUncertaintyUs)} µs")
                 }
-                if (f.fallbackWaitExpiries + f.fallbackWithoutSource + f.registrationFallbacks > 0) {
-                    append("\nFallback: ${f.fallbackWaitExpiries} wait expiries · ${f.registrationFallbacks} registration · ${f.fallbackWithoutSource} no eligible source")
-                }
-                append("\nAssembly: ${f.assemblerCompletedFields} fields · ${f.assemblerPublishedBatches} batches · ${f.assemblerAcceptedRows} rows · ${f.assemblerRejectedRows} rejected")
-                val assemblyState = when {
-                    f.assemblerActiveRows > 0 -> "assembling field at row ${f.assemblerActiveRows}"
-                    f.assemblerWaitingForRowZero -> "waiting for clean row-zero restart"
-                    f.assemblerCompletedFields > 0 -> "complete fields published"
-                    f.fusedRows + f.fallbackARows + f.fallbackBRows > 0 -> "runtime rows emitted; awaiting row zero"
-                    else -> "no runtime output rows"
-                }
-                append("\nAssembly state: $assemblyState · ${f.assemblerAbortedFields} aborted fields")
-                if (f.assemblerRejectedRows > 0) {
-                    append(" (start ${f.assemblerFieldStartRejects}, order ${f.assemblerRowOrderRejects}, invalid ${f.assemblerInvalidRows}; last reason ${when (f.assemblerLastReject) { 1 -> "invalid input"; 2 -> "field did not start at row 0"; 3 -> "row discontinuity"; else -> "none" }})")
-                }
-                append("\nFrame gate: ${f.frameGateForwarded} forwarded · ${f.frameGateHidden} hidden")
-                st.render?.let { r ->
-                    append("\nAndroid output: ${r.framesPosted} posted · ${r.renderSubmissions} renders · ${r.swapSuccesses} swaps ok · ${r.swapFailures} failed · surface ${if (r.surfaceReady) "ready" else "missing"}")
-                    if (r.swapFailures > 0) append(" · EGL error 0x${r.lastSwapError.toString(16)}")
+                if (f.registrationValid) {
+                    append(" · registration ${"%.0f".format(f.registrationConfidence * 100)}%")
+                } else {
+                    append(" · registration acquiring")
                 }
             }
             st.antennas?.let { a ->
