@@ -100,6 +100,33 @@ struct DiagnosticStageTiming {
   }
 };
 
+struct DiagnosticQueueStats {
+  std::atomic<uint64_t> samples{0}, depth_sum{0}, high_water{0};
+  void reset() noexcept {
+    samples.store(0, std::memory_order_relaxed);
+    depth_sum.store(0, std::memory_order_relaxed);
+    high_water.store(0, std::memory_order_relaxed);
+  }
+  void observe(size_t depth) noexcept {
+    samples.fetch_add(1, std::memory_order_relaxed);
+    depth_sum.fetch_add(depth, std::memory_order_relaxed);
+    uint64_t old = high_water.load(std::memory_order_relaxed);
+    while (old < depth &&
+           !high_water.compare_exchange_weak(old, depth, std::memory_order_relaxed)) {}
+  }
+  std::string json(size_t capacity) const {
+    const uint64_t n = samples.load(std::memory_order_relaxed);
+    std::ostringstream out;
+    out << "{\\\"capacity\\\":" << capacity
+        << ",\\\"samples\\\":" << n
+        << ",\\\"average_depth\\\":";
+    if (n) out << static_cast<double>(depth_sum.load(std::memory_order_relaxed)) / n;
+    else out << "null";
+    out << ",\\\"high_water\\\":" << high_water.load(std::memory_order_relaxed) << "}";
+    return out.str();
+  }
+};
+
 struct FusionDecodeContext {
   explicit FusionDecodeContext(FrameSink sink)
       : runtime(FusionClockCalibration{}), output_sink(std::move(sink)) { assembler.prepare(DecoderOpts{}.width); }
@@ -372,6 +399,8 @@ private:
   DiagnosticStageTiming _diagnostic_decoder_a, _diagnostic_decoder_b;
   DiagnosticStageTiming _diagnostic_decoder_line_a, _diagnostic_decoder_line_b;
   DiagnosticStageTiming _diagnostic_fusion, _diagnostic_frame_output;
+  DiagnosticQueueStats _diagnostic_bank_queue, _diagnostic_decode_queue;
+  std::atomic<uint64_t> _diagnostic_decode_dropped_a{0}, _diagnostic_decode_dropped_b{0};
   std::atomic<bool> _diagnostic_active{false};
   std::atomic<int64_t> _diagnostic_start_ns{0};
   std::atomic<int64_t> _diagnostic_end_ns{0};
