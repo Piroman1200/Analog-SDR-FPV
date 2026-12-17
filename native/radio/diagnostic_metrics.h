@@ -137,13 +137,15 @@ struct DiagnosticStageTiming {
 };
 
 struct DiagnosticQueueStats {
-  std::atomic<uint64_t> samples{0}, depth_sum{0}, high_water{0};
+  std::atomic<uint64_t> samples{0}, depth_sum{0}, high_water{0}, current_depth{0};
   void reset() noexcept {
     samples.store(0, std::memory_order_relaxed);
     depth_sum.store(0, std::memory_order_relaxed);
     high_water.store(0, std::memory_order_relaxed);
+    current_depth.store(0, std::memory_order_relaxed);
   }
   void observe(size_t depth) noexcept {
+    current_depth.store(depth, std::memory_order_relaxed);
     samples.fetch_add(1, std::memory_order_relaxed);
     depth_sum.fetch_add(depth, std::memory_order_relaxed);
     uint64_t old = high_water.load(std::memory_order_relaxed);
