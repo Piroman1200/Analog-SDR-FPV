@@ -104,7 +104,7 @@ Keep the existing JSON telemetry export compatible where practical. Add a versio
 
 - The live Fusion menu contains only the lightweight operational metrics listed above and does not expose the comprehensive diagnostic dataset.
 - Tests verify comprehensive instrumentation is inactive by default and does not collect detailed samples or allocate/serialize diagnostic data outside a recording.
-- Tests verify enabling and stopping the 5-second recording gates detailed instrumentation correctly.
+- Tests verify enabling and stopping both the five-second and 24 MiB recording modes gates detailed instrumentation correctly, including exact budget completion and early input-stop handling.
 - Tests verify exact five-second sample accounting and exact 24 MiB byte-budget termination, variable-rate dynamic duration, input-stall termination, no 1.6 GB reservation in the small mode, A/B path separation, no raw capture or ring-buffer maintenance while inactive, capture start/stop boundaries, clock monotonicity, and explicit gap/drop reporting.
 - Tests verify stage timing aggregation, queue depth averages/high-water marks/capacity, split decoder drops, frame/row/contribution accounting and lifetime statistics. Dedicated per-field event history remains a follow-up enhancement.
 - Tests verify manifest settings/build fingerprint and unavailable-field semantics.
