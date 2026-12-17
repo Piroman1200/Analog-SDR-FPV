@@ -238,7 +238,7 @@ void OpticalMeasurement::analyze(OpticalCorrelationResult &first, OpticalCorrela
       const double departure_threshold = std::max(3.0 * baseline_noise, amplitude * 0.10);
       const double settled_threshold = amplitude * 0.90;
       ++usable;
-      bool found_departure = false, found_settled = false;
+      bool found_departure = false, found_settled = false, found_midpoint = false;
       for (int f = lo; f < fields; ++f) {
         const size_t k = cell(f, r);
         if (_start[k] <= 0 || _start[k] < at - 0.025) continue;
@@ -252,8 +252,9 @@ void OpticalMeasurement::analyze(OpticalCorrelationResult &first, OpticalCorrela
           settled.push_back((_start[k] - T) * 1000.0);
           found_settled = true;
         }
-        if (progress >= amplitude * 0.50) {
+        if (!found_midpoint && progress >= amplitude * 0.50) {
           onsets.push_back(_start[k]);
+          found_midpoint = true;
           // A row is complete once the adjacent field of the other parity has delivered it too.
           if (f + 1 < fields) {
             const Field &now = _fields[static_cast<size_t>(f)], &next = _fields[static_cast<size_t>(f + 1)];
@@ -262,7 +263,6 @@ void OpticalMeasurement::analyze(OpticalCorrelationResult &first, OpticalCorrela
                 std::isfinite(_end[n]) && _end[n] >= _start[n])
               completed.push_back(_end[n]);
           }
-          break;
         }
       }
       if (found_departure && found_settled) {
