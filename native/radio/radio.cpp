@@ -565,6 +565,7 @@ void Radio::open(int fd) {
   _gate.reset();
   _faults_seen = 0;
   _started = false;
+  _audio_worker = std::thread([this] { audio_loop(); });
   _dsp = std::thread([this] { dsp_loop(); });
   _decoder = std::thread([this] { decode_loop(0); });
   _decoder_b = std::thread([this] { decode_loop(1); });
@@ -576,6 +577,7 @@ void Radio::open(int fd) {
 void Radio::close() {
   _stop = true;
   kick_fusion_worker();
+  _audio_wakeup.release();
   _qcv.notify_all();
   if (_rx) _rx->stop();
   // A receiver stop ends capture but preserves already staged bytes for the diagnostics worker to export.
@@ -601,7 +603,8 @@ void Radio::close() {
   if (_decoder_b.joinable()) _decoder_b.join();
   _fusionq.wake();
   if (_fusion_worker.joinable()) _fusion_worker.join();
-  // The DSP producer is stopped now; invalidate and empty any audio queued for the previous watch.
+  if (_audio_worker.joinable()) _audio_worker.join();
+  // Invalidate queued PCM from the previous watch; generation tags make flushing lock-free.
   _audio_epoch.fetch_add(1, std::memory_order_acq_rel);
   _audio_seen_epoch = ~0ull;
   _audio_last_source = -1;
@@ -1650,7 +1653,6 @@ void Radio::demod_for_decoder(bool gap, const Bank &bank) {
   if (blk.pipeline_timing.bank_callback_ns) blk.pipeline_timing.demod_start_ns = steady_now_ns();
   _fe->set_picture(_picture.load(std::memory_order_relaxed));  // whatever set_picture() last said, block by block
   _fe->demod(_iq.data(), _iq.size(), blk.d);
-  process_audio(blk.d, 0);  // Off/Best/Combine already selected or combined IQ before this discriminator.
   if (blk.pipeline_timing.bank_callback_ns) blk.pipeline_timing.demod_complete_ns = steady_now_ns();
   _decq.push(std::move(blk), [this](const DemodBlock &) {
     if (_diagnostic_active.load(std::memory_order_acquire)) {
@@ -1673,7 +1675,6 @@ void Radio::demod_for_decoder(bool gap, const Bank &bank) {
 void Radio::demod_for_fusion_decoders(bool gap, const Bank &bank) {
   if (!_fe || !_fe_b || !_fusion_context) return;
   const PictureOpts picture = _picture.load(std::memory_order_relaxed);
-  const int audio_source = _fusion_audio_source.load(std::memory_order_acquire);
   DemodBlock a = _decq.blank();
   a.fe = _fe;
   a.line_identity = _line_identity;
@@ -1685,7 +1686,6 @@ void Radio::demod_for_fusion_decoders(bool gap, const Bank &bank) {
   if (a.pipeline_timing.bank_callback_ns) a.pipeline_timing.demod_start_ns = steady_now_ns();
   _fe->set_picture(picture);
   _fe->demod(_iq.data(), _iq.size(), a.d);
-  if (audio_source == 0) process_audio(a.d, 0);  // A is tapped before its block is moved into the decoder queue.
   if (a.pipeline_timing.bank_callback_ns) a.pipeline_timing.demod_complete_ns = steady_now_ns();
   _decq.push(std::move(a), [this](const DemodBlock &) {
     if (_diagnostic_active.load(std::memory_order_acquire)) {
@@ -1714,7 +1714,6 @@ void Radio::demod_for_fusion_decoders(bool gap, const Bank &bank) {
   if (b.pipeline_timing.bank_callback_ns) b.pipeline_timing.demod_start_ns = steady_now_ns();
   _fe_b->set_picture(picture);
   _fe_b->demod(_iqb.data(), _iqb.size(), b.d);
-  if (audio_source == 1) process_audio(b.d, 1);
   if (b.pipeline_timing.bank_callback_ns) b.pipeline_timing.demod_complete_ns = steady_now_ns();
   _decq_b.push(std::move(b), [this](const DemodBlock &) {
     if (_diagnostic_active.load(std::memory_order_acquire)) {
@@ -1833,6 +1832,20 @@ void Radio::decode_loop(unsigned path) {
       kick_fusion_worker();
       current_fusion.reset();
     }
+    bool audio_queued = false;
+    if (_audio_enabled.load(std::memory_order_acquire)) {
+      const int selected_source = _fusion_audio_source.load(std::memory_order_acquire);
+      const uint64_t audio_epoch = _audio_epoch.load(std::memory_order_acquire);
+      const uint64_t source_epoch = _audio_source_epoch.load(std::memory_order_acquire);
+      if (blk.fusion_context && blk.fusion_context->active.load(std::memory_order_acquire) &&
+          selected_source == static_cast<int>(path)) {
+        auto &audio_queue = antenna_b ? _audio_blocks_b : _audio_blocks_a;
+        audio_queued = audio_queue.push(blk.d, audio_epoch, source_epoch, static_cast<int>(path));
+      } else if (!antenna_b && !blk.fusion_context) {
+        audio_queued = _audio_blocks_a.push(blk.d, audio_epoch, source_epoch, 0);
+      }
+    }
+    if (audio_queued) kick_audio_worker();
     const int64_t t = now_ms();
     if (!antenna_b && t - _fps_t0_ms >= 1000) {
       const auto stats = current->stats();
@@ -1842,7 +1855,7 @@ void Radio::decode_loop(unsigned path) {
       _frames_at_last = stats.frames;
       _fps_t0_ms = t;
     }
-    queue.recycle(std::move(blk));
+    if (!audio_queued) queue.recycle(std::move(blk));
     busy += std::chrono::duration<double>(std::chrono::steady_clock::now() - ta).count();
     publish_load(t);
   }
