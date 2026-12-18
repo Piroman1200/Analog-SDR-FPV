@@ -337,8 +337,8 @@ JNIEXPORT jint JNICALL Java_com_fpvdroid_app_Native_readAudio(JNIEnv *env, jclas
   if (capacity <= 0) return 0;
   jshort *samples = env->GetShortArrayElements(output, nullptr);
   if (!samples) return 0;
-  const std::size_t count = g_radio->read_audio(reinterpret_cast<int16_t *>(samples),
-                                                static_cast<std::size_t>(capacity));
+  const int count = g_radio->read_audio(reinterpret_cast<int16_t *>(samples),
+                                        static_cast<std::size_t>(capacity));
   env->ReleaseShortArrayElements(output, samples, count > 0 ? 0 : JNI_ABORT);
   return static_cast<jint>(count);
 }
