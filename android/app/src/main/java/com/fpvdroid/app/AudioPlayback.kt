@@ -243,11 +243,12 @@ class AudioPlayback(
         } finally {
             running = false
             track = null
-            if (output != null) {
-                try { output.pause() } catch (_: Throwable) {}
-                try { output.flush() } catch (_: Throwable) {}
-                try { output.stop() } catch (_: Throwable) {}
-                try { output.release() } catch (_: Throwable) {}
+            val finalOutput = output
+            if (finalOutput != null) {
+                try { finalOutput.pause() } catch (_: Throwable) {}
+                try { finalOutput.flush() } catch (_: Throwable) {}
+                try { finalOutput.stop() } catch (_: Throwable) {}
+                try { finalOutput.release() } catch (_: Throwable) {}
             }
             if (focusRequested) focusRequest?.let { try { audioManager.abandonAudioFocusRequest(it) } catch (_: Throwable) {} }
             hasAudioFocus = false
