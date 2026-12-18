@@ -102,21 +102,25 @@ bool test_queue_is_bounded_and_validates_input(){
   return check(!push(full, regressed),"timestamp regression behind an overflowed row rejected");
 }
 
-bool test_runtime_queue_capacity_absorbs_32_row_burst() {
-  static_assert(kp::fusion::FusionLineRuntime::kQueueCapacity == 32);
+bool test_runtime_queue_capacity_absorbs_worker_scheduling_bursts() {
+  static_assert(kp::fusion::FusionLineRuntime::kQueueCapacity == 128);
   kp::FusionLineQueue<kp::fusion::FusionLineRuntime::kQueueCapacity> queue;
   std::array<uint32_t, 720> pixels{};
-  for (int i = 0; i < 32; ++i) {
+  // Model a delayed Fusion consumer while both decoder callbacks continue at PAL cadence.
+  // The queue must retain this finite burst without dropping rows or allocating more storage.
+  for (int i = 0; i < 128; ++i) {
     const double t = 10.0 + i * 0.000064;
     auto r = line(pixels, t, i);
-    if (!check(push(queue, r, t + 0.0002), "queue accepts rows within the 32-row burst capacity")) return false;
+    if (!check(push(queue, r, t + 0.0002), "queue accepts rows within the 128-row burst capacity")) return false;
   }
-  if (!check(queue.size() == 32 && queue.high_watermark() == 32,
-             "runtime queue retains a complete 32-row burst")) return false;
-  auto overflow = line(pixels, 10.0 + 32 * 0.000064, 32);
-  return check(!push(queue, overflow, 10.0 + 32 * 0.000064 + 0.0002) &&
-               queue.overflow_count() == 1,
-               "runtime queue remains bounded and accounts for overflow beyond 32 rows");
+  if (!check(queue.size() == 128 && queue.high_watermark() == 128,
+             "runtime queue retains a complete 128-row burst")) return false;
+  auto overflow = line(pixels, 10.0 + 128 * 0.000064, 128);
+  if (!check(!push(queue, overflow, 10.0 + 128 * 0.000064 + 0.0002) &&
+              queue.overflow_count() == 1,
+              "runtime queue remains bounded and accounts for overflow beyond 128 rows")) return false;
+  queue.clear_consumer();
+  return check(queue.size() == 0, "consumer releases the complete delayed burst");
 }
 
 bool test_generation_change_flushes_both_queues(){
@@ -258,7 +262,7 @@ int main(){
  if(!test_pair_with_clock_offset_and_drift()||!test_mismatch_and_skew_drop()||
     !test_video_standard_and_width_mismatches_are_rejected()||
     !test_standard_parity_vswitch_and_generation_are_not_crossmatched()||
-    !test_queue_is_bounded_and_validates_input()||!test_runtime_queue_capacity_absorbs_32_row_burst()||
+    !test_queue_is_bounded_and_validates_input()||!test_runtime_queue_capacity_absorbs_worker_scheduling_bursts()||
     !test_generation_change_flushes_both_queues()||
     !test_generation_change_is_signalled_when_new_row_overflows()||
     !test_invalid_first_row_still_signals_generation_change()||
