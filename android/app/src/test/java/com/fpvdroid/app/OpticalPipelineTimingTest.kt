@@ -105,4 +105,21 @@ class OpticalPipelineTimingTest {
         assertEquals(5.0, signedClock.vsyncToPresentMs, 1e-9)
         assertNull(opticalPresentationIntervals(Long.MIN_VALUE, Long.MAX_VALUE - 1, Long.MAX_VALUE))
     }
+    @Test fun idleOpticalPollDoesNotRepublishUnchangedTelemetry() {
+        assertFalse(opticalTelemetryHasUpdates(0, 0, 0, 12, 12, 3, 3))
+        assertTrue(opticalTelemetryHasUpdates(1, 0, 0, 12, 12, 3, 3))
+        assertTrue(opticalTelemetryHasUpdates(0, 1, 0, 12, 12, 3, 3))
+        assertTrue(opticalTelemetryHasUpdates(0, 0, 1, 12, 12, 3, 3))
+        assertTrue(opticalTelemetryHasUpdates(0, 0, 0, 13, 12, 3, 3))
+        assertTrue(opticalTelemetryHasUpdates(0, 0, 0, 12, 12, 4, 3))
+    }
+
+    @Test fun opticalPollImmediatelyDrainsAFullBatchAndBrieflyBacksOffWhenCaughtUp() {
+        assertEquals(0L, opticalPollDelayMs(4096))
+        assertEquals(0L, opticalPollDelayMs(5000))
+        assertEquals(12L, opticalPollDelayMs(4095))
+        assertEquals(12L, opticalPollDelayMs(0))
+    }
+
+
 }

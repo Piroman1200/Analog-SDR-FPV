@@ -18,6 +18,7 @@
 #include <ctime>
 #include <memory>
 #include <mutex>
+#include <set>
 #include <limits>
 #include <string>
 #include <thread>
@@ -490,12 +491,8 @@ JNIEXPORT void JNICALL Java_com_fpvdroid_app_Native_recordOpticalFrameCommit(
 // JSON formatting and allocation happen only on this caller/polling thread.
 JNIEXPORT jstring JNICALL Java_com_fpvdroid_app_Native_opticalLines(JNIEnv *env, jclass, jint max_rows) {
   const size_t limit = static_cast<size_t>(std::clamp(max_rows, 1, 4096));
-  // Pop under a short lock so setOpticalCapture's initial drain and Native.close's clear
-  // cannot become a second consumer or race the SPSC queue indices. Serialize after unlocking.
   std::vector<OpticalLineSample> samples;
   samples.reserve(limit);
-  // Serialize queue draining with start/finish/abort so a batch cannot be assigned to
-  // the next run after a user stops the current one.
   std::unique_lock<std::mutex> measurement_lock(g_optical_measurement_mutex);
   {
     std::lock_guard<std::mutex> poll_lock(g_optical_line_poll_mutex);
@@ -506,45 +503,52 @@ JNIEXPORT jstring JNICALL Java_com_fpvdroid_app_Native_opticalLines(JNIEnv *env,
       samples.push_back(sample);
     }
   }
-  // JSON formatting is outside the measurement lock so UI-thread presentation callbacks
-  // never wait for a large telemetry batch to be serialized.
   measurement_lock.unlock();
-
-  std::string out = "{\"dropped\":" + std::to_string(g_optical_lines.dropped()) + ",\"rows\":[";
-  for (size_t index = 0; index < samples.size(); ++index) {
-    if (index) out += ",";
-    const auto &sample = samples[index];
-    out += "{\"streamGeneration\":" + std::to_string(sample.input_stream_generation) +
-           ",\"decoderGeneration\":" + std::to_string(sample.decoder_instance_generation) +
-           ",\"fieldSequence\":" + std::to_string(sample.field_sequence) +
-           ",\"lineIndex\":" + std::to_string(sample.decoder_line_index) +
-           ",\"row\":" + std::to_string(sample.picture_row) +
-           ",\"fieldParity\":" + std::to_string(sample.field_parity) +
-           ",\"flags\":" + std::to_string(sample.flags) +
-           ",\"sourceLineTimeS\":" + std::to_string(sample.source_line_time_s) +
-           ",\"rowCompletionTimeS\":" + std::to_string(sample.row_completion_time_s) +
-           ",\"lineGridSample\":" + std::to_string(sample.line_grid_sample) +
-           ",\"pipeline\":{\"bankSequence\":" + std::to_string(sample.pipeline_timing.bank_sequence) +
-           ",\"bankGeneration\":" + std::to_string(sample.pipeline_timing.bank_generation) +
-           ",\"bankSampleCount\":" + std::to_string(sample.pipeline_timing.bank_sample_count) +
-           ",\"sampleRateHz\":" + std::to_string(sample.pipeline_timing.sample_rate_hz) +
-           ",\"adapterEndUs\":" + std::to_string(sample.pipeline_timing.adapter_end_us) +
-           ",\"bankSampleTimeEstimateNs\":" + std::to_string(sample.pipeline_timing.bank_sample_time_estimate_ns) +
-           ",\"bankCallbackNs\":" + std::to_string(sample.pipeline_timing.bank_callback_ns) +
-           ",\"bankEnqueueNs\":" + std::to_string(sample.pipeline_timing.bank_enqueue_ns) +
-           ",\"dspDequeueNs\":" + std::to_string(sample.pipeline_timing.dsp_dequeue_ns) +
-           ",\"demodStartNs\":" + std::to_string(sample.pipeline_timing.demod_start_ns) +
-           ",\"demodCompleteNs\":" + std::to_string(sample.pipeline_timing.demod_complete_ns) +
-           ",\"decodeEnqueueNs\":" + std::to_string(sample.pipeline_timing.decode_enqueue_ns) +
-           ",\"decodeDequeueNs\":" + std::to_string(sample.pipeline_timing.decode_dequeue_ns) +
-           ",\"decodeStartNs\":" + std::to_string(sample.pipeline_timing.decode_start_ns) +
-           ",\"lineCallbackNs\":" + std::to_string(sample.pipeline_timing.line_callback_ns) + "}" +
-           ",\"luma\":[";
-    for (size_t i = 0; i < sample.luma.size(); ++i) {
-      if (i) out += ",";
-      out += std::to_string(sample.luma[i]);
+  // Kotlin needs exact raster counters, but host-pipeline timings are meaningful once per
+  // emitting bank. Serializing every raster row (including unused 32-bin luma arrays) made
+  // megabytes of JSON per poll. Emit compact per-bank records; native analysis still sees all rows.
+  const OpticalLineSample *latest = samples.empty() ? nullptr : &samples.back();
+  uint64_t drained_rows = 0, sync_locked_rows = 0, valid_pixel_rows = 0, timestamped_rows = 0;
+  std::vector<const OpticalLineSample *> banks;
+  std::set<std::pair<uint64_t, uint64_t>> seen_banks;
+  if (latest) {
+    for (const auto &sample : samples) {
+      if (sample.input_stream_generation != latest->input_stream_generation ||
+          sample.decoder_instance_generation != latest->decoder_instance_generation) continue;
+      ++drained_rows;
+      if ((sample.flags & 0x04u) && !(sample.flags & 0x08u)) ++sync_locked_rows;
+      if (sample.flags & 0x10u) ++valid_pixel_rows;
+      if ((sample.flags & 0x60u) == 0x60u) ++timestamped_rows;
+      const auto &timing = sample.pipeline_timing;
+      const auto key = std::make_pair(timing.bank_generation, timing.bank_sequence);
+      if (timing.bank_sequence > 0 && timing.bank_callback_ns > 0 && seen_banks.insert(key).second)
+        banks.push_back(&sample);
     }
-    out += "]}";
+  }
+  std::string out = "{\"dropped\":" + std::to_string(g_optical_lines.dropped()) +
+      ",\"drainedRows\":" + std::to_string(drained_rows) +
+      ",\"syncLockedRows\":" + std::to_string(sync_locked_rows) +
+      ",\"validPixelRows\":" + std::to_string(valid_pixel_rows) +
+      ",\"timestampedRows\":" + std::to_string(timestamped_rows) +
+      ",\"streamGeneration\":" + std::to_string(latest ? latest->input_stream_generation : 0) +
+      ",\"decoderGeneration\":" + std::to_string(latest ? latest->decoder_instance_generation : 0) +
+      ",\"banks\":[";
+  for (size_t index = 0; index < banks.size(); ++index) {
+    if (index) out += ",";
+    const auto &timing = banks[index]->pipeline_timing;
+    out += "{\"bankSequence\":" + std::to_string(timing.bank_sequence) +
+           ",\"bankGeneration\":" + std::to_string(timing.bank_generation) +
+           ",\"bankSampleCount\":" + std::to_string(timing.bank_sample_count) +
+           ",\"sampleRateHz\":" + std::to_string(timing.sample_rate_hz) +
+           ",\"bankCallbackNs\":" + std::to_string(timing.bank_callback_ns) +
+           ",\"bankEnqueueNs\":" + std::to_string(timing.bank_enqueue_ns) +
+           ",\"dspDequeueNs\":" + std::to_string(timing.dsp_dequeue_ns) +
+           ",\"demodStartNs\":" + std::to_string(timing.demod_start_ns) +
+           ",\"demodCompleteNs\":" + std::to_string(timing.demod_complete_ns) +
+           ",\"decodeEnqueueNs\":" + std::to_string(timing.decode_enqueue_ns) +
+           ",\"decodeDequeueNs\":" + std::to_string(timing.decode_dequeue_ns) +
+           ",\"decodeStartNs\":" + std::to_string(timing.decode_start_ns) +
+           ",\"lineCallbackNs\":" + std::to_string(timing.line_callback_ns) + "}";
   }
   out += "],\"presentations\":[";
   std::array<OpticalFrameCommit, kOpticalFrameCommitCapacity> presentation_batch{};
@@ -568,13 +572,9 @@ JNIEXPORT jstring JNICALL Java_com_fpvdroid_app_Native_opticalLines(JNIEnv *env,
            ",\"frameTimeNs\":" + std::to_string(event.frame_time_ns) +
            ",\"presentationTimeNs\":" + std::to_string(event.presentation_time_ns) +
            ",\"requestToVsyncMs\":" +
-               (event.frame_time_ns >= event.request_time_ns
-                    ? std::to_string(static_cast<double>(event.frame_time_ns - event.request_time_ns) * 1e-6)
-                    : "null") +
+               (event.frame_time_ns >= event.request_time_ns ? std::to_string(static_cast<double>(event.frame_time_ns - event.request_time_ns) * 1e-6) : "null") +
            ",\"vsyncToPresentMs\":" +
-               (event.presentation_time_ns >= event.frame_time_ns
-                    ? std::to_string(static_cast<double>(event.presentation_time_ns - event.frame_time_ns) * 1e-6)
-                    : "null") +
+               (event.presentation_time_ns >= event.frame_time_ns ? std::to_string(static_cast<double>(event.presentation_time_ns - event.frame_time_ns) * 1e-6) : "null") +
            ",\"presentFence\":";
     out += event.present_fence ? "true}" : "false}";
   }

@@ -112,3 +112,22 @@ internal fun opticalPresentationIntervals(
         vsyncToPresentNs / 1e6,
     )
 }
+
+
+/** Whether a poll contains new telemetry or a changed cumulative drop counter. */
+internal fun opticalTelemetryHasUpdates(
+    drainedRows: Int,
+    bankCount: Int,
+    presentationCount: Int,
+    dropped: Long,
+    previousDropped: Long,
+    presentationDrops: Long,
+    previousPresentationDrops: Long,
+): Boolean = drainedRows > 0 || bankCount > 0 || presentationCount > 0 ||
+    dropped != previousDropped || presentationDrops != previousPresentationDrops
+
+/** Drain immediately after a full batch; back off briefly when the native queue is caught up. */
+internal fun opticalPollDelayMs(drainedRows: Int, batchLimit: Int = 4096): Long {
+    require(batchLimit > 0)
+    return if (drainedRows >= batchLimit) 0L else 12L
+}
