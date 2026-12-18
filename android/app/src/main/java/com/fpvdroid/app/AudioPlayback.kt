@@ -112,12 +112,15 @@ class AudioPlayback(
 
             fun recreateDeadTrack(): Boolean {
                 if (++consecutiveTrackRecoveries > MAX_TRACK_RECOVERIES) return false
+                // Construct the replacement before releasing the invalid track. If construction fails,
+                // finally still owns the original instance and can release it exactly once.
+                val replacement = createTrack()
+                replacement.setVolume(if (ducked) volume * 0.2f else volume)
                 val previous = audioTrack
+                audioTrack = replacement
+                output = replacement
+                track = replacement
                 try { previous.release() } catch (_: Throwable) {}
-                audioTrack = createTrack()
-                output = audioTrack
-                track = audioTrack
-                audioTrack.setVolume(if (ducked) volume * 0.2f else volume)
                 return true
             }
             var playing = false
@@ -244,7 +247,7 @@ class AudioPlayback(
                 try { output.pause() } catch (_: Throwable) {}
                 try { output.flush() } catch (_: Throwable) {}
                 try { output.stop() } catch (_: Throwable) {}
-                output.release()
+                try { output.release() } catch (_: Throwable) {}
             }
             if (focusRequested) focusRequest?.let { try { audioManager.abandonAudioFocusRequest(it) } catch (_: Throwable) {} }
             hasAudioFocus = false
