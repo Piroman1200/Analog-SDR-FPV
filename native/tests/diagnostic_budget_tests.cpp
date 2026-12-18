@@ -5,6 +5,12 @@
 #include "diagnostic_metrics.h"
 
 int main() {
+  // If close() wins the lifecycle-mutex race, the subsequent start must not allocate.
+  CHECK(kp::diagnostic_receiver_accepts_start(true, false));
+  CHECK(!kp::diagnostic_receiver_accepts_start(true, true));
+  CHECK(!kp::diagnostic_receiver_accepts_start(false, false));
+  CHECK(!kp::diagnostic_receiver_accepts_start(false, true));
+
   constexpr uint64_t kBytesPerSample = 8;
   constexpr uint64_t kBudget = 24ULL * 1024ULL * 1024ULL;
   constexpr uint64_t kBankSamples = 8192;
