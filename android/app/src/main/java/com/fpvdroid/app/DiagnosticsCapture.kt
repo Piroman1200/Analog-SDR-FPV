@@ -6,6 +6,9 @@ import org.json.JSONArray
 import android.os.Build
 import android.os.PowerManager
 import java.io.File
+import java.util.concurrent.Executors
+import java.util.concurrent.ScheduledExecutorService
+import java.util.concurrent.TimeUnit
 import android.os.Environment
 import android.os.StatFs
 
@@ -154,7 +157,7 @@ internal class DiagnosticsCapture(
 // Process-owned worker: Activity recreation only swaps a weak UI target; it never restarts native capture.
 internal object DiagnosticsSession {
     private val lock = Any()
-    @Volatile private var worker: android.os.HandlerThread? = null
+    @Volatile private var worker: ScheduledExecutorService? = null
     private var activity = java.lang.ref.WeakReference<android.app.Activity>(null)
 
     fun attach(owner: android.app.Activity) {
@@ -187,16 +190,16 @@ internal object DiagnosticsSession {
         environmentSnapshotProvider: (android.content.Context) -> String = { environmentSnapshot(it) },
     ): Boolean {
         val appContext = context.applicationContext
-        val thread: android.os.HandlerThread
-        val workHandler: android.os.Handler
+        val executor: ScheduledExecutorService
         synchronized(lock) {
             if (worker != null) return false
-            thread = android.os.HandlerThread("diagnostic-capture").also { it.start() }
-            workHandler = android.os.Handler(thread.looper)
-            worker = thread
+            executor = Executors.newSingleThreadScheduledExecutor { runnable ->
+                Thread(runnable, "diagnostic-capture").apply { isDaemon = true }
+            }
+            worker = executor
         }
         val capture = DiagnosticsCapture(durationNanos = durationNanos)
-        workHandler.post {
+        executor.execute {
             try {
                 if (storagePreflight && (mode == DiagnosticCaptureMode.TWENTY_FOUR_MIB ||
                     durationNanos == DiagnosticsCapture.DURATION_NANOS)) {
@@ -213,7 +216,7 @@ internal object DiagnosticsSession {
                         notifyUser(if (mode == DiagnosticCaptureMode.TWENTY_FOUR_MIB)
                             "Insufficient free storage for a complete 24 MiB diagnostic capture"
                         else "Insufficient free storage for a complete five-second diagnostic capture")
-                        finishWorker(thread)
+                        finishWorker(executor)
                         return@post
                     }
                 }
@@ -230,7 +233,7 @@ internal object DiagnosticsSession {
                     }
                     log("diagnostics: raw capture start rejected ($startResult)")
                     notifyUser(message)
-                    finishWorker(thread)
+                    finishWorker(executor)
                     return@post
                 }
                 val androidNowNs = elapsedRealtimeNanos()
@@ -242,13 +245,13 @@ internal object DiagnosticsSession {
                 if (nativeStartState?.optBoolean("active", true) == false) {
                     diagnosticFinish("")
                     notifyUser("The receiver stopped before diagnostic capture could begin")
-                    finishWorker(thread)
+                    finishWorker(executor)
                     return@post
                 }
                 if (!capture.begin(startNs, wallClockMillis = startWallClockMs)) {
                     diagnosticFinish("")
                     notifyUser("Could not start diagnostic capture")
-                    finishWorker(thread)
+                    finishWorker(executor)
                     return@post
                 }
                 notifyUser(if (mode == DiagnosticCaptureMode.TWENTY_FOUR_MIB)
@@ -293,7 +296,7 @@ internal object DiagnosticsSession {
                         val remainingNanos = capture.remainingNanos(now)
                         val remainingMillis = if (remainingNanos == Long.MAX_VALUE) pollIntervalMillis
                             else ((remainingNanos + 999_999L) / 1_000_000L).coerceAtLeast(1L)
-                        workHandler.postDelayed(poll, minOf(pollIntervalMillis, remainingMillis))
+                        executor.schedule(poll, minOf(pollIntervalMillis, remainingMillis), TimeUnit.MILLISECONDS)
                         return@Runnable
                     }
                     try {
@@ -312,7 +315,7 @@ internal object DiagnosticsSession {
                         log("diagnostics: $captureDetails; finalizing raw data and exporting archive")
                         notifyUser("Capture ended ($captureDetails); saving files…")
                         // Native raw data stays in RAM throughout the selected capture mode. This call runs on
-                        // the diagnostics HandlerThread and performs the first disk write only after capture stops.
+                        // the diagnostics worker thread and performs the first disk write only after capture stops.
                         val rawFile = File(appContext.cacheDir, "diagnostic-raw-$startNs.bin")
                         val rawByteCount = diagnosticFinish(rawFile.absolutePath)
                         if (rawByteCount < 0L || !rawFile.isFile || rawFile.length() != rawByteCount) {
@@ -370,15 +373,15 @@ internal object DiagnosticsSession {
                         log("diagnostics: ZIP export failed ($e)")
                         notifyUser("Diagnostic export failed: ${e.message}")
                     } finally {
-                        finishWorker(thread)
+                        finishWorker(executor)
                     }
                 }
-                workHandler.post(poll)
+                executor.execute(poll)
             } catch (e: Exception) {
                 log("diagnostics: capture start failed ($e)")
                 runCatching { diagnosticFinish("") }
                 notifyUser("Diagnostic capture failed: ${e.message}")
-                finishWorker(thread)
+                finishWorker(executor)
             }
         }
         return true
@@ -440,10 +443,10 @@ internal object DiagnosticsSession {
         }
     }
 
-    private fun finishWorker(finished: android.os.HandlerThread) {
+    private fun finishWorker(finished: ScheduledExecutorService) {
         synchronized(lock) {
+            finished.shutdown()
             if (worker === finished) worker = null
         }
-        finished.quitSafely()
     }
 }
