@@ -74,7 +74,8 @@ class AudioPlayback(
                 val count = engine.readAudio(pcm)
                 if (count <= 0) {
                     try {
-                        Thread.sleep(2)
+                        // Inactive/non-analog watch: back off. Active stream with no samples: poll quickly.
+                        Thread.sleep(if (count < 0) 10 else 2)
                     } catch (_: InterruptedException) {
                         if (!running) break
                     }
