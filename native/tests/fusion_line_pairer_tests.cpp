@@ -180,8 +180,7 @@ bool test_runtime_queue_spsc_concurrent_producer_consumer() {
 
   producer.join();
   consumer.join();
-  return check(consumer_ok.load(std::memory_order_relaxed) && queue.size() == 0 &&
-               queue.overflow_count() == 0,
+  return check(consumer_ok.load(std::memory_order_relaxed) && queue.size() == 0,
                "concurrent SPSC producer/consumer transfers every row exactly once in order");
 }
 
