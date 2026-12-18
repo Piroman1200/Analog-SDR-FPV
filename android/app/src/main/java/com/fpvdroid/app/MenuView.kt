@@ -873,6 +873,20 @@ class MenuView(ctx: Context, private val s: Settings, private val on: Listener) 
                 if (done) on.onSignal()
             }.apply { spoken = { "${"%.1f".format(it)} MHz" } }.sized(dpi(216f)))
         p.addView(audioFrequencyRow)
+        lateinit var audioDeviationRow: SettingRow
+        audioDeviationRow = SettingRow(context, "Audio deviation", "${s.audioDeviationKhz.roundToInt()} kHz",
+            Slider(context, 25f, 100f, s.audioDeviationKhz, 5f) { value, done ->
+                s.audioDeviationKhz = value
+                audioDeviationRow.detailView.text = "${s.audioDeviationKhz.roundToInt()} kHz"
+                if (done) on.onSignal()
+            }.apply { spoken = { "${it.roundToInt()} kHz" } }.sized(dpi(216f)))
+        p.addView(audioDeviationRow)
+        val deemphasisIndex = when (s.audioDeemphasisUs) { 50 -> 1; 75 -> 2; else -> 0 }
+        p.addView(SettingRow(context, "Audio de-emphasis", "Match the transmitter's audio pre-emphasis.",
+            Segmented(context, listOf("Off", "50 μs", "75 μs"), deemphasisIndex) { selected ->
+                s.audioDeemphasisUs = when (selected) { 1 -> 50; 2 -> 75; else -> 0 }
+                on.onSignal()
+            }))
         lateinit var audioVolumeRow: SettingRow
         audioVolumeRow = SettingRow(context, "Audio volume", "${(s.audioVolume * 100f).roundToInt()}%",
             Slider(context, 0f, 1f, s.audioVolume, 0.05f) { value, done ->
