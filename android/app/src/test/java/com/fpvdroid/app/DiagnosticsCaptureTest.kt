@@ -407,7 +407,10 @@ class DiagnosticsSessionLifecycleTest {
             droppedBytes = { 0L },
             sequenceGaps = { 0L },
             log = {},
-            durationNanos = 1L,
+            // Keep the worker active across the simulated Activity recreation. The injected
+            // monotonic clock advances by 50 ms per read, so 1 ns ended the capture before
+            // the replacement Activity could attach and made this a scheduling race test.
+            durationNanos = 5_000_000_000L,
             pollIntervalMillis = 5L,
             publishArchive = { _, rawFile, rawSummary, _, _, _ -> assertEquals(72L, rawFile.length()); assertTrue(rawSummary.contains("sample_count")); publishes.incrementAndGet(); completed.countDown(); "test.zip" },
             elapsedRealtimeNanos = { testClock.getAndAdd(50_000_000L) },
