@@ -86,7 +86,7 @@ class AudioPlayback(
                 SAMPLE_RATE, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT,
             )
             check(minimum > 0) { "AudioTrack minimum buffer query failed: $minimum" }
-            val bufferBytes = max(minimum * 2, PCM_BLOCK_SAMPLES * 2 * 4)
+            val bufferBytes = max(minimum, PCM_BLOCK_SAMPLES * 2 * 2) // At least 20 ms, without doubling the platform minimum.
             val audioTrack = AudioTrack.Builder()
                 .setAudioAttributes(attributes)
                 .setAudioFormat(
