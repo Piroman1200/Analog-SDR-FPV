@@ -24,7 +24,7 @@ enum class DiagnosticCaptureMode(val nativeId: Int, val label: String, val durat
 
 internal class DiagnosticsCapture(
     private val durationNanos: Long? = DURATION_NANOS,
-    private val maxTelemetryBytes: Int = MAX_TELEMETRY_BYTES,
+    private val maxTelemetryBytes: Int = MAX_SAMPLE_TELEMETRY_BYTES,
 ) {
     data class Snapshot(
         val startElapsedRealtimeNs: Long,
@@ -177,6 +177,10 @@ internal class DiagnosticsCapture(
     companion object {
         const val DURATION_NANOS = 5_000_000_000L
         const val MAX_TELEMETRY_BYTES = 40 * 1024 * 1024
+        // Reserve bounded headroom for the mandatory final summary JSONL event.
+        const val TELEMETRY_SUMMARY_RESERVE_BYTES = 64 * 1024
+        const val MAX_SAMPLE_TELEMETRY_BYTES =
+            MAX_TELEMETRY_BYTES - TELEMETRY_SUMMARY_RESERVE_BYTES
     }
 }
 
