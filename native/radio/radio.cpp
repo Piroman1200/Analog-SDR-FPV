@@ -574,6 +574,7 @@ void Radio::open(int fd) {
 
 void Radio::close() {
   _stop = true;
+  kick_fusion_worker();
   _qcv.notify_all();
   if (_rx) _rx->stop();
   // A receiver stop ends capture but preserves already staged bytes for the diagnostics worker to export.
@@ -1914,7 +1915,7 @@ void Radio::fusion_loop() {
         }
         if (time_output) _diagnostic_timing_producers.fetch_sub(1, std::memory_order_seq_cst);
       }
-      // If the bounded drain consumed its full budget while both lanes still have work,
+      // If the bounded drain consumed its full budget while either lane still has work,
       // schedule another pass rather than waiting for an unrelated future decoder block.
       if (rows == 32 && (current->runtime.queue_depth_a() > 0 ||
           current->runtime.queue_depth_b() > 0))
