@@ -106,6 +106,15 @@ bool adaptive_channel_filter_preserves_the_configured_sound_subcarrier() {
   const kp::ChannelFilter::Sync sync{false, 10.0f, 0.0f, 1.5f, 1.5f, 1.0f};
   filter.steer(sync, 0.1, 16.0f);  // 6.5 MHz subcarrier plus a 1.5 MHz guard band on either side.
   if (!check(filter.width() >= 16.0f, "widen active channel filter beyond the 6.5 MHz audio carrier")) return false;
+  float taps[kp::ChannelFilter::kTaps]{};
+  kp::ChannelFilter::taps(filter.width(), 20'000'000.0, taps);
+  std::complex<double> response{};
+  for (int i = 0; i < kp::ChannelFilter::kTaps; ++i) {
+    const double phase = -2.0 * kPi * 6'500'000.0 * static_cast<double>(i) / 20'000'000.0;
+    response += static_cast<double>(taps[i]) * std::complex<double>(std::cos(phase), std::sin(phase));
+  }
+  const double passband_db = 20.0 * std::log10(std::abs(response));
+  if (!check(passband_db > -1.0, "keep the 6.5 MHz sound carrier within 1 dB of the channel-filter passband")) return false;
   filter.steer(sync, 0.1, 0.0f);
   return check(filter.width() == 9.0f,
                "restore the original video-only filter width when audio is disabled");
