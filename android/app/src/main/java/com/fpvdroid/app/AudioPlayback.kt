@@ -67,8 +67,14 @@ class AudioPlayback(
                             ducked = true
                             track?.setVolume(volume * 0.2f)
                         }
-                        AudioManager.AUDIOFOCUS_LOSS_TRANSIENT, AudioManager.AUDIOFOCUS_LOSS -> {
+                        AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> {
                             hasAudioFocus = false
+                            track?.pause()
+                            track?.flush()
+                        }
+                        AudioManager.AUDIOFOCUS_LOSS -> {
+                            hasAudioFocus = false
+                            running = false
                             track?.pause()
                             track?.flush()
                         }
