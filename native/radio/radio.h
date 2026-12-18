@@ -455,7 +455,7 @@ private:
   uint64_t _diagnostic_sample_count = 0;
   uint64_t _diagnostic_sample_gaps = 0;
   int64_t _diagnostic_first_sample_ns = 0, _diagnostic_last_sample_ns = 0, _diagnostic_last_sample_period_ns = 0;
-  DiagnosticSampleTimeline _diagnostic_sample_timeline;
+  ReceiverSampleTimeline _diagnostic_sample_timeline;
   std::atomic<uint32_t> _diagnostic_producers{0};
   std::atomic<uint32_t> _diagnostic_timing_producers{0};
   DiagnosticStageTiming _diagnostic_dsp_demod;
@@ -541,6 +541,8 @@ private:
   LineSinkIdentity _line_identity_b{};
   uint32_t _watch_gen = ~0u;  // the stream the watch's last bank was of (either system's; none yet: ~0)
   uint64_t _watch_seq = 0;  // the last bank this watch took (with _watch_gen: does the next one follow on from it?)
+  // Stream-thread-owned sample clock: receiver sequence, not USB callback arrival, advances live decoder time.
+  ReceiverSampleTimeline _live_sample_timeline;
   // live SNR of the watched carrier: a spectrum of kPsdSpan of IQ every kSnrEveryMs
   std::unique_ptr<Psd> _snr_psd;
   size_t _snr_have = 0, _snr_need = 0;

@@ -519,6 +519,7 @@ bool Radio::dead() const {
 void Radio::open(int fd) {
   _fusion_init_failed.store(false, std::memory_order_release);
   close();
+  _live_sample_timeline.reset();
   auto log = std::make_shared<Logger>();
   auto rx = std::make_unique<wsdr::Receiver>(log);
   wsdr::RxSettings s;
@@ -663,11 +664,20 @@ void Radio::on_bank(const uint8_t *b, size_t n, const wsdr::BankMeta &m) {
   timing.adapter_end_us = static_cast<double>(m.end_us);
   if (trace) timing.bank_callback_ns = steady_now_ns();
   const double now = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
-  // when its last sample was taken: now, less the adapter's own shipping time (the USB transfer is not counted)
-  const double t_sampled = now - m.end_us * 1e-6;
+  // Adapter end_us corrects device-side packet shipping, but callback arrival still contains
+  // variable host USB scheduling delay. Use it only to anchor/re-anchor the stream; sequence
+  // and bank sample count advance the live decoder clock between contiguous banks.
+  const double observed_t_sampled = now - m.end_us * 1e-6;
+  const int64_t observed_last_sample_ns =
+      static_cast<int64_t>(std::llround(observed_t_sampled * 1e9));
+  bool sample_clock_contiguous = false;
+  const int64_t normalized_last_sample_ns = normalize_bank_last_sample_ns(
+      _live_sample_timeline, observed_last_sample_ns, m.gen, m.seq, n / 8,
+      m.fs, sample_clock_contiguous);
+  const double t_sampled = static_cast<double>(normalized_last_sample_ns) * 1e-9;
   if (_diagnostic_active.load(std::memory_order_acquire))
     _diagnostic_last_bank_ns.store(static_cast<int64_t>(now * 1e9), std::memory_order_relaxed);
-  if (trace) timing.bank_sample_time_estimate_ns = static_cast<int64_t>(t_sampled * 1e9);
+  if (trace) timing.bank_sample_time_estimate_ns = normalized_last_sample_ns;
   thread_local StreamThread self;  // at this thread's first bank (every open's receiver has a thread of its own)
   if (ThreadCost cost; self.tick(now, &cost)) _stream_account.note(cost, now, _banks.load());
   std::vector<uint8_t> v;
@@ -716,7 +726,7 @@ void Radio::on_bank(const uint8_t *b, size_t n, const wsdr::BankMeta &m) {
       const int64_t end_ns = _diagnostic_end_ns.load(std::memory_order_relaxed);
       const bool byte_mode = _diagnostic_mode.load(std::memory_order_relaxed) == 1;
       const uint64_t payload_limit = _diagnostic_payload_limit_bytes.load(std::memory_order_relaxed);
-      const int64_t last_sample_ns = static_cast<int64_t>(t_sampled * 1e9);
+      const int64_t last_sample_ns = observed_last_sample_ns;
       if (!std::isfinite(m.fs) || m.fs <= 0.0 || m.fs > kDiagnosticMaxSampleRate || n == 0 ||
           !diagnostic_raw_bank_size_valid(n, kDiagnosticMaxBankSamples, kDiagnosticBytesPerSample) ||
           n > UINT32_MAX) {

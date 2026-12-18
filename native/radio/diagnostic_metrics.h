@@ -5,6 +5,7 @@
 #include <array>
 #include <cmath>
 #include <cstring>
+#include <limits>
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
@@ -106,7 +107,7 @@ inline DiagnosticSequenceGap diagnostic_sequence_gap(
 // vary from bank to bank. Anchor the first bank to its adapter-derived timestamp, then derive
 // later bank times from receiver sequence and sample count. Sequence holes remain explicit gaps;
 // callback jitter can no longer make an otherwise contiguous IQ stream appear incomplete.
-struct DiagnosticSampleTimeline {
+struct ReceiverSampleTimeline {
   bool valid = false;
   uint32_t generation = 0;
   uint64_t sequence = 0;
@@ -153,6 +154,48 @@ struct DiagnosticSampleTimeline {
     first_sample_ns = normalized_first_sample_ns;
   }
 };
+
+// Convert a callback-observed bank end timestamp into the receiver's sample timeline.
+// The first bank anchors the stream; contiguous banks advance by the previous bank's
+// sample count, independent of host USB callback scheduling jitter. Sequence holes remain
+// represented by the sequence delta and are separately reported to the decoder as gaps.
+inline int64_t normalize_bank_last_sample_ns(
+    ReceiverSampleTimeline &timeline, int64_t observed_last_sample_ns,
+    uint32_t generation, uint64_t sequence, uint64_t sample_count,
+    double sample_rate_hz, bool &same_generation_contiguous) noexcept {
+  same_generation_contiguous = false;
+  if (sample_count == 0 || !std::isfinite(sample_rate_hz) || sample_rate_hz <= 0.0) {
+    timeline.reset();
+    return observed_last_sample_ns;
+  }
+  const long double sample_span_ns =
+      static_cast<long double>(sample_count - 1) * 1'000'000'000.0L /
+      static_cast<long double>(sample_rate_hz);
+  const long double observed_first =
+      static_cast<long double>(observed_last_sample_ns) - sample_span_ns;
+  if (!std::isfinite(observed_first) ||
+      observed_first < static_cast<long double>(std::numeric_limits<int64_t>::min()) ||
+      observed_first > static_cast<long double>(std::numeric_limits<int64_t>::max())) {
+    timeline.reset();
+    return observed_last_sample_ns;
+  }
+  const int64_t observed_first_ns = static_cast<int64_t>(std::llround(observed_first));
+  const int64_t normalized_first_ns = timeline.normalize_first_sample_ns(
+      observed_first_ns, generation, sequence, sample_count, sample_rate_hz,
+      same_generation_contiguous);
+  const long double normalized_last =
+      static_cast<long double>(normalized_first_ns) + sample_span_ns;
+  if (!std::isfinite(normalized_last) ||
+      normalized_last < static_cast<long double>(std::numeric_limits<int64_t>::min()) ||
+      normalized_last > static_cast<long double>(std::numeric_limits<int64_t>::max())) {
+    timeline.reset();
+    same_generation_contiguous = false;
+    return observed_last_sample_ns;
+  }
+  timeline.commit(generation, sequence, sample_count, sample_rate_hz,
+                  normalized_first_ns);
+  return static_cast<int64_t>(std::llround(normalized_last));
+}
 
 // Append one SDFP v2 record without transforming the packed Bank.data payload.
 inline bool diagnostic_append_sdfp_v2_record(
