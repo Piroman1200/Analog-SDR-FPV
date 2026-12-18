@@ -104,31 +104,41 @@ bool test_queue_is_bounded_and_validates_input(){
 
 bool test_runtime_queue_capacity_absorbs_worker_scheduling_bursts() {
   static_assert(kp::fusion::FusionLineRuntime::kQueueCapacity == 128);
-  kp::FusionLineQueue<kp::fusion::FusionLineRuntime::kQueueCapacity> queue;
-  std::array<uint32_t, 720> pixels{};
-  // Model a delayed Fusion consumer while both decoder callbacks continue at PAL cadence.
-  // The queue must retain this finite burst without dropping rows or allocating more storage.
+  using Queue = kp::FusionLineQueue<kp::fusion::FusionLineRuntime::kQueueCapacity>;
+  Queue queue_a, queue_b;
+  std::array<uint32_t, 720> pixels_a{}, pixels_b{};
+  // Model a delayed Fusion consumer while both independent decoder callbacks continue
+  // at PAL cadence. Each lane must retain the complete finite burst without allocation.
   for (int i = 0; i < 128; ++i) {
     const double t = 10.0 + i * 0.000064;
-    auto r = line(pixels, t, i);
-    if (!check(push(queue, r, t + 0.0002), "queue accepts rows within the 128-row burst capacity")) return false;
+    auto row_a = line(pixels_a, t, i, 0, false, false, 1, 1);
+    auto row_b = line(pixels_b, t + 0.00001, i, 0, false, false, 2, 1);
+    if (!check(push(queue_a, row_a, t + 0.0002) &&
+               push(queue_b, row_b, t + 0.00021),
+               "both decoder queues accept the complete 128-row burst")) return false;
   }
-  if (!check(queue.size() == 128 && queue.high_watermark() == 128,
-             "runtime queue retains a complete 128-row burst")) return false;
-  auto overflow = line(pixels, 10.0 + 128 * 0.000064, 128);
-  if (!check(!push(queue, overflow, 10.0 + 128 * 0.000064 + 0.0002) &&
-              queue.overflow_count() == 1,
-              "runtime queue remains bounded and accounts for overflow beyond 128 rows")) return false;
-  // Drain through the same consumer-facing API used by Fusion, and verify FIFO
-  // integrity. clear_consumer() would only discard the burst and would not prove
-  // that the retained rows remain readable after the producer has filled the queue.
+  if (!check(queue_a.size() == 128 && queue_b.size() == 128 &&
+             queue_a.high_watermark() == 128 && queue_b.high_watermark() == 128,
+             "both runtime queues retain a complete 128-row burst")) return false;
+  auto overflow_a = line(pixels_a, 10.0 + 128 * 0.000064, 128, 0, false, false, 1, 1);
+  auto overflow_b = line(pixels_b, 10.0 + 128 * 0.000064 + 0.00001, 128, 0, false, false, 2, 1);
+  if (!check(!push(queue_a, overflow_a, 10.0 + 128 * 0.000064 + 0.0002) &&
+             !push(queue_b, overflow_b, 10.0 + 128 * 0.000064 + 0.00021) &&
+             queue_a.overflow_count() == 1 && queue_b.overflow_count() == 1,
+             "both queues remain bounded and account for overflow beyond 128 rows")) return false;
+  // Drain through the same consumer-facing API used by Fusion and verify FIFO integrity.
+  // A clear-only test would discard the burst without proving that its rows remain readable.
   for (int i = 0; i < 128; ++i) {
-    const auto *front = queue.front();
-    if (!check(front != nullptr && front->picture_row == i,
-               "consumer reads every retained burst row in FIFO order")) return false;
-    queue.pop();
+    const auto *front_a = queue_a.front();
+    const auto *front_b = queue_b.front();
+    if (!check(front_a != nullptr && front_a->picture_row == i &&
+               front_b != nullptr && front_b->picture_row == i,
+               "consumer reads both retained bursts in FIFO order")) return false;
+    queue_a.pop();
+    queue_b.pop();
   }
-  return check(queue.size() == 0, "consumer drains the complete delayed burst");
+  return check(queue_a.size() == 0 && queue_b.size() == 0,
+               "consumer drains both complete delayed bursts");
 }
 
 bool test_generation_change_flushes_both_queues(){
