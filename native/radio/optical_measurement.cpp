@@ -269,7 +269,12 @@ void OpticalMeasurement::analyze(OpticalCorrelationResult &first, OpticalCorrela
           if (f + 1 < fields) {
             const Field &now = _fields[static_cast<size_t>(f)], &next = _fields[static_cast<size_t>(f + 1)];
             const size_t n = cell(f + 1, r);
+            // The adjacent opposite-parity row must itself show the post-transition state.
+            // A timestamped row that still contains the old field is not evidence that the
+            // full interlaced frame has been refreshed.
             if (next.sequence == now.sequence + 1 && next.parity != now.parity && _start[n] > 0 &&
+                _start[n] >= at - 0.025 && _start[n] <= at + 0.10 &&
+                (value[n] - (before + after) / 2) * sign > 0 &&
                 std::isfinite(_end[n]) && _end[n] >= _start[n])
               completed.push_back(_end[n]);
           }
