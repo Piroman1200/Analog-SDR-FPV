@@ -61,7 +61,7 @@ class FusionFieldAssembler {
   bool push(const FusionRuntimeResult &result, const uint32_t *pixels,
             const FrameSink &sink, bool strips = true, bool smooth_lines = false) noexcept {
     if (result.output == FusionRuntimeOutput::None || !pixels || !sink ||
-        result.width <= 0 || result.width > _max_width ||
+        !buffers_ready() || result.width <= 0 || result.width > _max_width ||
         result.field_parity < 0 || result.field_parity > 1 ||
         result.picture_row < 0 || !std::isfinite(result.source_time_seconds)) {
       reject(1);
@@ -228,6 +228,16 @@ class FusionFieldAssembler {
   const FusionAssemblerDiagnostics &diagnostics() const noexcept { return _diagnostics; }
 
  private:
+  // The assembler is prepared once before the fusion worker starts. Treat any
+  // unexpected capacity change as invalid input instead of forming an iterator
+  // into storage that cannot hold a complete PAL field / line-doubled frame.
+  bool buffers_ready() const noexcept {
+    if (_max_width <= 0 || _max_width > kFusionLineMaxWidth) return false;
+    const std::size_t width = static_cast<std::size_t>(_max_width);
+    return _field_pixels.size() >= width * 288u &&
+           _pixels.size() >= width * 576u;
+  }
+
   void reject(int reason, int64_t expected = -1, int64_t received = -1,
               FusionRuntimeOutput current_output = FusionRuntimeOutput::None) noexcept {
     if (_active && _next_row > 0) if (_diagnostics_enabled) ++_diagnostics.aborted_fields;
@@ -257,6 +267,11 @@ class FusionFieldAssembler {
     if (_diagnostics_enabled) _diagnostics.active_rows = _next_row;
   }
   void render_lines(int y0, int y1, int field_rows) noexcept {
+    // Keep all row addressing within the preallocated PAL-sized backing stores.
+    // These checks are intentionally allocation-free on the fusion hot path.
+    if (!buffers_ready() || _width <= 0 || _width > _max_width ||
+        field_rows <= 0 || field_rows > 288 || y0 < 0 || y1 < y0 ||
+        y1 > 2 * field_rows) return;
     const auto *field = reinterpret_cast<const uint8_t *>(_field_pixels.data());
     auto *frame = reinterpret_cast<uint8_t *>(_pixels.data());
     if (_smooth_lines)
