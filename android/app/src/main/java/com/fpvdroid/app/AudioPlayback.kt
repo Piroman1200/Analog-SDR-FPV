@@ -23,7 +23,7 @@ class AudioPlayback(
     @Volatile private var track: AudioTrack? = null
     @Volatile private var hasAudioFocus = true
     @Volatile private var ducked = false
-    private val audioManager = context.getSystemService(AudioManager::class.java)
+    private val audioManager = requireNotNull(context.getSystemService(AudioManager::class.java))
     private var focusRequest: AudioFocusRequest? = null
     private var worker: Thread? = null
 
