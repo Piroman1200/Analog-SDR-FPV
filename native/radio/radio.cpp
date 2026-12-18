@@ -28,6 +28,9 @@
 namespace kp {
 
 namespace {
+// Keep each worker activation bounded, but drain twice the former batch before yielding.
+// If more rows remain, fusion_loop immediately schedules another activation.
+constexpr int kFusionWorkerDrainBudget = 64;
 int diagnostic_cpu_core() noexcept {
 #if defined(__linux__)
   return sched_getcpu();
@@ -1880,7 +1883,7 @@ void Radio::fusion_loop() {
       if (work_gap) _gate.gap(now_ms());
       current->assembler.set_diagnostics_enabled(_diagnostic_active.load(std::memory_order_acquire));
       int rows = 0;
-      for (; rows < 32; ++rows) {
+      for (; rows < kFusionWorkerDrainBudget; ++rows) {
         const double now_s = std::chrono::duration<double>(
             std::chrono::steady_clock::now().time_since_epoch()).count();
         fusion::FusionRuntimeResult result{};
@@ -1923,7 +1926,7 @@ void Radio::fusion_loop() {
       }
       // If the bounded drain consumed its full budget while either lane still has work,
       // schedule another pass rather than waiting for an unrelated future decoder block.
-      if (rows == 32 && (current->runtime.queue_depth_a() > 0 ||
+      if (rows == kFusionWorkerDrainBudget && (current->runtime.queue_depth_a() > 0 ||
           current->runtime.queue_depth_b() > 0))
         kick_fusion_worker();
       const double status_now_s = std::chrono::duration<double>(
