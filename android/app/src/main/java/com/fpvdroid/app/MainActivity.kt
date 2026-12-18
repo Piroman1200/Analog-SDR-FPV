@@ -69,20 +69,23 @@ class MainActivity : Activity(), MenuView.Listener, UsbLink.Events {
     private lateinit var hint: MenuHint
     private var opticalOverlay: OpticalLatencyOverlay? = null
     private var opticalWasMenuOpen = false
-    // Dense raster telemetry is drained away from the UI thread. The 2048-row batch is
-    // validated against a conservative 66 ms effective poll interval (33 ms delay + 33 ms work).
+    // Drain dense decoder rows off the UI thread. Native consumes every row for optical analysis
+    // but returns only bounded per-bank summaries to Kotlin, keeping JSON work small.
+    private val opticalPollBatchRows = 4096
     private var opticalPollThread: HandlerThread? = null
     private var opticalPollHandler: Handler? = null
     private val opticalPoll = object : Runnable {
         override fun run() {
             val overlay = opticalOverlay ?: return
-            try {
-                overlay.updateCapture(engine.opticalLines(2048))
+            val drainedRows = try {
+                overlay.updateCapture(engine.opticalLines(opticalPollBatchRows))
             } catch (e: Exception) {
                 ui.post { if (opticalOverlay === overlay) overlay.updateCaptureError() }
                 engine.log("optical: decoder telemetry poll failed ($e)")
+                0
             }
-            if (opticalOverlay === overlay) opticalPollHandler?.postDelayed(this, 33L)
+            if (opticalOverlay === overlay)
+                opticalPollHandler?.postDelayed(this, opticalPollDelayMs(drainedRows, opticalPollBatchRows))
         }
     }
     private lateinit var appOverlay: AppInfoOverlay
