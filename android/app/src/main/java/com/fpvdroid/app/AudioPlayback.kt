@@ -91,7 +91,7 @@ class AudioPlayback(
             )
             check(minimum > 0) { "AudioTrack minimum buffer query failed: $minimum" }
             val bufferBytes = max(minimum, PCM_BLOCK_SAMPLES * 2 * 2) // At least 20 ms, without doubling the platform minimum.
-            val audioTrack = AudioTrack.Builder()
+            fun createTrack(): AudioTrack = AudioTrack.Builder()
                 .setAudioAttributes(attributes)
                 .setAudioFormat(
                     AudioFormat.Builder()
@@ -104,9 +104,22 @@ class AudioPlayback(
                 .setPerformanceMode(AudioTrack.PERFORMANCE_MODE_LOW_LATENCY)
                 .setTransferMode(AudioTrack.MODE_STREAM)
                 .build()
+            var audioTrack = createTrack()
             output = audioTrack
             track = audioTrack
             audioTrack.setVolume(if (ducked) volume * 0.2f else volume)
+            var consecutiveTrackRecoveries = 0
+
+            fun recreateDeadTrack(): Boolean {
+                if (++consecutiveTrackRecoveries > MAX_TRACK_RECOVERIES) return false
+                val previous = audioTrack
+                try { previous.release() } catch (_: Throwable) {}
+                audioTrack = createTrack()
+                output = audioTrack
+                track = audioTrack
+                audioTrack.setVolume(if (ducked) volume * 0.2f else volume)
+                return true
+            }
             var playing = false
             var lastSample = 0
             var lastNonSilentMs = 0L
@@ -121,8 +134,16 @@ class AudioPlayback(
                     }
                     var fadeOffset = 0
                     while (running && hasAudioFocus && fadeOffset < fade.size) {
-                        val written = audioTrack.write(fade, fadeOffset, fade.size - fadeOffset, AudioTrack.WRITE_BLOCKING)
-                        if (written <= 0) break
+                        val written = audioTrack.write(fade, fadeOffset, fade.size - fadeOffset, AudioTrack.WRITE_NON_BLOCKING)
+                        if (written == AudioTrack.ERROR_DEAD_OBJECT) {
+                            if (!recreateDeadTrack()) log("audio playback: AudioTrack recovery limit reached")
+                            playing = false
+                            lastSample = 0
+                            return
+                        }
+                        if (written < 0) break
+                        if (written == 0) break
+                        consecutiveTrackRecoveries = 0
                         fadeOffset += written
                     }
                 }
@@ -191,11 +212,27 @@ class AudioPlayback(
                     playing = true
                 }
                 var offset = 0
+                var trackRecreated = false
                 while (running && hasAudioFocus && offset < count) {
-                    val written = audioTrack.write(pcm, offset, count - offset, AudioTrack.WRITE_BLOCKING)
-                    check(written > 0) { "AudioTrack.write failed: $written" }
+                    val written = audioTrack.write(pcm, offset, count - offset, AudioTrack.WRITE_NON_BLOCKING)
+                    if (written == AudioTrack.ERROR_DEAD_OBJECT) {
+                        if (!recreateDeadTrack()) {
+                            error("AudioTrack remained invalid after $MAX_TRACK_RECOVERIES recoveries")
+                        }
+                        playing = false
+                        lastSample = 0
+                        trackRecreated = true
+                        break // Drop this short block; never replay a partially written block after recreation.
+                    }
+                    check(written >= 0) { "AudioTrack.write failed: $written" }
+                    if (written == 0) {
+                        try { Thread.sleep(1) } catch (_: InterruptedException) { if (!running) break }
+                        continue
+                    }
+                    consecutiveTrackRecoveries = 0
                     offset += written
                 }
+                if (trackRecreated) continue
                 lastSample = pcm[count - 1].toInt()
             }
         } catch (error: Throwable) {
@@ -219,5 +256,6 @@ class AudioPlayback(
     companion object {
         const val SAMPLE_RATE = 48_000
         private const val PCM_BLOCK_SAMPLES = 480
+        private const val MAX_TRACK_RECOVERIES = 3
     }
 }
