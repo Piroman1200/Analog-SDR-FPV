@@ -67,19 +67,34 @@ class AudioPlayback(
                 .build()
             track = output
             output.setVolume(volume)
-            output.play()
-
+            var playing = false
             val pcm = ShortArray(PCM_BLOCK_SAMPLES)
             while (running) {
                 val count = engine.readAudio(pcm)
-                if (count <= 0) {
+                if (count < 0) {
+                    if (playing) {
+                        output.pause()
+                        output.flush()
+                        playing = false
+                    }
                     try {
-                        // Inactive/non-analog watch: back off. Active stream with no samples: poll quickly.
-                        Thread.sleep(if (count < 0) 10 else 2)
+                        Thread.sleep(10)
                     } catch (_: InterruptedException) {
                         if (!running) break
                     }
                     continue
+                }
+                if (count == 0) {
+                    try {
+                        Thread.sleep(2)
+                    } catch (_: InterruptedException) {
+                        if (!running) break
+                    }
+                    continue
+                }
+                if (!playing) {
+                    output.play()
+                    playing = true
                 }
                 var offset = 0
                 while (running && offset < count) {
