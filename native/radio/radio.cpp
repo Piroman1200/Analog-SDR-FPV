@@ -897,6 +897,7 @@ void Radio::idle() {
   std::lock_guard<std::mutex> l(_m);
   if (!_open) return;
   _mode = Mode::Idle;
+  _audio_streaming.store(false, std::memory_order_release);
   _mode_epoch++;
   _audio_epoch.fetch_add(1, std::memory_order_acq_rel);
   kick_audio_worker();
