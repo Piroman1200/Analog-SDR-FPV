@@ -1,6 +1,6 @@
 # Diagnostics v2 requirements
 
-This specification extends the merged bounded telemetry export from PR #171. It does not replace the existing five-second status-history capture.
+This specification defines the two explicit diagnostic capture modes: a complete five-second time window and a separate 24 MiB raw-payload budget with dynamic duration. Both retain synchronized comprehensive telemetry.
 
 ## Telemetry modes and separation
 
@@ -20,9 +20,9 @@ The Fusion menu is an operational dashboard and must report only lightweight, ac
 
 Use short rolling aggregates (approximately one-second windows) and update the UI at approximately 2 Hz. Keep values stable and readable. Do not expose diagnostic counters, lifetime statistics, per-frame/per-line measurements, queue internals, pipeline stage timings or event histories in this menu.
 
-### Comprehensive 5-second telemetry recording
+### Comprehensive telemetry recording
 
-When the user explicitly starts the 5-second telemetry recording, save the comprehensive diagnostic dataset described below. The recording must include detailed temporal data, not only summary averages.
+When the user explicitly starts either diagnostic mode, save the comprehensive diagnostic dataset described below for exactly the same actual interval as the raw-input capture. The recording must include detailed temporal data, not only summary averages.
 
 When comprehensive recording is inactive, its instrumentation must impose effectively zero processing overhead:
 
@@ -76,15 +76,15 @@ Capture frame/field totals, render submissions, successful/failed swaps, last sw
 
 ## Raw input recording
 
-The diagnostic package must contain **5 seconds of lossless raw input**, not screenshots, decoded frames, or a lossy video encoding.
+The diagnostic package must contain the selected raw-input capture, not screenshots, decoded frames, or a lossy video encoding. The two selectable modes are: (1) exactly five seconds of full-rate input, with no payload cap; (2) exactly 24 MiB of raw payload, with duration determined by incoming throughput.
 
-- Capture raw input only during the explicitly requested five-second recording interval. Do not maintain an always-on raw-input ring buffer before or after that interval; doing so would impose continuous copy/buffer overhead while comprehensive recording is inactive. Start and stop capture with the same recording state that gates comprehensive telemetry.
+- Capture raw input only during the explicitly requested interval. Do not maintain an always-on raw-input ring buffer before or after that interval; doing so would impose continuous copy/buffer overhead while comprehensive recording is inactive. Start and stop capture with the same recording state that gates comprehensive telemetry.
 - Preserve the original sample values and ordering for each available input path (A and B); do not normalize, resample, quantize again, or otherwise transform samples beyond the source's native capture representation.
 - Include sample format, signedness, endianness, sample rate, centre frequency, tuning offset, source/path identity, sequence/generation and monotonic timestamps.
 - If the source provides already-quantized integer IQ, write those exact integer samples. If the source API exposes floating-point samples only, document that representation and prove round-trip fidelity to the source values.
-- Stage the complete five-second raw capture in preallocated RAM; do not write raw data to disk during the capture interval. Once the five-second capture has ended, the diagnostics worker dumps the completed buffer to a temporary file, atomically finalizes it, then streams it into the ZIP. Disk writes, compression, checksumming and finalization happen after capture and must not block USB, DSP, decoder, fusion or rendering workers.
-- There is no fixed raw archive cap. For the current RTL8812BU format, the pinned stream implementation defines 8192 samples per 64 KiB bank (8 bytes per sample) and supports up to 40 MS/s: 1.6 GB raw payload over five seconds, plus 64-byte per-bank framing and a 32 MiB metadata margin. This is a derived format/rate bound, not a generic 4 GB assumption. Preflight available RAM and destination storage before starting; if the complete buffer cannot be reserved, reject the recording before it starts rather than silently truncating it. A missing process-specific limit (RLIMIT_AS/cgroup) is not itself proof of zero available memory: use system MemAvailable as the conservative fallback, while honoring any finite process/cgroup limit that is exposed. Log measured VmSize, RLIMIT_AS, cgroup limit/usage, MemAvailable and the computed budget.
-- Report actual duration, sample count, byte count, gaps, and any dropped capture blocks. A capture with gaps must not be labelled lossless.
+- Stage the selected raw capture in mode-sized, preallocated RAM; do not write raw data to disk during the capture interval. The five-second mode reserves the complete maximum-rate five-second buffer. The 24 MiB mode reserves only 24 MiB of payload plus bounded record-header overhead, never the five-second buffer. After the selected stop condition, the diagnostics worker dumps the completed buffer to a temporary file, atomically finalizes it, then streams it into the ZIP. Disk writes, compression, checksumming and finalization happen after capture and must not block USB, DSP, decoder, fusion or rendering workers.
+- The five-second mode has no fixed raw-payload cap: for the current RTL8812BU format, the stream defines 8192 samples per 64 KiB bank (8 bytes per sample) and supports up to 40 MS/s, giving a 1.6 GB raw-payload upper bound over five seconds, plus 64-byte per-bank framing and a 32 MiB metadata margin. The 24 MiB mode has a hard raw-payload budget of exactly 24 × 1024 × 1024 bytes; stop before appending beyond it, preserve sample alignment, mark the final boundary in the record flags, and never describe an early/stalled or gap-containing capture as lossless. Its duration is dynamic and must be measured from monotonic timestamps. Preflight RAM and destination storage for the selected mode and reject before capture if the complete selected buffer cannot be reserved. The 24 MiB mode must not reserve the five-second buffer. A missing process-specific limit (RLIMIT_AS/cgroup) is not itself proof of zero available memory: use system MemAvailable as the conservative fallback, while honoring any finite process/cgroup limit that is exposed. Log measured VmSize, RLIMIT_AS, cgroup limit/usage, MemAvailable and the computed budget.
+- Report actual start/end timestamps, duration, sample count, payload/framed byte counts, effective throughput, gaps, drops and stop reason. The 24 MiB mode stops exactly at its payload budget; if input stalls before reaching it, stop with an explicit incomplete/early-stop reason rather than waiting indefinitely. A capture with gaps or dropped blocks must not be labelled lossless.
 - Preserve enough metadata to replay both paths through the decoder/fusion pipeline offline. Prefer uncompressed storage; any lossless compression must be independently verifiable.
 
 ## Package format and integrity
@@ -95,7 +95,7 @@ Keep the existing JSON telemetry export compatible where practical. Add a versio
 
 - No artificial cap on the application's worker-thread count.
 - No synchronous file I/O, unbounded allocations or contended global locks on real-time processing paths.
-- Comprehensive diagnostic capture must be explicitly user-started, visibly active for its five-second interval, and subject to storage-space checks. Do not start it automatically from diagnostic events.
+- Comprehensive diagnostic capture must be explicitly user-started, visibly identify the selected five-second or 24 MiB mode and actual duration, and be subject to mode-specific storage-space checks. Do not start it automatically from diagnostic events.
 - A failed raw-IQ preflight must return a specific reason (receiver closed, insufficient memory, allocation failure or unsupported preflight) rather than a generic Boolean. The UI must report that reason; it must not imply that a working decoded video feed is required.
 - When comprehensive recording is inactive, its instrumentation must be absent from the hot path or reduced to a branch with no diagnostic work.
 - If capture cannot sustain the required input rate, report an incomplete capture rather than silently dropping data.
@@ -104,8 +104,8 @@ Keep the existing JSON telemetry export compatible where practical. Add a versio
 
 - The live Fusion menu contains only the lightweight operational metrics listed above and does not expose the comprehensive diagnostic dataset.
 - Tests verify comprehensive instrumentation is inactive by default and does not collect detailed samples or allocate/serialize diagnostic data outside a recording.
-- Tests verify enabling and stopping the 5-second recording gates detailed instrumentation correctly.
-- Tests verify exact five-second sample accounting, A/B path separation, no raw capture or ring-buffer maintenance while inactive, capture start/stop boundaries, clock monotonicity, and explicit gap/drop reporting.
+- Tests verify enabling and stopping both the five-second and 24 MiB recording modes gates detailed instrumentation correctly, including exact budget completion and early input-stop handling.
+- Tests verify exact five-second sample accounting and exact 24 MiB byte-budget termination, variable-rate dynamic duration, input-stall termination, no 1.6 GB reservation in the small mode, A/B path separation, no raw capture or ring-buffer maintenance while inactive, capture start/stop boundaries, clock monotonicity, and explicit gap/drop reporting.
 - Tests verify stage timing aggregation, queue depth averages/high-water marks/capacity, split decoder drops, frame/row/contribution accounting and lifetime statistics. Dedicated per-field event history remains a follow-up enhancement.
 - Tests verify manifest settings/build fingerprint and unavailable-field semantics.
 - Tests verify render/frame counters and that diagnostic instrumentation is inactive outside the recording interval.
@@ -114,4 +114,4 @@ Keep the existing JSON telemetry export compatible where practical. Add a versio
 
 ## Scope note
 
-Implementation status in this PR: the native raw-input path stages the full five-second capture in fully sized/touched RAM and performs the raw-file dump only after the interval. The diagnostics package records status, latency and render telemetry; gated decoder A/B block and per-line timings; fusion and frame-output timings; bank/decode/fusion queue depth averages, capacities, high-water marks and split drops; per-core frequency and thermal observations where available; and device/build/configuration metadata. Dedicated per-field event history remains a documented follow-up. Hardware validation remains post-merge acceptance and must be performed against the integrated `main` revision; it is not a pre-merge gate.
+Implementation status for this change: both native modes stage packed input in fully sized/touched RAM and perform the raw-file dump only after the selected stop condition. The five-second mode retains the complete maximum-rate buffer; the 24 MiB mode reserves only its exact payload budget plus bounded framing overhead and stops on that budget or an explicit input-stall condition. The diagnostics package records status, latency and render telemetry; gated decoder A/B block and per-line timings; fusion and frame-output timings; bank/decode/fusion queue depth averages, capacities, high-water marks and split drops; per-core frequency and thermal observations where available; and device/build/configuration metadata. Dedicated per-field event history remains a documented follow-up. Hardware validation remains post-merge acceptance and must be performed against the integrated `main` revision; it is not a pre-merge gate.

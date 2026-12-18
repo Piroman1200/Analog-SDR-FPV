@@ -373,9 +373,14 @@ JNIEXPORT void JNICALL Java_com_fpvdroid_app_Native_record(JNIEnv *env, jclass, 
 }
 
 
-JNIEXPORT jstring JNICALL Java_com_fpvdroid_app_Native_diagnosticStart(JNIEnv *env, jclass) {
-  const std::string result = g_radio ? g_radio->diagnostic_start() : std::string("receiver_closed");
+JNIEXPORT jstring JNICALL Java_com_fpvdroid_app_Native_diagnosticStart(JNIEnv *env, jclass, jint mode) {
+  const std::string result = g_radio ? g_radio->diagnostic_start(mode) : std::string("receiver_closed");
   return env->NewStringUTF(result.c_str());
+}
+
+JNIEXPORT jstring JNICALL Java_com_fpvdroid_app_Native_diagnosticState(JNIEnv *env, jclass) {
+  const std::string state = g_radio ? g_radio->diagnostic_state_json() : std::string("{\"active\":false,\"stop_reason\":\"receiver_closed\"}");
+  return env->NewStringUTF(state.c_str());
 }
 
 JNIEXPORT jlong JNICALL Java_com_fpvdroid_app_Native_diagnosticFinish(JNIEnv *env, jclass, jstring raw_path) {

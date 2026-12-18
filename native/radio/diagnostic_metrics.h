@@ -13,6 +13,11 @@
 
 namespace kp {
 
+// Called while the diagnostics lifecycle mutex is held. close() stores stopping=true
+// before taking that mutex, so a start that acquires it afterwards must be rejected.
+inline bool diagnostic_receiver_accepts_start(bool receiver_open, bool stopping) noexcept {
+  return receiver_open && !stopping;
+}
 
 // Return a conservative allocation budget. UINT64_MAX means a process-scoped
 // limit is unavailable/unbounded; in that case system_available is still a useful
@@ -71,6 +76,15 @@ inline DiagnosticSampleWindow diagnostic_clip_sample_window(
   DiagnosticSampleWindow window{to_index(clipped_start_ns), to_index(clipped_end_ns)};
   if (window.end_index < window.first_index) window.end_index = window.first_index;
   return window;
+}
+
+// Number of complete samples that may be copied without exceeding a raw-payload byte budget.
+// A partial sample is never emitted; callers record the exact remaining-byte condition as incomplete.
+inline uint64_t diagnostic_budget_sample_count(
+    uint64_t remaining_payload_bytes, uint64_t available_samples,
+    uint64_t bytes_per_sample) noexcept {
+  if (bytes_per_sample == 0) return 0;
+  return std::min<uint64_t>(available_samples, remaining_payload_bytes / bytes_per_sample);
 }
 
 struct DiagnosticSequenceGap {

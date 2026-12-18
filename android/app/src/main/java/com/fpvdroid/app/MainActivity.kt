@@ -474,14 +474,18 @@ class MainActivity : Activity(), MenuView.Listener, UsbLink.Events {
     // ---------------------------------------------------------------------------------------- MenuView.Listener
     override fun onOpticalLatencyTest() = startOpticalLatencyPreview()
 
-    override fun onDiagnosticsExport() {
+    override fun onDiagnosticsExport(mode: DiagnosticCaptureMode) {
         if (link.state != UsbLink.State.RUNNING) {
             Toast.makeText(this, "Connect the receiver before capturing diagnostics", Toast.LENGTH_SHORT).show()
             return
         }
         val started = DiagnosticsSession.start(
             context = applicationContext,
-            diagnosticStart = engine::diagnosticStart,
+            diagnosticStart = { engine.diagnosticStart(DiagnosticCaptureMode.FIVE_SECONDS.nativeId) },
+            diagnosticStartForMode = engine::diagnosticStart,
+            diagnosticState = engine::diagnosticState,
+            mode = mode,
+            durationNanos = mode.durationNanos,
             status = engine::status,
             latency = engine::latency,
             diagnosticFinish = engine::diagnosticFinish,
