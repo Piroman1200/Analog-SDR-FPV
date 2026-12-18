@@ -197,8 +197,7 @@ bool read_numeric_file(const std::string &path, uint64_t &value) {
   char text[128]{};
   const bool read = std::fgets(text, sizeof(text), file) != nullptr;
   std::fclose(file);
-  if (!read || text[0] == '-' || text[0] == '\0' || text[0] == 'm') return false;
-  char *end = nullptr;
+  if (!read || text[0] == '-' || text[0] == '\0' || text[0] == 'm') return false;  char *end = nullptr;
   const unsigned long long parsed = std::strtoull(text, &end, 10);
   if (end == text) return false;
   value = static_cast<uint64_t>(parsed);
@@ -397,8 +396,7 @@ std::string Radio::diagnostic_start(int mode) {
   const int64_t start_ns = std::chrono::duration_cast<std::chrono::nanoseconds>(now).count();
   _diagnostic_start_ns.store(start_ns, std::memory_order_relaxed);
   _diagnostic_end_ns.store(byte_mode ? 0 : start_ns + static_cast<int64_t>(kDiagnosticDurationNs),
-                           std::memory_order_relaxed);
-  _diagnostic_last_bank_ns.store(start_ns, std::memory_order_relaxed);
+                           std::memory_order_relaxed);  _diagnostic_last_bank_ns.store(start_ns, std::memory_order_relaxed);
   _diagnostic_active.store(true, std::memory_order_seq_cst);
   KP_LOGI("diagnostics: %s raw capture started (capacity=%llu bytes, payload limit=%llu bytes)",
           byte_mode ? "24 MiB" : "five-second",
@@ -597,8 +595,7 @@ void Radio::close() {
   _fusionq.wake();
   if (_decoder.joinable()) _decoder.join();
   if (_decoder_b.joinable()) _decoder_b.join();
-  _fusionq.wake();
-  if (_fusion_worker.joinable()) _fusion_worker.join();
+  _fusionq.wake();  if (_fusion_worker.joinable()) _fusion_worker.join();
   _decq.clear();
   _decq_b.clear();
   _fusionq.clear();
@@ -797,8 +794,7 @@ double Radio::offset_centre(double hz, double fs) {
   return best;
 }
 
-bool Radio::set_offset_tuning(bool on) {
-  std::lock_guard<std::mutex> l(_m);
+bool Radio::set_offset_tuning(bool on) {  std::lock_guard<std::mutex> l(_m);
   if (_offset == on) return false;
   _offset = on;
   return true;
@@ -997,8 +993,7 @@ void Radio::dsp_loop() {
       }
     }
     switch (mode) {
-    case Mode::Watch:
-      if (kind == Kind::Hdz) {
+    case Mode::Watch:      if (kind == Kind::Hdz) {
         handle_watch_hdz(b);
       } else {
         const bool time_dsp = _diagnostic_active.load(std::memory_order_acquire);
@@ -1118,218 +1113,232 @@ void Radio::note_faults(const wsdr::RxStatus &st) {
 // A new carrier or rate: a new decoder. No weights or noise estimates from the last one either, and the paths'
 // time offset is measured again (it is a number of samples, so it depends on the rate).
 void Radio::new_front_end(const Bank &b) {
-  try {
-  DecoderOpts o;
-  _helps.fill(o);
-  // Publish a fresh accumulator before constructing the decoder callback. A callback queued by
-  // an older front end can only update the accumulator it captured, never this generation's stats.
-  auto quality_stats = std::make_shared<StaticNoiseStats>();
-  std::atomic_store_explicit(&_static_noise_stats, quality_stats, std::memory_order_release);
-  if (++_decoder_instance_generation == 0) ++_decoder_instance_generation;
-  _line_identity = {static_cast<uint64_t>(b.gen), _decoder_instance_generation, true};
-  const bool had_fusion_topology = static_cast<bool>(_fe_b);
-  bool use_fusion = fusion_paths();
-  bool fusion_start_failed = false;
-  if (use_fusion) {
-    // Retire the previous watch before replacing its context; queued work may still hold it.
-    if (_fusion_context) _fusion_context->deactivate();
-    // The A/B antenna lanes share one RF tune but are decoded independently. Each FrontEnd owns
-    // its own sync/flywheel/decoder; only completed RGB rows cross into the fusion queues.
+  // A Fusion startup failure may keep a legacy single decoder only when it is still configured
+  // for this exact input. Preserve the state its callback captured before publishing new state.
+  const auto previous_quality_stats =
+      std::atomic_load_explicit(&_static_noise_stats, std::memory_order_acquire);
+  const LineSinkIdentity previous_line_identity = _line_identity;
+
+  // Recovery must not be able to throw back into the DSP worker. In particular, assigning the
+  // diagnostic string may allocate while handling std::bad_alloc; failure to report the reason
+  // is preferable to terminating the receiver thread.
+  const auto recover_topology_failure = [&](const char *reason, bool fusion_failure,
+                                             bool discard_frontend) noexcept {
     try {
-      auto context = std::make_shared<FusionDecodeContext>(_gate.sink());
-      context->runtime.set_diagnostics_enabled(_diagnostic_active.load(std::memory_order_acquire));
-      const FrameSink unused_frames = [](const Frame &) {};
-      auto next_fe_a = std::make_shared<FrontEnd>(b.fs, b.shift_hz, unused_frames, o, _picture.load(),
-        [this, quality_stats, context](const CompletedLine &line) {
-          const bool capture = _line_capture_enabled.load(std::memory_order_acquire) &&
-                               static_cast<bool>(_line_sink) && !fusion_paths();
-          const int64_t callback_ns = capture ? steady_now_ns() : 0;
-          const bool time_line = _diagnostic_active.load(std::memory_order_acquire);
-          if (time_line) _diagnostic_timing_producers.fetch_add(1, std::memory_order_seq_cst);
-          if (time_line && _diagnostic_active.load(std::memory_order_acquire)) {
-            const auto stage_start = std::chrono::steady_clock::now();
-            observe_video_line(line, quality_stats);
-            const double arrival = std::chrono::duration<double>(
-                std::chrono::steady_clock::now().time_since_epoch()).count();
-            context->runtime.push_a(line, arrival);
-            if (capture) {
-              CompletedLine traced = line;
-              traced.pipeline_timing.line_callback_ns = callback_ns;
-              _line_sink(traced);
-            }
-            const uint64_t elapsed_ns = static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(
-                std::chrono::steady_clock::now() - stage_start).count());
-            _diagnostic_decoder_line_a.record(elapsed_ns, diagnostic_cpu_core());
-          } else {
-            observe_video_line(line, quality_stats);
-            const double arrival = std::chrono::duration<double>(
-                std::chrono::steady_clock::now().time_since_epoch()).count();
-            context->runtime.push_a(line, arrival);
-            if (capture) {
-              CompletedLine traced = line;
-              traced.pipeline_timing.line_callback_ns = callback_ns;
-              _line_sink(traced);
-            }
-          }
-          if (time_line) _diagnostic_timing_producers.fetch_sub(1, std::memory_order_seq_cst);
-        }, _line_identity);
-      if (++_decoder_instance_generation == 0) ++_decoder_instance_generation;
-      const LineSinkIdentity next_identity_b{static_cast<uint64_t>(b.gen), _decoder_instance_generation, true};
-      auto next_fe_b = std::make_shared<FrontEnd>(b.fs, b.shift_hz, unused_frames, o, _picture.load(),
-        [this, context](const CompletedLine &line) {
-          const bool time_line = _diagnostic_active.load(std::memory_order_acquire);
-          if (time_line) _diagnostic_timing_producers.fetch_add(1, std::memory_order_seq_cst);
-          if (time_line && _diagnostic_active.load(std::memory_order_acquire)) {
-            const auto stage_start = std::chrono::steady_clock::now();
-            const double arrival = std::chrono::duration<double>(
-                std::chrono::steady_clock::now().time_since_epoch()).count();
-            context->runtime.push_b(line, arrival);
-            const uint64_t elapsed_ns = static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(
-                std::chrono::steady_clock::now() - stage_start).count());
-            _diagnostic_decoder_line_b.record(elapsed_ns, diagnostic_cpu_core());
-          } else {
-            const double arrival = std::chrono::duration<double>(
-                std::chrono::steady_clock::now().time_since_epoch()).count();
-            context->runtime.push_b(line, arrival);
-          }
-          if (time_line) _diagnostic_timing_producers.fetch_sub(1, std::memory_order_seq_cst);
-        }, next_identity_b);
-      _line_identity_b = next_identity_b;
-      _fusion_context = std::move(context);
-      _fe = std::move(next_fe_a);
-      _fe_b = std::move(next_fe_b);
-      {
-        std::lock_guard<std::mutex> status_lock(_m);
-        _fusion_status.error.clear();
-      }
-    } catch (const std::bad_alloc &) {
-      fusion_start_failed = true;
-      use_fusion = false;
-      _fusion_init_failed.store(true, std::memory_order_release);
-      _bank_diversity = Diversity::Best;
-      _combiner.reset(b.fs, true);
-      KP_LOGE("radio: Fusion startup allocation failed; using explicit Best fallback");
-      {
+      if (_fusion_context) _fusion_context->deactivate();
+      _fusion_context.reset();
+      _fe_b.reset();
+      _line_identity_b = {};
+      if (discard_frontend) _fe.reset();
+
+      if (fusion_failure) {
+        _fusion_init_failed.store(true, std::memory_order_release);
+        _bank_diversity = Diversity::Best;
+        _combiner.reset(b.fs, true);
         std::lock_guard<std::mutex> status_lock(_m);
         _comb_status.mode = Diversity::Best;
         _fusion_status = FusionStatus{};
-        _fusion_status.error = "bad_alloc";
-      }
-    } catch (const std::exception &error) {
-      fusion_start_failed = true;
-      use_fusion = false;
-      _fusion_init_failed.store(true, std::memory_order_release);
-      _bank_diversity = Diversity::Best;
-      _combiner.reset(b.fs, true);
-      KP_LOGE("radio: Fusion startup failed; using explicit Best fallback: %s", error.what());
-      {
-        std::lock_guard<std::mutex> status_lock(_m);
-        _comb_status.mode = Diversity::Best;
-        _fusion_status = FusionStatus{};
-        _fusion_status.error = error.what();
+        _fusion_status.error = reason ? reason : "unknown exception";
       }
     } catch (...) {
-      fusion_start_failed = true;
-      use_fusion = false;
-      _fusion_init_failed.store(true, std::memory_order_release);
-      _bank_diversity = Diversity::Best;
-      _combiner.reset(b.fs, true);
-      KP_LOGE("radio: Fusion startup failed with an unknown exception; using explicit Best fallback");
-      {
-        std::lock_guard<std::mutex> status_lock(_m);
-        _comb_status.mode = Diversity::Best;
-        _fusion_status = FusionStatus{};
-        _fusion_status.error = "unknown exception";
-      }
+      // This is a last-resort boundary: no recovery operation may escape this helper.
     }
-  }
-  if (!use_fusion) {
-    if (_fusion_context) _fusion_context->deactivate();
-    _fusion_context.reset();
-    _fe_b.reset();
-    _line_identity_b = {};
-    if (fusion_start_failed && had_fusion_topology) _fe.reset();
-    if (!(fusion_start_failed && _fe)) {
-      try {
-    _fe = std::make_shared<FrontEnd>(b.fs, b.shift_hz, _gate.sink(), o, _picture.load(),
-        [this, quality_stats](const CompletedLine &line) {
-          const bool capture = _line_capture_enabled.load(std::memory_order_acquire) && static_cast<bool>(_line_sink);
-          const int64_t callback_ns = capture ? steady_now_ns() : 0;
-          observe_video_line(line, quality_stats);
-          if (capture) {
-            CompletedLine traced = line;
-            traced.pipeline_timing.line_callback_ns = callback_ns;
-            _line_sink(traced);
-          }
-        }, _line_identity);
-      } catch (const std::exception &error) {
-        KP_LOGE("radio: single-decoder fallback construction failed: %s", error.what());
-        std::lock_guard<std::mutex> status_lock(_m);
-        _fusion_status.error = std::string("fallback failed: ") + error.what();
-      } catch (...) {
-        KP_LOGE("radio: single-decoder fallback construction failed with an unknown exception");
-        std::lock_guard<std::mutex> status_lock(_m);
-        _fusion_status.error = "fallback failed: unknown exception";
-      }
-    }
-  }
-  _fe_fs = b.fs;
-  _fe_shift = b.shift_hz;
-  _combiner.reset(b.fs);
-  _repair.new_stream();
-  } catch (const std::bad_alloc &) {
-    const bool fusion_requested = _diversity.load(std::memory_order_acquire) == Diversity::Fusion;
+  };
+
+  try {
+    DecoderOpts o;
+    _helps.fill(o);
+    // Publish a fresh accumulator before constructing the decoder callback. A callback queued by
+    // an older front end can only update the accumulator it captured, never this generation's stats.
+    auto quality_stats = std::make_shared<StaticNoiseStats>();
+    std::atomic_store_explicit(&_static_noise_stats, quality_stats, std::memory_order_release);
+    if (++_decoder_instance_generation == 0) ++_decoder_instance_generation;
+    _line_identity = {static_cast<uint64_t>(b.gen), _decoder_instance_generation, true};
+
     const bool had_fusion_topology = static_cast<bool>(_fe_b);
-    if (_fusion_context) _fusion_context->deactivate();
-    _fusion_context.reset();
-    _fe_b.reset();
-    _line_identity_b = {};
-    if (had_fusion_topology) _fe.reset();
-    if (fusion_requested) {
-      _fusion_init_failed.store(true, std::memory_order_release);
-      _bank_diversity = Diversity::Best;
-      _combiner.reset(b.fs, true);
-      std::lock_guard<std::mutex> status_lock(_m);
-      _comb_status.mode = Diversity::Best;
-      _fusion_status = FusionStatus{};
-      _fusion_status.error = "bad_alloc";
+    bool use_fusion = fusion_paths();
+    bool fusion_start_failed = false;
+    if (use_fusion) {
+      // Retire the previous watch before replacing its context; queued work may still hold it.
+      if (_fusion_context) _fusion_context->deactivate();
+      // The A/B antenna lanes share one RF tune but are decoded independently. Each FrontEnd owns
+      // its own sync/flywheel/decoder; only completed RGB rows cross into the fusion queues.
+      try {
+        auto context = std::make_shared<FusionDecodeContext>(_gate.sink());
+        context->runtime.set_diagnostics_enabled(_diagnostic_active.load(std::memory_order_acquire));
+        const FrameSink unused_frames = [](const Frame &) {};
+        auto next_fe_a = std::make_shared<FrontEnd>(b.fs, b.shift_hz, unused_frames, o, _picture.load(),
+          [this, quality_stats, context](const CompletedLine &line) {
+            const bool capture = _line_capture_enabled.load(std::memory_order_acquire) &&
+                                 static_cast<bool>(_line_sink) && !fusion_paths();
+            const int64_t callback_ns = capture ? steady_now_ns() : 0;
+            const bool time_line = _diagnostic_active.load(std::memory_order_acquire);
+            if (time_line) _diagnostic_timing_producers.fetch_add(1, std::memory_order_seq_cst);
+            if (time_line && _diagnostic_active.load(std::memory_order_acquire)) {
+              const auto stage_start = std::chrono::steady_clock::now();
+              observe_video_line(line, quality_stats);
+              const double arrival = std::chrono::duration<double>(
+                  std::chrono::steady_clock::now().time_since_epoch()).count();
+              context->runtime.push_a(line, arrival);
+              if (capture) {
+                CompletedLine traced = line;
+                traced.pipeline_timing.line_callback_ns = callback_ns;
+                _line_sink(traced);
+              }
+              const uint64_t elapsed_ns = static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(
+                  std::chrono::steady_clock::now() - stage_start).count());
+              _diagnostic_decoder_line_a.record(elapsed_ns, diagnostic_cpu_core());
+            } else {
+              observe_video_line(line, quality_stats);
+              const double arrival = std::chrono::duration<double>(
+                  std::chrono::steady_clock::now().time_since_epoch()).count();
+              context->runtime.push_a(line, arrival);
+              if (capture) {
+                CompletedLine traced = line;
+                traced.pipeline_timing.line_callback_ns = callback_ns;
+                _line_sink(traced);
+              }
+            }
+            if (time_line) _diagnostic_timing_producers.fetch_sub(1, std::memory_order_seq_cst);
+          }, _line_identity);
+
+        if (++_decoder_instance_generation == 0) ++_decoder_instance_generation;
+        const LineSinkIdentity next_identity_b{static_cast<uint64_t>(b.gen), _decoder_instance_generation, true};
+        auto next_fe_b = std::make_shared<FrontEnd>(b.fs, b.shift_hz, unused_frames, o, _picture.load(),
+          [this, context](const CompletedLine &line) {
+            const bool time_line = _diagnostic_active.load(std::memory_order_acquire);
+            if (time_line) _diagnostic_timing_producers.fetch_add(1, std::memory_order_seq_cst);
+            if (time_line && _diagnostic_active.load(std::memory_order_acquire)) {
+              const auto stage_start = std::chrono::steady_clock::now();
+              const double arrival = std::chrono::duration<double>(
+                  std::chrono::steady_clock::now().time_since_epoch()).count();
+              context->runtime.push_b(line, arrival);
+              const uint64_t elapsed_ns = static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(
+                  std::chrono::steady_clock::now() - stage_start).count());
+              _diagnostic_decoder_line_b.record(elapsed_ns, diagnostic_cpu_core());
+            } else {
+              const double arrival = std::chrono::duration<double>(
+                  std::chrono::steady_clock::now().time_since_epoch()).count();
+              context->runtime.push_b(line, arrival);
+            }
+            if (time_line) _diagnostic_timing_producers.fetch_sub(1, std::memory_order_seq_cst);
+          }, next_identity_b);
+
+        _line_identity_b = next_identity_b;
+        _fusion_context = std::move(context);
+        _fe = std::move(next_fe_a);
+        _fe_b = std::move(next_fe_b);
+        {
+          std::lock_guard<std::mutex> status_lock(_m);
+          _fusion_status.error.clear();
+        }
+      } catch (const std::bad_alloc &) {
+        fusion_start_failed = true;
+        use_fusion = false;
+        const bool retain_legacy_frontend =
+            !had_fusion_topology && _fe && _fe_fs == b.fs && _fe_shift == b.shift_hz;
+        recover_topology_failure("bad_alloc", true, !retain_legacy_frontend);
+        if (retain_legacy_frontend) {
+          std::atomic_store_explicit(&_static_noise_stats, previous_quality_stats, std::memory_order_release);
+          _line_identity = previous_line_identity;
+        }
+        KP_LOGE("radio: Fusion startup allocation failed; using explicit Best fallback");
+      } catch (const std::exception &error) {
+        fusion_start_failed = true;
+        use_fusion = false;
+        const bool retain_legacy_frontend =
+            !had_fusion_topology && _fe && _fe_fs == b.fs && _fe_shift == b.shift_hz;
+        recover_topology_failure(error.what(), true, !retain_legacy_frontend);
+        if (retain_legacy_frontend) {
+          std::atomic_store_explicit(&_static_noise_stats, previous_quality_stats, std::memory_order_release);
+          _line_identity = previous_line_identity;
+        }
+        KP_LOGE("radio: Fusion startup failed; using explicit Best fallback: %s", error.what());
+      } catch (...) {
+        fusion_start_failed = true;
+        use_fusion = false;
+        const bool retain_legacy_frontend =
+            !had_fusion_topology && _fe && _fe_fs == b.fs && _fe_shift == b.shift_hz;
+        recover_topology_failure("unknown exception", true, !retain_legacy_frontend);
+        if (retain_legacy_frontend) {
+          std::atomic_store_explicit(&_static_noise_stats, previous_quality_stats, std::memory_order_release);
+          _line_identity = previous_line_identity;
+        }
+        KP_LOGE("radio: Fusion startup failed with an unknown exception; using explicit Best fallback");
+      }
     }
+
+    if (!use_fusion) {
+      if (!fusion_start_failed) {
+        if (_fusion_context) _fusion_context->deactivate();
+        _fusion_context.reset();
+        _fe_b.reset();
+        _line_identity_b = {};
+      }
+
+      // If the previous legacy decoder is still valid, Fusion recovery retained it and restored
+      // the stats/identity it captured. Otherwise construct a fresh single-decoder fallback.
+      if (!fusion_start_failed || !_fe) {
+        try {
+          _fe = std::make_shared<FrontEnd>(b.fs, b.shift_hz, _gate.sink(), o, _picture.load(),
+            [this, quality_stats](const CompletedLine &line) {
+              const bool capture = _line_capture_enabled.load(std::memory_order_acquire) &&
+                                   static_cast<bool>(_line_sink);
+              const int64_t callback_ns = capture ? steady_now_ns() : 0;
+              observe_video_line(line, quality_stats);
+              if (capture) {
+                CompletedLine traced = line;
+                traced.pipeline_timing.line_callback_ns = callback_ns;
+                _line_sink(traced);
+              }
+            }, _line_identity);
+        } catch (const std::exception &error) {
+          _fe.reset();
+          KP_LOGE("radio: single-decoder construction failed: %s", error.what());
+          if (fusion_start_failed) {
+            try {
+              std::lock_guard<std::mutex> status_lock(_m);
+              _fusion_status.error = std::string("Fusion fallback failed: ") + error.what();
+            } catch (...) {
+              // Preserve the original Fusion startup error if reporting this secondary failure allocates.
+            }
+          }
+        } catch (...) {
+          _fe.reset();
+          KP_LOGE("radio: single-decoder construction failed with an unknown exception");
+          if (fusion_start_failed) {
+            try {
+              std::lock_guard<std::mutex> status_lock(_m);
+              _fusion_status.error = "Fusion fallback failed: unknown exception";
+            } catch (...) {
+              // Preserve the original Fusion startup error if reporting this secondary failure allocates.
+            }
+          }
+        }
+      }
+    }
+
+    // Never mark an old decoder as current after construction failed. handle_watch() will retry
+    // on the next bank because it checks !_fe before using decoder state.
+    if (!_fe) return;
+    _fe_fs = b.fs;
+    _fe_shift = b.shift_hz;
+    _combiner.reset(b.fs);
+    _repair.new_stream();
+  } catch (const std::bad_alloc &) {
+    const bool fusion_requested = fusion_paths() ||
+        _diversity.load(std::memory_order_acquire) == Diversity::Fusion;
+    recover_topology_failure("bad_alloc", fusion_requested, true);
     KP_LOGE("radio: decoder topology allocation failed (bad_alloc); receiver worker kept alive");
   } catch (const std::exception &error) {
-    const bool fusion_requested = _diversity.load(std::memory_order_acquire) == Diversity::Fusion;
-    const bool had_fusion_topology = static_cast<bool>(_fe_b);
-    if (_fusion_context) _fusion_context->deactivate();
-    _fusion_context.reset();
-    _fe_b.reset();
-    _line_identity_b = {};
-    if (had_fusion_topology) _fe.reset();
-    if (fusion_requested) {
-      _fusion_init_failed.store(true, std::memory_order_release);
-      _bank_diversity = Diversity::Best;
-      _combiner.reset(b.fs, true);
-      std::lock_guard<std::mutex> status_lock(_m);
-      _comb_status.mode = Diversity::Best;
-      _fusion_status = FusionStatus{};
-      _fusion_status.error = error.what();
-    }
+    const bool fusion_requested = fusion_paths() ||
+        _diversity.load(std::memory_order_acquire) == Diversity::Fusion;
+    recover_topology_failure(error.what(), fusion_requested, true);
     KP_LOGE("radio: decoder topology construction failed; receiver worker kept alive: %s", error.what());
   } catch (...) {
-    const bool fusion_requested = _diversity.load(std::memory_order_acquire) == Diversity::Fusion;
-    const bool had_fusion_topology = static_cast<bool>(_fe_b);
-    if (_fusion_context) _fusion_context->deactivate();
-    _fusion_context.reset();
-    _fe_b.reset();
-    _line_identity_b = {};
-    if (had_fusion_topology) _fe.reset();
-    if (fusion_requested) {
-      _fusion_init_failed.store(true, std::memory_order_release);
-      _bank_diversity = Diversity::Best;
-      _combiner.reset(b.fs, true);
-      std::lock_guard<std::mutex> status_lock(_m);
-      _comb_status.mode = Diversity::Best;
-      _fusion_status = FusionStatus{};
-      _fusion_status.error = "unknown exception";
-    }
+    const bool fusion_requested = fusion_paths() ||
+        _diversity.load(std::memory_order_acquire) == Diversity::Fusion;
+    recover_topology_failure("unknown exception", fusion_requested, true);
     KP_LOGE("radio: decoder topology construction failed with unknown exception; receiver worker kept alive");
   }
 }
@@ -1397,8 +1406,7 @@ void Radio::watch_gain(const Bank &b, const GainControl::Looked &a, const GainCo
             db < before ? "is at the receiver's ceiling" : "has room for more", _gain.size());
 }
 
-// The app's pick for the watch has changed (GainControl): it goes to the receiver as the gain alone, which it writes
-// to the chip while the stream runs (patches/README.md): nothing restarts and no samples are lost, at most the line
+// The app's pick for the watch has changed (GainControl): it goes to the receiver as the gain alone, which it writes// to the chip while the stream runs (patches/README.md): nothing restarts and no samples are lost, at most the line
 // the change falls in shows it. Returns the gain, dB.
 double Radio::write_watch_gain() {
   wsdr::RxSettings s = _rx->settings();
@@ -1597,8 +1605,7 @@ void Radio::demod_for_decoder(bool gap, const Bank &bank) {
   if (blk.pipeline_timing.bank_callback_ns) blk.pipeline_timing.demod_complete_ns = steady_now_ns();
   _decq.push(std::move(blk), [this](const DemodBlock &) {
     if (_diagnostic_active.load(std::memory_order_acquire)) {
-      _diagnostic_timing_producers.fetch_add(1, std::memory_order_seq_cst);
-      if (_diagnostic_active.load(std::memory_order_acquire)) {
+      _diagnostic_timing_producers.fetch_add(1, std::memory_order_seq_cst);      if (_diagnostic_active.load(std::memory_order_acquire)) {
         _diagnostic_decode_dropped_a.fetch_add(1, std::memory_order_relaxed);
         _diagnostic_last_decode_drop_a_ns.store(diagnostic_now_ns(), std::memory_order_relaxed);
       }
@@ -1797,8 +1804,7 @@ void Radio::fusion_loop() {
     if (now - t0 < 1000) return;
     if (cores.look()) _cores_back++;
     _worker_load[2].store(busy / ((now - t0) / 1000.0), std::memory_order_relaxed);
-    {
-      std::lock_guard<std::mutex> l(_m);
+    {      std::lock_guard<std::mutex> l(_m);
       // FallbackPolicy's busy threshold is defined for the busiest processing thread,
       // not total core-equivalent utilization across parallel workers.
       _dload = std::max({_worker_load[0].load(std::memory_order_relaxed),
@@ -1997,8 +2003,7 @@ void Radio::scan_step_done() {
   const std::vector<cf> x = _humps.empty() ? std::vector<cf>() : _steps.iq();
   const auto humps = _humps;
   std::vector<Pilot> found;
-  for (const auto &h : humps) {
-    const auto vc = check_video(x.data(), x.size(), kFs, h.offset_hz);
+  for (const auto &h : humps) {    const auto vc = check_video(x.data(), x.size(), kFs, h.offset_hz);
     const double mhz = (centre + h.offset_hz) / 1e6;
     KP_LOGI("scan: %.1f MHz hump %+.2f MHz (%.1f MHz wide, %.1f dB) -> %s %s lock %.2f", centre / 1e6,
             h.offset_hz / 1e6, h.width_hz / 1e6, h.snr_db, vc.video ? "VIDEO" : "no video", vc.std_name, vc.lock);
