@@ -1,10 +1,12 @@
 #include "fusion_frame_assembler.h"
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstdint>
 #include <iostream>
 #include <limits>
+#include <span>
 #include <vector>
 
 namespace {
@@ -44,7 +46,7 @@ bool field_strips_match_decoder_batching_and_timestamps() {
 
   for (int i = 0; i < 32; ++i) {
     pixels.fill(0xff000000u | static_cast<uint32_t>(i + 1));
-    if (!check(assembler.push(row(i), pixels.data(), sink), "accept first strip row")) return false;
+    if (!check(assembler.push(row(i), std::span<const uint32_t>(pixels), sink), "accept first strip row")) return false;
     if (!check(y0.empty() == (i < 31), "publish only after a complete 32-row strip")) return false;
   }
   if (!check(y0 == std::vector<int>{0} && y1 == std::vector<int>{64},
@@ -61,7 +63,7 @@ bool field_strips_match_decoder_batching_and_timestamps() {
 
   for (int i = 32; i < 242; ++i) {
     pixels.fill(0xff000000u | static_cast<uint32_t>(i + 1));
-    if (!check(assembler.push(row(i), pixels.data(), sink), "accept remaining NTSC field rows")) return false;
+    if (!check(assembler.push(row(i), std::span<const uint32_t>(pixels), sink), "accept remaining NTSC field rows")) return false;
   }
   if (!check(y0 == std::vector<int>{0, 64, 128, 192, 256, 320, 384, 448} &&
              y1 == std::vector<int>{64, 128, 192, 256, 320, 384, 448, 484},
@@ -90,18 +92,18 @@ bool source_switches_keep_one_logical_field_contiguous() {
     // decoder generations, but their matching row/parity belongs to one output field.
     r.decoder_generation = (i & 1) ? 202 : 102;
     pixels.fill(0xff000000u | static_cast<uint32_t>(i + 1));
-    if (!check(assembler.push(r, pixels.data(), sink), "accept row across A/B source switch")) return false;
+    if (!check(assembler.push(r, std::span<const uint32_t>(pixels), sink), "accept row across A/B source switch")) return false;
   }
   if (!check(calls == 8, "source-local identity changes do not tear a field")) return false;
 
   auto next = row(0, false, 777);
   next.field_parity = 1;
   next.decoder_generation = 303;
-  if (!check(assembler.push(next, pixels.data(), sink), "accept next opposite-parity field")) return false;
+  if (!check(assembler.push(next, std::span<const uint32_t>(pixels), sink), "accept next opposite-parity field")) return false;
   next.picture_row = 1;
   next.field_sequence = 778;
   next.decoder_generation = 404;
-  return check(assembler.push(next, pixels.data(), sink),
+  return check(assembler.push(next, std::span<const uint32_t>(pixels), sink),
                "continue next field across independent decoder identity");
 }
 
@@ -116,14 +118,14 @@ bool mid_field_acquisition_and_identity_changes_recover_without_mixing() {
   };
 
   pixels.fill(0xff111111u);
-  if (!check(assembler.push(row(5), pixels.data(), sink), "start acquisition at a mid-field row")) return false;
+  if (!check(assembler.push(row(5), std::span<const uint32_t>(pixels), sink), "start acquisition at a mid-field row")) return false;
   if (!check(assembler.next_row() == 6 && assembler.diagnostics().filled_rows == 5,
              "seed the missing field prefix from the first valid row")) return false;
   if (!check(assembler.diagnostics().field_start_rejections == 0,
              "mid-field acquisition is not rejected")) return false;
   for (int i = 6; i < 242; ++i) {
     pixels.fill(0xff000000u | static_cast<uint32_t>(i));
-    if (!check(assembler.push(row(i), pixels.data(), sink), "finish field after mid-field acquisition")) return false;
+    if (!check(assembler.push(row(i), std::span<const uint32_t>(pixels), sink), "finish field after mid-field acquisition")) return false;
   }
   if (!check(assembler.diagnostics().completed_fields == 1 && snapshots.size() == 8,
              "a complete field is published after mid-field acquisition")) return false;
@@ -133,7 +135,7 @@ bool mid_field_acquisition_and_identity_changes_recover_without_mixing() {
   auto next = row(7, false, 8);
   next.field_parity = 1;
   pixels.fill(0xff222222u);
-  if (!check(assembler.push(next, pixels.data(), sink),
+  if (!check(assembler.push(next, std::span<const uint32_t>(pixels), sink),
              "accept a parity/field identity transition that arrives mid-field")) return false;
   if (!check(assembler.next_row() == 8 && assembler.diagnostics().aborted_fields == 0,
              "completed previous field is not counted as an abort")) return false;
@@ -145,14 +147,14 @@ bool mid_field_acquisition_and_identity_changes_recover_without_mixing() {
   next.picture_row = 8;
   next.input_generation++;
   pixels.fill(0xff222222u);
-  if (!check(assembler.push(next, pixels.data(), sink),
+  if (!check(assembler.push(next, std::span<const uint32_t>(pixels), sink),
              "accept a new input generation at a mid-field row")) return false;
   if (!check(assembler.next_row() == 9 && assembler.diagnostics().aborted_fields == 1,
              "generation transition aborts the previous partial field")) return false;
   for (int i = 9; i < 32; ++i) {
     pixels.fill(0xff222222u);
     next.picture_row = i;
-    if (!check(assembler.push(next, pixels.data(), sink),
+    if (!check(assembler.push(next, std::span<const uint32_t>(pixels), sink),
                "continue the new generation after its mid-field start")) return false;
   }
   return check(snapshots.back()[4 * 12] == 0xff222222u,
@@ -165,15 +167,15 @@ bool early_clean_boundary_counts_the_previous_partial_field_as_aborted() {
   std::array<uint32_t, 4> pixels{};
   kp::FrameSink sink = [](const kp::Frame &) {};
   auto first = row(0);
-  if (!check(assembler.push(first, pixels.data(), sink), "start first field")) return false;
+  if (!check(assembler.push(first, std::span<const uint32_t>(pixels), sink), "start first field")) return false;
   auto next = row(0);
   next.field_parity = 1;
-  if (!check(assembler.push(next, pixels.data(), sink), "accept next field at clean row-zero boundary")) return false;
+  if (!check(assembler.push(next, std::span<const uint32_t>(pixels), sink), "accept next field at clean row-zero boundary")) return false;
   if (!check(assembler.diagnostics().aborted_fields == 1 &&
              assembler.diagnostics().active_rows == 1 && !assembler.diagnostics().waiting_for_row_zero,
              "count the incomplete prior field as aborted while starting the new field")) return false;
   next.picture_row = 1;
-  return check(assembler.push(next, pixels.data(), sink) &&
+  return check(assembler.push(next, std::span<const uint32_t>(pixels), sink) &&
                assembler.diagnostics().accepted_rows == 3 &&
                assembler.diagnostics().completed_fields == 0,
                "continue assembling the new field after the boundary");
@@ -184,17 +186,17 @@ bool malformed_row_aborts_partial_field_and_requires_clean_restart() {
   assembler.prepare(4);
   std::array<uint32_t, 4> pixels{};
   kp::FrameSink sink = [](const kp::Frame &) {};
-  if (!check(assembler.push(row(0), pixels.data(), sink), "begin a field before malformed input")) return false;
+  if (!check(assembler.push(row(0), std::span<const uint32_t>(pixels), sink), "begin a field before malformed input")) return false;
   auto malformed = row(1);
   malformed.source_time_seconds = std::numeric_limits<double>::quiet_NaN();
-  if (!check(!assembler.push(malformed, pixels.data(), sink), "reject malformed row timestamp")) return false;
+  if (!check(!assembler.push(malformed, std::span<const uint32_t>(pixels), sink), "reject malformed row timestamp")) return false;
   if (!check(assembler.diagnostics().active_rows == 0 &&
              assembler.diagnostics().waiting_for_row_zero &&
              assembler.diagnostics().aborted_fields == 1,
              "malformed row aborts the partial field and clears active-row state")) return false;
-  if (!check(!assembler.push(row(1), pixels.data(), sink),
+  if (!check(!assembler.push(row(1), std::span<const uint32_t>(pixels), sink),
              "do not resume a field after malformed row")) return false;
-  if (!check(assembler.push(row(0), pixels.data(), sink),
+  if (!check(assembler.push(row(0), std::span<const uint32_t>(pixels), sink),
              "resume only from the next clean row-zero boundary")) return false;
   const auto &diag = assembler.diagnostics();
   if (!check(diag.invalid_rows == 1 && diag.rejected_rows == 2 &&
@@ -219,7 +221,7 @@ bool pal_uses_full_height_and_nine_batched_strips() {
     last_y1 = f.y1;
   };
   for (int i = 0; i < 288; ++i) {
-    if (!check(assembler.push(row(i, true), pixels.data(), sink), "accept PAL field row")) return false;
+    if (!check(assembler.push(row(i, true), std::span<const uint32_t>(pixels), sink), "accept PAL field row")) return false;
   }
   return check(calls == 9 && height == 576 && last_y0 == 512 && last_y1 == 576,
                "PAL field emits nine strips and final strip reaches 576 lines");
@@ -244,7 +246,7 @@ bool smooth_lines_match_upper_and_lower_field_semantics() {
     auto r = row(i);
     r.field_parity = 1;  // upper field: own rows are even, interpolated rows are odd
     pixels.fill(i == 0 ? 0xff101010u : 0xff303030u);
-    if (!check(upper.push(r, pixels.data(), upper_sink, true, true),
+    if (!check(upper.push(r, std::span<const uint32_t>(pixels), upper_sink, true, true),
                "accept upper smooth field row")) return false;
     if (i < 32 && !check(upper_y1.empty(), "upper smooth strip waits for its following row")) return false;
   }
@@ -270,7 +272,7 @@ bool smooth_lines_match_upper_and_lower_field_semantics() {
     auto r = row(i);
     r.field_parity = 0;  // lower field: own rows are odd, interpolated rows are even
     pixels.fill(i == 0 ? 0xff303030u : 0xff101010u);
-    if (!check(lower.push(r, pixels.data(), lower_sink, true, true),
+    if (!check(lower.push(r, std::span<const uint32_t>(pixels), lower_sink, true, true),
                "accept lower smooth field row")) return false;
   }
   return check(lower_y1 == std::vector<int>{64} && lower_rows.size() == 16 &&
@@ -295,7 +297,7 @@ bool backwards_source_timestamps_keep_video_but_invalidate_timing() {
     else if (i == 1) r.source_time_seconds = 1.1;
     else if (i == 2) r.source_time_seconds = 1.05;  // A/B fallback switched to an older arrival.
     else r.source_time_seconds = 1.05 + (i - 2) * 0.000064;
-    if (!check(assembler.push(r, pixels.data(), sink, false),
+    if (!check(assembler.push(r, std::span<const uint32_t>(pixels), sink, false),
                "keep valid display rows despite interleaved A/B arrival-time reversal")) return false;
   }
   return check(calls == 1 && times.t_first == 0.0 && times.t_last == 0.0,
@@ -315,10 +317,10 @@ bool full_frame_mode_waits_for_complete_field() {
     times = f.times;
   };
   for (int i = 0; i < 241; ++i) {
-    if (!check(assembler.push(row(i), pixels.data(), sink, false), "accept row in full-frame mode")) return false;
+    if (!check(assembler.push(row(i), std::span<const uint32_t>(pixels), sink, false), "accept row in full-frame mode")) return false;
     if (!check(calls == 0, "do not publish partial field in full-frame mode")) return false;
   }
-  if (!check(assembler.push(row(241), pixels.data(), sink, false), "complete full field")) return false;
+  if (!check(assembler.push(row(241), std::span<const uint32_t>(pixels), sink, false), "complete full field")) return false;
   return check(calls == 1 && y0 == 0 && y1 == 484 &&
                std::abs(times.t_first - 1.0) < 1e-12 &&
                std::abs(times.t_last - (1.0 + 241 * 0.000064)) < 1e-9,
@@ -331,14 +333,14 @@ bool small_gaps_are_filled_and_field_completes() {
   std::array<uint32_t, 4> pixels{};
   int calls = 0;
   kp::FrameSink sink = [&](const kp::Frame &) { ++calls; };
-  if (!check(assembler.push(row(0), pixels.data(), sink), "start field before one-row gap")) return false;
+  if (!check(assembler.push(row(0), std::span<const uint32_t>(pixels), sink), "start field before one-row gap")) return false;
   pixels.fill(0xff010101u);
-  if (!check(assembler.push(row(2), pixels.data(), sink), "fill one missing row")) return false;
+  if (!check(assembler.push(row(2), std::span<const uint32_t>(pixels), sink), "fill one missing row")) return false;
   if (!check(assembler.diagnostics().filled_rows == 1 && assembler.next_row() == 3,
              "single-row gap is repeated and counted")) return false;
   for (int i = 3; i < 242; ++i) {
     pixels.fill(0xff000000u | static_cast<uint32_t>(i));
-    if (!check(assembler.push(row(i), pixels.data(), sink), "finish field after filled row")) return false;
+    if (!check(assembler.push(row(i), std::span<const uint32_t>(pixels), sink), "finish field after filled row")) return false;
   }
   return check(calls == 8 && assembler.diagnostics().completed_fields == 1 &&
                assembler.diagnostics().filled_rows == 1,
@@ -350,8 +352,8 @@ bool gap_above_threshold_still_aborts() {
   assembler.prepare(4);
   std::array<uint32_t, 4> pixels{};
   kp::FrameSink sink = [](const kp::Frame &) {};
-  if (!check(assembler.push(row(0), pixels.data(), sink), "start field before large gap")) return false;
-  if (!check(!assembler.push(row(5), pixels.data(), sink), "reject four-row missing span")) return false;
+  if (!check(assembler.push(row(0), std::span<const uint32_t>(pixels), sink), "start field before large gap")) return false;
+  if (!check(!assembler.push(row(5), std::span<const uint32_t>(pixels), sink), "reject four-row missing span")) return false;
   const auto &d = assembler.diagnostics();
   return check(d.aborted_fields == 1 && d.row_order_rejections == 1 &&
                d.gap_3_5 == 1 && d.last_gap_expected == 1 && d.last_gap_received == 5,
@@ -366,12 +368,12 @@ bool live_gap_limit_fills_32_rows_but_rejects_larger_gaps() {
   std::array<uint32_t, 4> pixels{};
   int calls = 0;
   kp::FrameSink sink = [&](const kp::Frame &) { ++calls; };
-  if (!check(assembler.push(row(0), pixels.data(), sink), "start live field before 32-row gap")) return false;
-  if (!check(assembler.push(row(33), pixels.data(), sink), "fill a 32-row scheduling gap")) return false;
+  if (!check(assembler.push(row(0), std::span<const uint32_t>(pixels), sink), "start live field before 32-row gap")) return false;
+  if (!check(assembler.push(row(33), std::span<const uint32_t>(pixels), sink), "fill a 32-row scheduling gap")) return false;
   if (!check(assembler.diagnostics().filled_rows == 32 && assembler.next_row() == 34,
              "32 missing rows are repeated from the last accepted row")) return false;
   for (int i = 34; i < 242; ++i) {
-    if (!check(assembler.push(row(i), pixels.data(), sink), "complete field after 32-row gap")) return false;
+    if (!check(assembler.push(row(i), std::span<const uint32_t>(pixels), sink), "complete field after 32-row gap")) return false;
   }
   if (!check(calls == 8 && assembler.diagnostics().completed_fields == 1,
              "field completes after a bounded 32-row gap")) return false;
@@ -379,8 +381,8 @@ bool live_gap_limit_fills_32_rows_but_rejects_larger_gaps() {
   kp::fusion::FusionFieldAssembler oversized;
   oversized.prepare(4);
   oversized.set_max_gap_rows(32);
-  if (!check(oversized.push(row(0), pixels.data(), sink), "start field before oversized gap")) return false;
-  if (!check(!oversized.push(row(34), pixels.data(), sink), "reject a 33-row missing span")) return false;
+  if (!check(oversized.push(row(0), std::span<const uint32_t>(pixels), sink), "start field before oversized gap")) return false;
+  if (!check(!oversized.push(row(34), std::span<const uint32_t>(pixels), sink), "reject a 33-row missing span")) return false;
   const auto &d = oversized.diagnostics();
   return check(d.aborted_fields == 1 && d.row_order_rejections == 1 && d.waiting_for_row_zero,
                "gaps beyond the live limit still abort and require clean recovery");
@@ -395,7 +397,7 @@ bool pal_field_completes_with_nine_percent_missing_rows() {
   for (int i = 0; i < 288; ++i) {
     if (i > 0 && i % 11 == 0) continue;  // 26/288 rows missing, each gap is one row.
     pixels.fill(0xff000000u | static_cast<uint32_t>(i + 1));
-    if (!check(assembler.push(row(i, true), pixels.data(), sink),
+    if (!check(assembler.push(row(i, true), std::span<const uint32_t>(pixels), sink),
                "complete PAL field with deterministic small row losses")) return false;
   }
   const auto &d = assembler.diagnostics();
@@ -404,26 +406,195 @@ bool pal_field_completes_with_nine_percent_missing_rows() {
 }
 
 
+bool pal_max_width_rows_copy_full_2880_byte_rows() {
+  constexpr int width = 720;
+  kp::fusion::FusionFieldAssembler assembler;
+  assembler.prepare(width);
+  std::vector<uint32_t> pixels(static_cast<size_t>(width), 0xff123456u);
+  int calls = 0;
+  int observed_width = 0;
+  kp::FrameSink sink = [&](const kp::Frame &frame) {
+    ++calls;
+    observed_width = frame.width;
+    const auto *output = reinterpret_cast<const uint32_t *>(frame.data);
+    if (output[0] != 0xff123456u ||
+        output[static_cast<size_t>(width) * 575u + width - 1] != 0xff123456u)
+      observed_width = -1;
+  };
+  for (int i = 0; i < 288; ++i) {
+    auto input = row(i, true);
+    input.width = width;
+    if (!check(assembler.push(input, std::span<const uint32_t>(pixels), sink, false),
+               "accept full-width PAL row (2,880-byte copy)")) return false;
+  }
+  return check(calls == 1 && observed_width == width &&
+               assembler.diagnostics().completed_fields == 1,
+               "maximum-width PAL field copies and publishes within prepared capacities");
+}
+
+
+bool assembler_rejects_an_input_span_shorter_than_the_reported_width() {
+  kp::fusion::FusionFieldAssembler assembler;
+  assembler.prepare(4);
+  std::array<uint32_t, 3> short_row{};
+  auto input = row(0);
+  input.width = 4;
+  kp::FrameSink sink = [](const kp::Frame &) {};
+  if (!check(!assembler.push(input, std::span<const uint32_t>(short_row), sink),
+             "reject an input span shorter than the declared row width")) return false;
+  const auto &diag = assembler.diagnostics();
+  return check(diag.invalid_rows == 1 && diag.rejected_rows == 1 &&
+               diag.waiting_for_row_zero && assembler.next_row() == 0,
+               "short input is rejected before the row copy begins");
+}
+
 bool duplicate_and_backwards_rows_still_require_a_clean_boundary() {
   kp::fusion::FusionFieldAssembler assembler;
   assembler.prepare(4);
   std::array<uint32_t, 4> pixels{};
   kp::FrameSink sink = [](const kp::Frame &) {};
-  if (!check(assembler.push(row(0), pixels.data(), sink), "start a field")) return false;
+  if (!check(assembler.push(row(0), std::span<const uint32_t>(pixels), sink), "start a field")) return false;
   auto duplicate = row(0);
   duplicate.decoder_generation++;
-  if (!check(!assembler.push(duplicate, pixels.data(), sink),
+  if (!check(!assembler.push(duplicate, std::span<const uint32_t>(pixels), sink),
              "reject duplicate row zero within the same output identity")) return false;
-  if (!check(!assembler.push(row(1), pixels.data(), sink),
+  if (!check(!assembler.push(row(1), std::span<const uint32_t>(pixels), sink),
              "require row zero after a duplicate abort")) return false;
   auto next = row(0);
   next.field_parity = 1;
-  if (!check(assembler.push(next, pixels.data(), sink),
+  if (!check(assembler.push(next, std::span<const uint32_t>(pixels), sink),
              "recover at the next clean row-zero boundary")) return false;
   const auto &d = assembler.diagnostics();
   return check(d.row_order_rejections == 1 && d.field_start_rejections == 1 &&
                d.aborted_fields == 1 && !d.waiting_for_row_zero,
                "duplicate/backwards rows remain strict while clean recovery is allowed");
+}
+
+
+
+bool pal_max_width_smooth_deinterlace_stays_inside_preallocated_frame() {
+  constexpr int width = 720;
+  constexpr int height = 576;
+  kp::fusion::FusionFieldAssembler assembler;
+  assembler.prepare(width);
+  std::vector<uint32_t> pixels(static_cast<size_t>(width));
+  int calls = 0;
+  bool valid = true;
+  int final_y0 = -1, final_y1 = -1;
+  kp::FrameSink sink = [&](const kp::Frame &frame) {
+    ++calls;
+    valid = valid && frame.width == width && frame.height == height &&
+            frame.y0 >= 0 && frame.y1 > frame.y0 && frame.y1 <= height;
+    if (frame.y1 == height) {
+      final_y0 = frame.y0;
+      final_y1 = frame.y1;
+      const auto *out = reinterpret_cast<const uint32_t *>(frame.data);
+      // Inspect both ends of the final PAL strip and the final row. This exercises the
+      // 16-byte SIMD stores and the scalar edge paths at the maximum supported width.
+      valid = valid && out[static_cast<size_t>(frame.y0) * width] != 0 &&
+              out[static_cast<size_t>(height - 1) * width] != 0 &&
+              out[static_cast<size_t>(height) * width - 1] != 0;
+    }
+  };
+
+  for (int row_index = 0; row_index < 288; ++row_index) {
+    const uint32_t value = 0xff000000u |
+        (static_cast<uint32_t>((row_index * 37) & 0xff) << 16) |
+        (static_cast<uint32_t>((row_index * 19) & 0xff) << 8) |
+        static_cast<uint32_t>((row_index * 11) & 0xff);
+    std::fill(pixels.begin(), pixels.end(), value);
+    auto input = row(row_index, true);
+    input.width = width;
+    input.field_parity = 1;
+    if (!check(assembler.push(input, std::span<const uint32_t>(pixels), sink, true, true),
+               "accept maximum-width PAL row with smooth deinterlacing")) return false;
+  }
+  return check(calls == 9 && valid && final_y0 == 513 && final_y1 == height &&
+               assembler.diagnostics().completed_fields == 1,
+               "smooth PAL deinterlacing writes every strip through the final 720x576 pixel");
+}
+
+bool reset_reuse_and_standard_switch_keep_all_row_ranges_bounded() {
+  constexpr int width = 720;
+  kp::fusion::FusionFieldAssembler assembler;
+  assembler.prepare(width);
+  std::vector<uint32_t> pixels(static_cast<size_t>(width), 0xffabcdefu);
+  int calls = 0;
+  int last_width = 0, last_height = 0;
+  kp::FrameSink sink = [&](const kp::Frame &frame) {
+    ++calls;
+    last_width = frame.width;
+    last_height = frame.height;
+    const auto *out = reinterpret_cast<const uint32_t *>(frame.data);
+    if (out[0] != 0xffabcdefu ||
+        out[static_cast<size_t>(frame.width) * frame.height - 1] != 0xffabcdefu)
+      last_width = -1;
+  };
+
+  // Abort a partially assembled PAL field, then reuse the same preallocated storage
+  // for NTSC and PAL. No prepare()/resize() is allowed on the producer hot path.
+  for (int i = 0; i < 17; ++i) {
+    auto input = row(i, true);
+    input.width = width;
+    if (!check(assembler.push(input, std::span<const uint32_t>(pixels), sink, false),
+               "accept partial maximum-width PAL field before reset")) return false;
+  }
+  assembler.reset();
+  if (!check(assembler.next_row() == 0 && assembler.diagnostics().waiting_for_row_zero,
+             "reset clears the partial field and requires a clean boundary")) return false;
+
+  auto first_ntsc = row(0, false, 8);
+  first_ntsc.width = width;
+  if (!check(assembler.push(first_ntsc, std::span<const uint32_t>(pixels), sink, false),
+             "restart at NTSC row zero using existing maximum-size buffers")) return false;
+  for (int i = 1; i < 242; ++i) {
+    auto input = row(i, false, 8);
+    input.width = width;
+    if (!check(assembler.push(input, std::span<const uint32_t>(pixels), sink, false),
+               "complete NTSC field after reset")) return false;
+  }
+  if (!check(calls == 1 && last_width == width && last_height == 484,
+             "NTSC frame stays within the prepared 720x576 allocation")) return false;
+
+  for (int i = 0; i < 288; ++i) {
+    auto input = row(i, true, 9);
+    input.width = width;
+    if (!check(assembler.push(input, std::span<const uint32_t>(pixels), sink, false),
+               "complete PAL field after NTSC reuse")) return false;
+  }
+  return check(calls == 2 && last_width == width && last_height == 576 &&
+               assembler.diagnostics().completed_fields == 2,
+               "PAL reuse reaches the final pixel without exceeding prepared capacity");
+}
+
+bool rejects_width_and_row_boundaries_before_copy() {
+  kp::fusion::FusionFieldAssembler assembler;
+  assembler.prepare(720);
+  std::array<uint32_t, 720> pixels{};
+  kp::FrameSink sink = [](const kp::Frame &) {};
+
+  auto invalid_width = row(0);
+  invalid_width.width = 721;
+  if (!check(!assembler.push(invalid_width, std::span<const uint32_t>(pixels), sink),
+             "reject width above the configured maximum")) return false;
+
+  auto invalid_row = row(242);
+  if (!check(!assembler.push(invalid_row, std::span<const uint32_t>(pixels), sink),
+             "reject NTSC row equal to the field height")) return false;
+
+  auto invalid_pal_row = row(288, true);
+  if (!check(!assembler.push(invalid_pal_row, std::span<const uint32_t>(pixels), sink),
+             "reject PAL row equal to the field height")) return false;
+
+  auto short_source = row(0);
+  short_source.width = 720;
+  if (!check(!assembler.push(short_source, std::span<const uint32_t>(pixels.data(), 719), sink),
+             "reject a source span one pixel short of a full row")) return false;
+
+  const auto &d = assembler.diagnostics();
+  return check(d.invalid_rows == 4 && d.rejected_rows == 4 &&
+               d.waiting_for_row_zero && assembler.next_row() == 0,
+               "all malformed boundaries are rejected before changing assembler row state");
 }
 
 }  // namespace
@@ -442,7 +613,12 @@ int main() {
       !gap_above_threshold_still_aborts() ||
       !live_gap_limit_fills_32_rows_but_rejects_larger_gaps() ||
       !pal_field_completes_with_nine_percent_missing_rows() ||
-      !duplicate_and_backwards_rows_still_require_a_clean_boundary()) return 1;
+      !assembler_rejects_an_input_span_shorter_than_the_reported_width() ||
+      !duplicate_and_backwards_rows_still_require_a_clean_boundary() ||
+      !pal_max_width_rows_copy_full_2880_byte_rows() ||
+      !pal_max_width_smooth_deinterlace_stays_inside_preallocated_frame() ||
+      !reset_reuse_and_standard_switch_keep_all_row_ranges_bounded() ||
+      !rejects_width_and_row_boundaries_before_copy()) return 1;
   std::cout << "Fusion frame assembler tests passed\n";
   return 0;
 }

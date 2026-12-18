@@ -6,6 +6,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <span>
 #include <vector>
 
 #include "deinterlace.h"
@@ -58,10 +59,11 @@ class FusionFieldAssembler {
                          _max_width, 288, reinterpret_cast<uint8_t *>(_pixels.data()), 0, 2);
   }
 
-  bool push(const FusionRuntimeResult &result, const uint32_t *pixels,
+  bool push(const FusionRuntimeResult &result, std::span<const uint32_t> pixels,
             const FrameSink &sink, bool strips = true, bool smooth_lines = false) noexcept {
-    if (result.output == FusionRuntimeOutput::None || !pixels || !sink ||
-        result.width <= 0 || result.width > _max_width ||
+    if (result.output == FusionRuntimeOutput::None || pixels.data() == nullptr || !sink ||
+        !buffers_ready() || result.width <= 0 || result.width > _max_width ||
+        pixels.size() < static_cast<std::size_t>(result.width) ||
         result.field_parity < 0 || result.field_parity > 1 ||
         result.picture_row < 0 || !std::isfinite(result.source_time_seconds)) {
       reject(1);
@@ -109,7 +111,7 @@ class FusionFieldAssembler {
         const std::size_t row_pixels = static_cast<std::size_t>(_width);
         for (int missing = 0; missing < result.picture_row; ++missing) {
           const std::size_t destination = static_cast<std::size_t>(missing) * row_pixels;
-          std::copy_n(pixels, _width, _field_pixels.begin() + destination);
+          std::copy_n(pixels.data(), _width, _field_pixels.begin() + destination);
           _row_times[static_cast<std::size_t>(missing)] = result.source_time_seconds;
         }
         _next_row = static_cast<int>(result.picture_row);
@@ -173,7 +175,7 @@ class FusionFieldAssembler {
       _timing_valid = false;
 
     const std::size_t row = static_cast<std::size_t>(result.picture_row);
-    std::copy_n(pixels, _width, _field_pixels.begin() + row * static_cast<std::size_t>(_width));
+    std::copy_n(pixels.data(), _width, _field_pixels.begin() + row * static_cast<std::size_t>(_width));
     _row_times[row] = result.source_time_seconds;
     _last_source_time = result.source_time_seconds;
     ++_next_row;
@@ -188,7 +190,7 @@ class FusionFieldAssembler {
         (_smooth_lines && _field_parity == 1 ? 2 * _next_row - 1 : 2 * _next_row);
 
     if (_strips && (y1 - _part_y >= 2 * kStripRows || final_row)) {
-      render_lines(_part_y, y1, field_rows);
+      if (!render_lines(_part_y, y1, field_rows)) { reject(1); return false; }
       Frame frame{reinterpret_cast<const uint8_t *>(_pixels.data()), _width, _height, _part_y, y1,
                   line_times(_part_y, y1, field_rows)};
       sink(frame);
@@ -198,7 +200,7 @@ class FusionFieldAssembler {
 
     if (final_row) {
       if (!_strips) {
-        render_lines(0, _height, field_rows);
+        if (!render_lines(0, _height, field_rows)) { reject(1); return false; }
         Frame frame{reinterpret_cast<const uint8_t *>(_pixels.data()), _width, _height, 0, _height,
                     line_times(0, _height, field_rows)};
         sink(frame);
@@ -210,6 +212,7 @@ class FusionFieldAssembler {
     }
     return true;
   }
+
 
   void reset() noexcept {
     if (_active && _next_row > 0) {
@@ -228,6 +231,16 @@ class FusionFieldAssembler {
   const FusionAssemblerDiagnostics &diagnostics() const noexcept { return _diagnostics; }
 
  private:
+  // The assembler is prepared once before the fusion worker starts. Treat any
+  // unexpected capacity change as invalid input instead of forming an iterator
+  // into storage that cannot hold a complete PAL field / line-doubled frame.
+  bool buffers_ready() const noexcept {
+    if (_max_width <= 0 || _max_width > kFusionLineMaxWidth) return false;
+    const std::size_t width = static_cast<std::size_t>(_max_width);
+    return _field_pixels.size() >= width * 288u &&
+           _pixels.size() >= width * 576u;
+  }
+
   void reject(int reason, int64_t expected = -1, int64_t received = -1,
               FusionRuntimeOutput current_output = FusionRuntimeOutput::None) noexcept {
     if (_active && _next_row > 0) if (_diagnostics_enabled) ++_diagnostics.aborted_fields;
@@ -256,13 +269,19 @@ class FusionFieldAssembler {
     if (_diagnostics_enabled) _diagnostics.last_reject = reason;
     if (_diagnostics_enabled) _diagnostics.active_rows = _next_row;
   }
-  void render_lines(int y0, int y1, int field_rows) noexcept {
+  bool render_lines(int y0, int y1, int field_rows) noexcept {
+    // Keep all row addressing within the preallocated PAL-sized backing stores.
+    // These checks are intentionally allocation-free on the fusion hot path.
+    if (!buffers_ready() || _width <= 0 || _width > _max_width ||
+        field_rows <= 0 || field_rows > 288 || y0 < 0 || y1 < y0 ||
+        y1 > 2 * field_rows) return false;
     const auto *field = reinterpret_cast<const uint8_t *>(_field_pixels.data());
     auto *frame = reinterpret_cast<uint8_t *>(_pixels.data());
     if (_smooth_lines)
       _deinterlacer.smooth(field, _field_parity == 1, _width, field_rows, frame, y0, y1);
     else
       double_lines(field, _width, field_rows, frame, y0, y1);
+    return true;
   }
 
   LineTimes line_times(int y0, int y1, int field_rows) const noexcept {
