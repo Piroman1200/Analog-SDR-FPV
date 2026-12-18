@@ -197,7 +197,8 @@ bool read_numeric_file(const std::string &path, uint64_t &value) {
   char text[128]{};
   const bool read = std::fgets(text, sizeof(text), file) != nullptr;
   std::fclose(file);
-  if (!read || text[0] == '-' || text[0] == '\0' || text[0] == 'm') return false;  char *end = nullptr;
+  if (!read || text[0] == '-' || text[0] == '\0' || text[0] == 'm') return false;
+  char *end = nullptr;
   const unsigned long long parsed = std::strtoull(text, &end, 10);
   if (end == text) return false;
   value = static_cast<uint64_t>(parsed);
@@ -396,7 +397,8 @@ std::string Radio::diagnostic_start(int mode) {
   const int64_t start_ns = std::chrono::duration_cast<std::chrono::nanoseconds>(now).count();
   _diagnostic_start_ns.store(start_ns, std::memory_order_relaxed);
   _diagnostic_end_ns.store(byte_mode ? 0 : start_ns + static_cast<int64_t>(kDiagnosticDurationNs),
-                           std::memory_order_relaxed);  _diagnostic_last_bank_ns.store(start_ns, std::memory_order_relaxed);
+                           std::memory_order_relaxed);
+  _diagnostic_last_bank_ns.store(start_ns, std::memory_order_relaxed);
   _diagnostic_active.store(true, std::memory_order_seq_cst);
   KP_LOGI("diagnostics: %s raw capture started (capacity=%llu bytes, payload limit=%llu bytes)",
           byte_mode ? "24 MiB" : "five-second",
@@ -595,7 +597,8 @@ void Radio::close() {
   _fusionq.wake();
   if (_decoder.joinable()) _decoder.join();
   if (_decoder_b.joinable()) _decoder_b.join();
-  _fusionq.wake();  if (_fusion_worker.joinable()) _fusion_worker.join();
+  _fusionq.wake();
+  if (_fusion_worker.joinable()) _fusion_worker.join();
   _decq.clear();
   _decq_b.clear();
   _fusionq.clear();
@@ -794,7 +797,8 @@ double Radio::offset_centre(double hz, double fs) {
   return best;
 }
 
-bool Radio::set_offset_tuning(bool on) {  std::lock_guard<std::mutex> l(_m);
+bool Radio::set_offset_tuning(bool on) {
+  std::lock_guard<std::mutex> l(_m);
   if (_offset == on) return false;
   _offset = on;
   return true;
@@ -993,7 +997,8 @@ void Radio::dsp_loop() {
       }
     }
     switch (mode) {
-    case Mode::Watch:      if (kind == Kind::Hdz) {
+    case Mode::Watch:
+      if (kind == Kind::Hdz) {
         handle_watch_hdz(b);
       } else {
         const bool time_dsp = _diagnostic_active.load(std::memory_order_acquire);
@@ -1342,7 +1347,6 @@ void Radio::new_front_end(const Bank &b) {
     KP_LOGE("radio: decoder topology construction failed with unknown exception; receiver worker kept alive");
   }
 }
-
 void Radio::observe_video_line(const CompletedLine &line, const std::shared_ptr<StaticNoiseStats> &stats) {
   if (!line.pixels || line.width < 3 || !line.samples_valid || !line.hsync_locked || line.holdover) return;
   const float noise = decoded_line_static_noise(std::span<const uint32_t>(line.pixels,
@@ -1406,7 +1410,8 @@ void Radio::watch_gain(const Bank &b, const GainControl::Looked &a, const GainCo
             db < before ? "is at the receiver's ceiling" : "has room for more", _gain.size());
 }
 
-// The app's pick for the watch has changed (GainControl): it goes to the receiver as the gain alone, which it writes// to the chip while the stream runs (patches/README.md): nothing restarts and no samples are lost, at most the line
+// The app's pick for the watch has changed (GainControl): it goes to the receiver as the gain alone, which it writes
+// to the chip while the stream runs (patches/README.md): nothing restarts and no samples are lost, at most the line
 // the change falls in shows it. Returns the gain, dB.
 double Radio::write_watch_gain() {
   wsdr::RxSettings s = _rx->settings();
@@ -1605,7 +1610,8 @@ void Radio::demod_for_decoder(bool gap, const Bank &bank) {
   if (blk.pipeline_timing.bank_callback_ns) blk.pipeline_timing.demod_complete_ns = steady_now_ns();
   _decq.push(std::move(blk), [this](const DemodBlock &) {
     if (_diagnostic_active.load(std::memory_order_acquire)) {
-      _diagnostic_timing_producers.fetch_add(1, std::memory_order_seq_cst);      if (_diagnostic_active.load(std::memory_order_acquire)) {
+      _diagnostic_timing_producers.fetch_add(1, std::memory_order_seq_cst);
+      if (_diagnostic_active.load(std::memory_order_acquire)) {
         _diagnostic_decode_dropped_a.fetch_add(1, std::memory_order_relaxed);
         _diagnostic_last_decode_drop_a_ns.store(diagnostic_now_ns(), std::memory_order_relaxed);
       }
@@ -1804,7 +1810,8 @@ void Radio::fusion_loop() {
     if (now - t0 < 1000) return;
     if (cores.look()) _cores_back++;
     _worker_load[2].store(busy / ((now - t0) / 1000.0), std::memory_order_relaxed);
-    {      std::lock_guard<std::mutex> l(_m);
+    {
+      std::lock_guard<std::mutex> l(_m);
       // FallbackPolicy's busy threshold is defined for the busiest processing thread,
       // not total core-equivalent utilization across parallel workers.
       _dload = std::max({_worker_load[0].load(std::memory_order_relaxed),
@@ -2003,7 +2010,8 @@ void Radio::scan_step_done() {
   const std::vector<cf> x = _humps.empty() ? std::vector<cf>() : _steps.iq();
   const auto humps = _humps;
   std::vector<Pilot> found;
-  for (const auto &h : humps) {    const auto vc = check_video(x.data(), x.size(), kFs, h.offset_hz);
+  for (const auto &h : humps) {
+    const auto vc = check_video(x.data(), x.size(), kFs, h.offset_hz);
     const double mhz = (centre + h.offset_hz) / 1e6;
     KP_LOGI("scan: %.1f MHz hump %+.2f MHz (%.1f MHz wide, %.1f dB) -> %s %s lock %.2f", centre / 1e6,
             h.offset_hz / 1e6, h.width_hz / 1e6, h.snr_db, vc.video ? "VIDEO" : "no video", vc.std_name, vc.lock);
