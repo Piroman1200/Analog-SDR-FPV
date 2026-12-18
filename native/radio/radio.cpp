@@ -607,6 +607,11 @@ void Radio::close() {
   _fusionq.wake();
   if (_fusion_worker.joinable()) _fusion_worker.join();
   if (_audio_worker.joinable()) _audio_worker.join();
+  // The audio worker may exit on stop with bounded input blocks still queued. Return their moved
+  // decoder buffers before the next open so a closed radio retains no stale audio backlog.
+  AudioDemodBlock pending_audio;
+  while (_audio_blocks_a.pop(pending_audio)) _decq.recycle(std::move(pending_audio.samples));
+  while (_audio_blocks_b.pop(pending_audio)) _decq_b.recycle(std::move(pending_audio.samples));
   // Invalidate queued PCM from the previous watch; generation tags make stale samples unplayable without cross-thread reset.
   _audio_epoch.fetch_add(1, std::memory_order_acq_rel);
   _audio_seen_epoch = ~0ull;
