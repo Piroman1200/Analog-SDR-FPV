@@ -912,7 +912,8 @@ class MenuView(ctx: Context, private val s: Settings, private val on: Listener) 
             addView(Toggle(context, s.audioEnabled) { enabled ->
                 s.audioEnabled = enabled
                 on.onSignal()
-            }, LinearLayout.LayoutParams(dpi(56f), -2))
+            }.apply { contentDescription = "Enable analog audio reception" },
+                LinearLayout.LayoutParams(dpi(56f), -2))
             addView(PillButton(context, "Tune").apply {
                 setOnClickListener { showAudioSettings() }
                 contentDescription = "Tune analog audio subcarrier, deviation, de-emphasis and volume"
