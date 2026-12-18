@@ -1484,13 +1484,26 @@ static void diagnostic_raw_capture_uses_sequence_timeline_not_callback_jitter() 
       1'300'000, 3, 104, bank_samples, sample_rate, contiguous);
   CHECK(!contiguous);
   CHECK(after_gap == jittered + 3 * bank_duration_ns);
+  timeline.commit(3, 104, bank_samples, sample_rate, after_gap);
+
+  const int64_t after_gap_next = timeline.normalize_first_sample_ns(
+      1'900'000, 3, 105, bank_samples, sample_rate, contiguous);
+  CHECK(contiguous);
+  CHECK(after_gap_next == after_gap + bank_duration_ns);
+  timeline.commit(3, 105, bank_samples, sample_rate, after_gap_next);
+
+  // A rate change inside one generation is re-anchored and reported separately.
+  const int64_t rate_changed = timeline.normalize_first_sample_ns(
+      2'000'000, 3, 106, bank_samples, 20'000'000.0, contiguous);
+  CHECK(!contiguous);
+  CHECK(rate_changed == 2'000'000);
 
   // A stream-generation change re-anchors the clock; sequence/generation
   // discontinuity accounting remains responsible for marking the capture incomplete.
   const int64_t restarted = timeline.normalize_first_sample_ns(
-      2'000'000, 4, 0, bank_samples, sample_rate, contiguous);
+      3'000'000, 4, 0, bank_samples, sample_rate, contiguous);
   CHECK(!contiguous);
-  CHECK(restarted == 2'000'000);
+  CHECK(restarted == 3'000'000);
 
   CHECK(diagnostic_raw_bank_size_valid(64 * 1024, 8192, 8));
   CHECK(!diagnostic_raw_bank_size_valid(64 * 1024 - 8, 8192, 8));
