@@ -149,7 +149,6 @@ class AudioPlayback(
                 output.release()
             }
             focusRequest?.let { try { audioManager.abandonAudioFocusRequest(it) } catch (_: Throwable) {} }
-            }
         }
     }
 
