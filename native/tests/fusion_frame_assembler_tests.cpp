@@ -571,7 +571,9 @@ int main() {
       !pal_field_completes_with_nine_percent_missing_rows() ||
       !assembler_rejects_an_input_span_shorter_than_the_reported_width() ||
       !duplicate_and_backwards_rows_still_require_a_clean_boundary() ||
-      !pal_max_width_rows_copy_full_2880_byte_rows() ||\n      !reset_reuse_and_standard_switch_keep_all_row_ranges_bounded() ||\n      !rejects_width_and_row_boundaries_before_copy()) return 1;
+      !pal_max_width_rows_copy_full_2880_byte_rows() ||
+      !reset_reuse_and_standard_switch_keep_all_row_ranges_bounded() ||
+      !rejects_width_and_row_boundaries_before_copy()) return 1;
   std::cout << "Fusion frame assembler tests passed\n";
   return 0;
 }
