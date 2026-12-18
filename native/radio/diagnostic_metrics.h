@@ -102,17 +102,56 @@ inline DiagnosticSequenceGap diagnostic_sequence_gap(
   return {true, 1}; // duplicate or regressed sequence
 }
 
-// BankMeta.end_us is quantized by the receiver's 0.2 us hardware timestamp ticks.
-// Use a 1 us tolerance to avoid reporting timestamp quantization as a sample discontinuity.
-inline bool diagnostic_sample_times_contiguous(
-    int64_t previous_last_ns, int64_t previous_period_ns,
-    int64_t next_first_ns, int64_t next_period_ns) noexcept {
-  if (previous_period_ns <= 0 || next_period_ns <= 0) return false;
-  const int64_t expected = previous_last_ns + previous_period_ns;
-  constexpr int64_t tolerance = 1'000;
-  const int64_t delta = next_first_ns >= expected ? next_first_ns - expected : expected - next_first_ns;
-  return delta <= tolerance;
-}
+// USB completion callbacks are not a sample clock: host scheduling and transfer latency
+// vary from bank to bank. Anchor the first bank to its adapter-derived timestamp, then derive
+// later bank times from receiver sequence and sample count. Sequence holes remain explicit gaps;
+// callback jitter can no longer make an otherwise contiguous IQ stream appear incomplete.
+struct DiagnosticSampleTimeline {
+  bool valid = false;
+  uint32_t generation = 0;
+  uint64_t sequence = 0;
+  uint64_t samples = 0;
+  double sample_rate_hz = 0.0;
+  int64_t first_sample_ns = 0;
+
+  void reset() noexcept { *this = {}; }
+
+  int64_t normalize_first_sample_ns(
+      int64_t observed_first_sample_ns, uint32_t next_generation,
+      uint64_t next_sequence, uint64_t next_samples, double next_sample_rate_hz,
+      bool &same_generation_contiguous) const noexcept {
+    same_generation_contiguous = false;
+    if (!valid || next_generation != generation || next_sequence <= sequence ||
+        samples == 0 || !(sample_rate_hz > 0.0) ||
+        std::abs(next_sample_rate_hz - sample_rate_hz) >
+            std::max(1.0, sample_rate_hz * 1e-9)) {
+      return observed_first_sample_ns;
+    }
+
+    const uint64_t sequence_delta = next_sequence - sequence;
+    const long double elapsed_ns =
+        static_cast<long double>(sequence_delta) * static_cast<long double>(samples) *
+        1'000'000'000.0L / static_cast<long double>(sample_rate_hz);
+    if (elapsed_ns > static_cast<long double>(INT64_MAX) ||
+        elapsed_ns < 0.0L ||
+        first_sample_ns > INT64_MAX - static_cast<int64_t>(elapsed_ns)) {
+      return observed_first_sample_ns;
+    }
+    same_generation_contiguous = sequence_delta == 1;
+    return first_sample_ns + static_cast<int64_t>(std::llround(elapsed_ns));
+  }
+
+  void commit(uint32_t next_generation, uint64_t next_sequence,
+              uint64_t next_samples, double next_sample_rate_hz,
+              int64_t normalized_first_sample_ns) noexcept {
+    valid = true;
+    generation = next_generation;
+    sequence = next_sequence;
+    samples = next_samples;
+    sample_rate_hz = next_sample_rate_hz;
+    first_sample_ns = normalized_first_sample_ns;
+  }
+};
 
 // Append one SDFP v2 record without transforming the packed Bank.data payload.
 inline bool diagnostic_append_sdfp_v2_record(
