@@ -1673,6 +1673,7 @@ void Radio::demod_for_decoder(bool gap, const Bank &bank) {
 void Radio::demod_for_fusion_decoders(bool gap, const Bank &bank) {
   if (!_fe || !_fe_b || !_fusion_context) return;
   const PictureOpts picture = _picture.load(std::memory_order_relaxed);
+  const int audio_source = _fusion_audio_source.load(std::memory_order_acquire);
   DemodBlock a = _decq.blank();
   a.fe = _fe;
   a.line_identity = _line_identity;
@@ -1684,6 +1685,7 @@ void Radio::demod_for_fusion_decoders(bool gap, const Bank &bank) {
   if (a.pipeline_timing.bank_callback_ns) a.pipeline_timing.demod_start_ns = steady_now_ns();
   _fe->set_picture(picture);
   _fe->demod(_iq.data(), _iq.size(), a.d);
+  if (audio_source == 0) process_audio(a.d, 0);  // A is tapped before its block is moved into the decoder queue.
   if (a.pipeline_timing.bank_callback_ns) a.pipeline_timing.demod_complete_ns = steady_now_ns();
   _decq.push(std::move(a), [this](const DemodBlock &) {
     if (_diagnostic_active.load(std::memory_order_acquire)) {
@@ -1712,8 +1714,7 @@ void Radio::demod_for_fusion_decoders(bool gap, const Bank &bank) {
   if (b.pipeline_timing.bank_callback_ns) b.pipeline_timing.demod_start_ns = steady_now_ns();
   _fe_b->set_picture(picture);
   _fe_b->demod(_iqb.data(), _iqb.size(), b.d);
-  const int audio_source = _fusion_audio_source.load(std::memory_order_acquire);
-  process_audio(audio_source == 0 ? a.d : b.d, audio_source);
+  if (audio_source == 1) process_audio(b.d, 1);
   if (b.pipeline_timing.bank_callback_ns) b.pipeline_timing.demod_complete_ns = steady_now_ns();
   _decq_b.push(std::move(b), [this](const DemodBlock &) {
     if (_diagnostic_active.load(std::memory_order_acquire)) {
