@@ -141,7 +141,7 @@ bool characterizes_transitions() {
   Scene unstable;
   unstable.dark = 40;
   unstable.light = 180;
-  unstable.noise = 50; // common-mode field noise remains visible after spatial aggregation
+  unstable.noise = 70; // common-mode variation exceeds the 20% plateau-instability threshold after aggregation
   const Run noisyPlateau = run(unstable);
   const bool plateau_ok = noisyPlateau.accepted && noisyPlateau.s.first_pixel.latest.valid &&
                           noisyPlateau.s.first_pixel.latest.unstable_plateau;
