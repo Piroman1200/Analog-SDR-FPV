@@ -344,6 +344,28 @@ class DiagnosticZipArchiveTest {
             if (!type.isInstance(failure)) throw failure
         }
     }
+    @Test
+    fun telemetryBufferStopsAtConfiguredByteLimitAndReportsDroppedSamples() {
+        val capture = DiagnosticsCapture(durationNanos = null, maxTelemetryBytes = 256)
+        assertTrue(capture.begin(1))
+        assertTrue(capture.record(2, """{"n":1}""", "{}"))
+        assertTrue(capture.record(3, """{"n":2}""", "{}"))
+        val acceptedBytes = capture.finish(4)!!.telemetryJsonl.toByteArray(Charsets.UTF_8).size
+        assertTrue(acceptedBytes <= 256)
+
+        val bounded = DiagnosticsCapture(durationNanos = null, maxTelemetryBytes = 256)
+        assertTrue(bounded.begin(1))
+        var timestamp = 2L
+        while (bounded.record(timestamp, """{"padding":"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"}""", "{}")) {
+            timestamp++
+        }
+        assertFalse(bounded.record(timestamp + 1, """{"n":"after-limit"}""", "{}"))
+        val snapshot = bounded.finish(timestamp + 2)!!
+        assertTrue(snapshot.telemetryJsonl.toByteArray(Charsets.UTF_8).size <= 256)
+        assertTrue(snapshot.droppedSamples >= 2L)
+        assertFalse(snapshot.telemetryJsonl.contains("after-limit"))
+    }
+
 }
 
 
