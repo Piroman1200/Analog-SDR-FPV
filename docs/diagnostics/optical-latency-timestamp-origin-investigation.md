@@ -2,7 +2,7 @@
 
 ## Status
 
-Investigation proposal based on the 16 December 2026 diagnostic exports and the current `main` implementation. The leading cause below is a **testable hypothesis, not a confirmed root cause**. The adapter timestamp contract has since been verified against the pinned `third_party/wifi-sdr` source, and the independent full-frame completion defect is covered by follow-up PR #195. This PR remains focused on the unresolved first-row timestamp-origin investigation; it does not publish a corrected latency number.
+Investigation proposal based on the 16 December 2026 diagnostic exports and the current `main` implementation. The leading cause below is a **testable hypothesis, not a confirmed root cause**. The adapter timestamp contract has since been verified against the pinned `third_party/wifi-sdr` source, and the independent full-frame completion defect is covered by follow-up PR #195. This investigation remains focused on the unresolved first-row timestamp origin; it does not publish a corrected latency number.
 
 ## Observations
 
