@@ -120,6 +120,7 @@ int main() {
   const bool a = recovers_audio_tone_with_subcarrier_frequency_error();
   const bool b = rejects_noise_without_a_stable_sound_subcarrier();
   const bool c = pcm_queue_is_bounded_and_reports_overflow();
-  std::printf("audio demod: %s\n", a && b && c ? "passed" : "failed");
-  return a && b && c ? 0 : 1;
+  const bool d = pcm_queue_discards_samples_from_previous_watch_generations();
+  std::printf("audio demod: %s\n", a && b && c && d ? "passed" : "failed");
+  return a && b && c && d ? 0 : 1;
 }
