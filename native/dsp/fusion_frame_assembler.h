@@ -168,8 +168,6 @@ class FusionFieldAssembler {
       const double previous_time = _row_times[static_cast<std::size_t>(_next_row - 1)];
       for (int missing = 0; missing < gap; ++missing) {
         const int row_index = _next_row + missing;
-        const std::size_t destination = static_cast<std::size_t>(row_index) *
-                                        static_cast<std::size_t>(_width);
         if (!copy_field_row(static_cast<std::size_t>(_next_row - 1),
                             static_cast<std::size_t>(row_index), _width)) {
           reject(1);
