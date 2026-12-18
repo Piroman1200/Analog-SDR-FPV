@@ -387,64 +387,58 @@ internal class OpticalLatencyOverlay(
     }
 
     /** Update bounded decoder telemetry; never infer a result from telemetry counts alone. */
-    fun updateCapture(json: String) {
+    fun updateCapture(json: String): Int {
         val root = JSONObject(json)
-        val rows = root.optJSONArray("rows")
-        if (rows != null) {
-            for (i in 0 until rows.length()) {
-                val row = rows.optJSONObject(i) ?: continue
-                val key = row.optLong("streamGeneration") to row.optLong("decoderGeneration")
-                if (generation != key) {
-                    // Native code discards a run that spans a source or decoder restart.
-                    generation = key
-                    rowsSeen = 0
-                    synchronizedRows = 0
-                    validPixelRows = 0
-                    timestampedRows = 0
-                    pipelineSamples.clear()
-                }
-                val flags = row.optInt("flags")
-                rowsSeen++
-                if ((flags and 0x04) != 0 && (flags and 0x08) == 0) synchronizedRows++
-                if ((flags and 0x10) != 0) validPixelRows++
-                if ((flags and 0x60) == 0x60) timestampedRows++
-                val pipeline = row.optJSONObject("pipeline")
-                if (pipeline != null) {
-                    val bankSequence = pipeline.optLong("bankSequence")
-                    val bankGeneration = pipeline.optLong("bankGeneration")
-                    val key = "$bankGeneration:$bankSequence"
-                    val callback = pipeline.optLong("bankCallbackNs")
-                    val bankSampleCount = pipeline.optLong("bankSampleCount")
-                    val sampleRateHz = pipeline.optDouble("sampleRateHz", 0.0)
-                    if (hasValidMonotonicTimestamp(callback) && bankSequence > 0L && bankSampleCount > 0L && sampleRateHz > 0.0) {
-                        if (adapterClockGeneration != bankGeneration) {
-                            adapterClockGeneration = bankGeneration
-                            adapterClockSamples.clear()
-                            adapterClockBankKeys.clear()
-                        }
-                        if (adapterClockBankKeys.add(key)) {
-                            adapterClockSamples.add(Triple(
-                                bankSequence.toDouble() * bankSampleCount.toDouble(),
-                                callback.toDouble(), sampleRateHz,
-                            ))
-                            if (adapterClockSamples.size > 256) adapterClockSamples.removeAt(0)
-                            if (adapterClockBankKeys.size > 512) adapterClockBankKeys.remove(adapterClockBankKeys.first())
-                        }
+        val drainedRows = root.optInt("drainedRows", 0).coerceAtLeast(0)
+        if (drainedRows > 0) {
+            val key = root.optLong("streamGeneration") to root.optLong("decoderGeneration")
+            if (generation != key) {
+                generation = key
+                rowsSeen = 0
+                synchronizedRows = 0
+                validPixelRows = 0
+                timestampedRows = 0
+                pipelineSamples.clear()
+                adapterClockSamples.clear()
+                adapterClockBankKeys.clear()
+            }
+            rowsSeen += drainedRows
+            synchronizedRows += root.optInt("syncLockedRows", 0).coerceAtLeast(0)
+            validPixelRows += root.optInt("validPixelRows", 0).coerceAtLeast(0)
+            timestampedRows += root.optInt("timestampedRows", 0).coerceAtLeast(0)
+        }
+        // Native sends one small record per unique emitting bank, not one JSON object per raster
+        // row. The optical analyzer still receives every row directly from the native drain.
+        val banks = root.optJSONArray("banks")
+        if (banks != null) {
+            for (i in 0 until banks.length()) {
+                val pipeline = banks.optJSONObject(i) ?: continue
+                val bankSequence = pipeline.optLong("bankSequence")
+                val bankGeneration = pipeline.optLong("bankGeneration")
+                val key = "$bankGeneration:$bankSequence"
+                val callback = pipeline.optLong("bankCallbackNs")
+                val bankSampleCount = pipeline.optLong("bankSampleCount")
+                val sampleRateHz = pipeline.optDouble("sampleRateHz", 0.0)
+                if (hasValidMonotonicTimestamp(callback) && bankSequence > 0L && bankSampleCount > 0L && sampleRateHz > 0.0) {
+                    if (adapterClockGeneration != bankGeneration) {
+                        adapterClockGeneration = bankGeneration
+                        adapterClockSamples.clear()
+                        adapterClockBankKeys.clear()
                     }
-                    pipelineSamples.add(
-                        bankGeneration = bankGeneration,
-                        bankSequence = bankSequence,
-                        callbackNs = callback,
-                        enqueueNs = pipeline.optLong("bankEnqueueNs"),
-                        dspDequeueNs = pipeline.optLong("dspDequeueNs"),
-                        demodStartNs = pipeline.optLong("demodStartNs"),
-                        demodCompleteNs = pipeline.optLong("demodCompleteNs"),
-                        decodeEnqueueNs = pipeline.optLong("decodeEnqueueNs"),
-                        decodeDequeueNs = pipeline.optLong("decodeDequeueNs"),
-                        decodeStartNs = pipeline.optLong("decodeStartNs"),
-                        lineCallbackNs = pipeline.optLong("lineCallbackNs"),
-                    )
+                    if (adapterClockBankKeys.add(key)) {
+                        adapterClockSamples.add(Triple(bankSequence.toDouble() * bankSampleCount.toDouble(), callback.toDouble(), sampleRateHz))
+                        if (adapterClockSamples.size > 256) adapterClockSamples.removeAt(0)
+                        if (adapterClockBankKeys.size > 512) adapterClockBankKeys.remove(adapterClockBankKeys.first())
+                    }
                 }
+                pipelineSamples.add(
+                    bankGeneration = bankGeneration, bankSequence = bankSequence,
+                    callbackNs = callback, enqueueNs = pipeline.optLong("bankEnqueueNs"),
+                    dspDequeueNs = pipeline.optLong("dspDequeueNs"), demodStartNs = pipeline.optLong("demodStartNs"),
+                    demodCompleteNs = pipeline.optLong("demodCompleteNs"), decodeEnqueueNs = pipeline.optLong("decodeEnqueueNs"),
+                    decodeDequeueNs = pipeline.optLong("decodeDequeueNs"), decodeStartNs = pipeline.optLong("decodeStartNs"),
+                    lineCallbackNs = pipeline.optLong("lineCallbackNs"),
+                )
             }
         }
         val presentations = root.optJSONArray("presentations")
@@ -453,11 +447,7 @@ internal class OpticalLatencyOverlay(
             for (i in 0 until presentations.length()) {
                 val event = presentations.optJSONObject(i) ?: continue
                 if (event.optBoolean("presentFence")) presentFenceCommits++ else commitProxyCommits++
-                val intervals = opticalPresentationIntervals(
-                    event.optLong("requestTimeNs"),
-                    event.optLong("frameTimeNs"),
-                    event.optLong("presentationTimeNs"),
-                ) ?: continue
+                val intervals = opticalPresentationIntervals(event.optLong("requestTimeNs"), event.optLong("frameTimeNs"), event.optLong("presentationTimeNs")) ?: continue
                 requestToVsyncMs.add(intervals.requestToVsyncMs)
                 if (requestToVsyncMs.size > 256) requestToVsyncMs.removeAt(0)
                 vsyncToPresentMs.add(intervals.vsyncToPresentMs)
@@ -470,16 +460,18 @@ internal class OpticalLatencyOverlay(
         val stageSummary = stageNames.mapIndexedNotNull { index, name ->
             pipelineSamples.medianMs(index)?.let { "$name %.2f ms".format(java.util.Locale.US, it) }
         }.joinToString(" · ")
-        captureSummary = "Decoder raster telemetry (all lines, 32 horizontal bins): $rowsSeen rows; " +
+        captureSummary = "Decoder raster telemetry: $rowsSeen decoded lines; " +
             "$synchronizedRows sync-locked; $validPixelRows with valid pixels; " +
-            "$timestampedRows with both decoder timestamps; $dropped decoder drops. " +
+            "$timestampedRows with both decoder timestamps; $dropped decoder queue drops. " +
             "$frameCommits target frame commits ($presentFenceCommits present fences, $commitProxyCommits commit proxies); $presentationDrops commit-queue drops. " +
-            "Host stages (${pipelineSamples.size()} unique banks): ${stageSummary.ifEmpty { "unavailable" }}. " +
+            "Host stages (" + pipelineSamples.size() + " unique emitting banks): " +
+            stageSummary.ifEmpty { "unavailable" } + ". " +
+            "Native optical analysis consumes every drained line; only compact per-bank timing summaries cross JNI. " +
             "Timestamp source is kept consistent within each run; start a bounded run to calculate an optical-loopback estimate."
         val summary = "$instructions\n\n$captureSummary"
         status.post { if (isAttachedToWindow && !resultDisplayed && !target.isRunning) status.text = summary }
+        return drainedRows
     }
-
     private fun adapterClockSummary(): String {
         if (adapterClockSamples.size < 8) {
             return "Adapter sample-clock fit: unavailable (need at least 8 paired bank/host timestamps)."
