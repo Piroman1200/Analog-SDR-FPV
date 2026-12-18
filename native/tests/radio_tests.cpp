@@ -1614,7 +1614,7 @@ int main(int argc, char **argv) {
   diagnostic_metrics_emit_embeddable_json();
   diagnostic_memory_preflight_falls_back_to_system_available_memory();
   diagnostic_raw_capture_clips_exact_sample_boundaries();
-  diagnostic_raw_capture_detects_sample_time_gaps();
+  diagnostic_raw_capture_uses_sequence_timeline_not_callback_jitter();
   diagnostic_raw_capture_reports_sequence_and_generation_gaps();
   diagnostic_sdfp_v2_preserves_packed_sample_words_and_bounds_capacity();
   hdz_gain_follows_the_level();
