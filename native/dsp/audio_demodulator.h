@@ -20,26 +20,27 @@ class AudioPcmQueue {
   static constexpr std::size_t kCapacity = 16384;  // 341 ms at 48 kHz; fixed storage.
 
   // Single producer (radio DSP thread), single consumer (Android AudioTrack thread).
-  void push(std::span<const int16_t> samples, uint64_t epoch) noexcept {
+  void push(std::span<const int16_t> samples, uint64_t epoch, uint64_t source_epoch) noexcept {
     uint32_t head = _head.load(std::memory_order_relaxed);
     const uint32_t tail = _tail.load(std::memory_order_acquire);
     const uint32_t used = head - tail;
     const std::size_t free = used >= kCapacity ? 0 : kCapacity - used;
     const std::size_t count = std::min(samples.size(), free);
     for (std::size_t i = 0; i < count; ++i)
-      _samples[(head + static_cast<uint32_t>(i)) % kCapacity] = Sample{samples[i], epoch};
+      _samples[(head + static_cast<uint32_t>(i)) % kCapacity] = Sample{samples[i], epoch, source_epoch};
     _head.store(head + static_cast<uint32_t>(count), std::memory_order_release);
     if (count != samples.size()) _dropped.fetch_add(samples.size() - count, std::memory_order_relaxed);
   }
 
   // Old watch generations are drained but never played after a mode/configuration change.
-  std::size_t read(std::span<int16_t> output, uint64_t expected_epoch) noexcept {
+  std::size_t read(std::span<int16_t> output, uint64_t expected_epoch, uint64_t expected_source_epoch) noexcept {
     uint32_t tail = _tail.load(std::memory_order_relaxed);
     const uint32_t head = _head.load(std::memory_order_acquire);
     std::size_t written = 0;
     while (tail != head && written < output.size()) {
       const Sample sample = _samples[tail % kCapacity];
-      if (sample.epoch == expected_epoch) output[written++] = sample.value;
+      if (sample.epoch == expected_epoch && sample.source_epoch == expected_source_epoch)
+        output[written++] = sample.value;
       ++tail;
     }
     _tail.store(tail, std::memory_order_release);
@@ -52,6 +53,7 @@ class AudioPcmQueue {
   struct Sample {
     int16_t value = 0;
     uint64_t epoch = 0;
+    uint64_t source_epoch = 0;
   };
   std::array<Sample, kCapacity> _samples{};
   alignas(64) std::atomic<uint32_t> _head{0};
