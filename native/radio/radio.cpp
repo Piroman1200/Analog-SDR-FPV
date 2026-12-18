@@ -1,4 +1,5 @@
 #include "radio.h"
+#include "fusion_work_batch.h"
 
 #include <algorithm>
 #include <chrono>
@@ -1858,7 +1859,8 @@ void Radio::fusion_loop() {
     FusionWork work;
     bool work_gap = false;
     while (_fusionq.pop(work, 0, _stop)) {
-      if (work.context != current) {
+      const bool context_changed = work.context != current;
+      if (context_changed) {
         if (current) current->assembler.reset();
         current = work.context;
         if (current) {
@@ -1867,7 +1869,9 @@ void Radio::fusion_loop() {
           current->assembler.set_diagnostics_enabled(capture_active);
         }
       }
-      work_gap |= work.gap;
+      // A discontinuity is scoped to the context that reported it. Do not carry
+      // an old generation's gap across a later context transition in this batch.
+      work_gap = fusion_work_gap_after_item(work_gap, context_changed, work.gap);
     }
     // Process the current runtime even on a timeout: a lone row becomes eligible for
     // deterministic fallback after max_pair_wait_seconds without needing another block.
