@@ -18,6 +18,7 @@
 #include <deque>
 #include <memory>
 #include <mutex>
+#include <semaphore>
 #include <string>
 #include <string_view>
 #include <thread>
@@ -256,6 +257,7 @@ private:
   void dsp_loop();
   void decode_loop(unsigned path);
   void fusion_loop();
+  void kick_fusion_worker() noexcept;
   void on_bank(const uint8_t *b, size_t n, const wsdr::BankMeta &m);
   // watching: for the carrier being watched (its gain: gain_control.h); as analog, off-centre tuning applies (the
   // hardware centre recomputed for this rate); at 40 MS/s on USB 3 its stream keeps more transfers posted
@@ -429,6 +431,9 @@ private:
   std::thread _decoder, _decoder_b, _fusion_worker;
   DecodeQueue _decq, _decq_b;
   ThreadQueue<FusionWork> _fusionq{128};
+  // Coalesced lock-free wake from completed-row callbacks; the 2 ms timed wait also services fallback deadlines.
+  std::binary_semaphore _fusion_wakeup{0};
+  std::atomic<bool> _fusion_wakeup_pending{false};
   std::atomic<double> _worker_load[3]{};
 
   double _dload = 0;
