@@ -141,6 +141,19 @@ bool characterizes_transitions() {
   const Run noisyPlateau = run(unstable);
   const bool plateau_ok = noisyPlateau.accepted && noisyPlateau.s.first_pixel.latest.valid &&
                           noisyPlateau.s.first_pixel.latest.unstable_plateau;
+  std::cout << "transition diagnostics: PAL=" << slow_ok << " (departure " << m.departure_ms
+            << ", settled " << m.settled_ms << ", contrast " << m.contrast << ", slow " << m.slow_ramp
+            << "), NTSC=" << ntscSlowOk << " (departure " << ntscMetric.departure_ms
+            << ", settled " << ntscMetric.settled_ms << ", slow " << ntscMetric.slow_ramp
+            << "), low-SNR=" << low_ok << " (valid " << low.s.first_pixel.latest.valid
+            << ", flag " << low.s.first_pixel.latest.low_snr << "), flicker=" << flicker_ok
+            << " (valid " << flick.s.first_pixel.latest.valid << ", departure "
+            << flick.s.first_pixel.latest.departure_ms << ", crossings "
+            << flick.s.first_pixel.latest.multiple_crossings << "), unstable=" << plateau_ok
+            << " (valid " << noisyPlateau.s.first_pixel.latest.valid << ", plateau MAD "
+            << noisyPlateau.s.first_pixel.latest.plateau_mad << ", contrast "
+            << noisyPlateau.s.first_pixel.latest.contrast << ", flag "
+            << noisyPlateau.s.first_pixel.latest.unstable_plateau << ")\n";
   std::cout << ((slow_ok && ntscSlowOk && low_ok && flicker_ok && plateau_ok) ? "ok   " : "FAIL ")
             << "PAL/NTSC slow-ramp, low-SNR, flicker and unstable-plateau diagnostics\n";
   return slow_ok && ntscSlowOk && low_ok && flicker_ok && plateau_ok;
