@@ -13,6 +13,11 @@
 
 namespace kp {
 
+// Called while the diagnostics lifecycle mutex is held. close() stores stopping=true
+// before taking that mutex, so a start that acquires it afterwards must be rejected.
+inline bool diagnostic_receiver_accepts_start(bool receiver_open, bool stopping) noexcept {
+  return receiver_open && !stopping;
+}
 
 // Return a conservative allocation budget. UINT64_MAX means a process-scoped
 // limit is unavailable/unbounded; in that case system_available is still a useful
