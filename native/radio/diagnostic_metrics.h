@@ -155,22 +155,6 @@ struct ReceiverSampleTimeline {
   }
 };
 
-// BankMeta.end_us is quantized by the receiver's 0.2 us hardware timestamp ticks.
-// Use a 1 us tolerance to avoid reporting timestamp quantization as a sample discontinuity.
-inline bool diagnostic_sample_times_contiguous(
-    int64_t previous_last_ns, int64_t previous_period_ns,
-    int64_t next_first_ns, int64_t next_period_ns) noexcept {
-  if (previous_period_ns <= 0 || next_period_ns <= 0 ||
-      previous_last_ns > std::numeric_limits<int64_t>::max() - previous_period_ns)
-    return false;
-  const int64_t expected = previous_last_ns + previous_period_ns;
-  constexpr int64_t tolerance = 1'000;
-  const uint64_t delta = next_first_ns >= expected
-      ? static_cast<uint64_t>(next_first_ns) - static_cast<uint64_t>(expected)
-      : static_cast<uint64_t>(expected) - static_cast<uint64_t>(next_first_ns);
-  return delta <= static_cast<uint64_t>(tolerance);
-}
-
 // Convert a callback-observed bank end timestamp into the receiver's sample timeline.
 // The first bank anchors the stream; contiguous banks advance by the previous bank's
 // sample count, independent of host USB callback scheduling jitter. Sequence holes remain

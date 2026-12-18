@@ -8,6 +8,10 @@
 #include <complex>
 #include <cstdint>
 #include <cstdio>
+#include <bit>
+#include <string>
+#include <iterator>
+#include <fstream>
 #include <cstring>
 #include <memory>
 #include <random>
@@ -16,6 +20,7 @@
 #include "decoder_tests.h"
 #include "diagnostic_metrics.h"
 #include "fusion_line_runtime.h"
+#include "fusion_frame_assembler.h"
 
 namespace {
 using kp::cf;
@@ -275,12 +280,226 @@ bool replay_standard(const Tv &tv) {
   }
   return ok;
 }
+
+uint16_t zip_u16(const uint8_t *p) {
+  return static_cast<uint16_t>(p[0]) |
+         static_cast<uint16_t>(static_cast<uint16_t>(p[1]) << 8);
+}
+uint32_t zip_u32(const uint8_t *p) {
+  return static_cast<uint32_t>(p[0]) |
+         (static_cast<uint32_t>(p[1]) << 8) |
+         (static_cast<uint32_t>(p[2]) << 16) |
+         (static_cast<uint32_t>(p[3]) << 24);
+}
+uint64_t zip_u64(const uint8_t *p) {
+  uint64_t value = 0;
+  for (unsigned i = 0; i < 8; ++i) value |= static_cast<uint64_t>(p[i]) << (8 * i);
+  return value;
+}
+double zip_f64(const uint8_t *p) {
+  return std::bit_cast<double>(zip_u64(p));
+}
+int64_t zip_i64(const uint8_t *p) {
+  return std::bit_cast<int64_t>(zip_u64(p));
+}
+
+std::vector<uint8_t> read_stored_zip_entry(const char *path, const char *wanted) {
+  std::ifstream input(path, std::ios::binary);
+  if (!input) return {};
+  const std::vector<uint8_t> archive((std::istreambuf_iterator<char>(input)), {});
+  if (archive.size() < 22) return {};
+  const size_t search_start = archive.size() > 65557 ? archive.size() - 65557 : 0;
+  size_t eocd = archive.size();
+  for (size_t pos = archive.size() - 22;; --pos) {
+    if (zip_u32(archive.data() + pos) == 0x06054b50u) { eocd = pos; break; }
+    if (pos == search_start) break;
+  }
+  if (eocd == archive.size()) return {};
+  const uint16_t entries = zip_u16(archive.data() + eocd + 10);
+  size_t pos = zip_u32(archive.data() + eocd + 16);
+  for (uint16_t i = 0; i < entries; ++i) {
+    if (pos > archive.size() || archive.size() - pos < 46 ||
+        zip_u32(archive.data() + pos) != 0x02014b50u) return {};
+    const uint16_t method = zip_u16(archive.data() + pos + 10);
+    const uint32_t compressed = zip_u32(archive.data() + pos + 20);
+    const uint32_t uncompressed = zip_u32(archive.data() + pos + 24);
+    const uint16_t name_len = zip_u16(archive.data() + pos + 28);
+    const uint16_t extra_len = zip_u16(archive.data() + pos + 30);
+    const uint16_t comment_len = zip_u16(archive.data() + pos + 32);
+    const uint32_t local_offset = zip_u32(archive.data() + pos + 42);
+    if (static_cast<size_t>(name_len) > archive.size() - pos - 46) return {};
+    const std::string name(reinterpret_cast<const char *>(archive.data() + pos + 46), name_len);
+    if (name == wanted) {
+      if (method != 0 || compressed != uncompressed ||
+          local_offset > archive.size() || archive.size() - local_offset < 30 ||
+          zip_u32(archive.data() + local_offset) != 0x04034b50u) return {};
+      const size_t data_offset = static_cast<size_t>(local_offset) + 30 +
+          zip_u16(archive.data() + local_offset + 26) +
+          zip_u16(archive.data() + local_offset + 28);
+      if (data_offset > archive.size() || uncompressed > archive.size() - data_offset) return {};
+      return std::vector<uint8_t>(archive.begin() + static_cast<std::ptrdiff_t>(data_offset),
+                                  archive.begin() + static_cast<std::ptrdiff_t>(data_offset + uncompressed));
+    }
+    const size_t advance = 46u + name_len + extra_len + comment_len;
+    if (advance > archive.size() - pos) return {};
+    pos += advance;
+  }
+  return {};
+}
+
+bool replay_diagnostic_capture() {
+#ifndef FPVDROID_CAPTURE_FIXTURE
+  std::fprintf(stderr, "capture replay fixture path was not configured\n");
+  return false;
+#else
+  const auto raw = read_stored_zip_entry(FPVDROID_CAPTURE_FIXTURE, "dongle-output.bin");
+  if (raw.empty()) {
+    std::fprintf(stderr, "could not extract stored dongle-output.bin from diagnostic ZIP\n");
+    return false;
+  }
+
+  kp::fusion::FusionRuntimeConfig config{};
+  config.quality.require_colour = false;
+  kp::fusion::FusionLineRuntime runtime({}, config);
+  kp::fusion::FusionFieldAssembler assembler;
+  assembler.prepare(DecoderOpts{}.width);
+  assembler.set_max_gap_rows(32);
+  std::array<uint32_t, kp::kFusionLineMaxWidth> output{};
+  size_t lines_a = 0, lines_b = 0, fused = 0, fallback = 0, batches = 0;
+  bool bad_frame = false;
+  double arrival_a = 0.0, arrival_b = 0.0;
+  kp::FrameSink frame_sink = [&](const kp::Frame &frame) {
+    ++batches;
+    if (frame.y0 < 0 || frame.y1 <= frame.y0 || frame.y1 > 576) bad_frame = true;
+  };
+
+  kp::ReceiverSampleTimeline timeline;
+  std::unique_ptr<FrontEnd> fe_a, fe_b;
+  uint32_t stream_generation = 0;
+  uint64_t previous_sequence = 0;
+  uint64_t previous_samples = 0;
+  double sample_rate = 0.0;
+  size_t offset = 0, records = 0, replayed = 0;
+  while (offset < raw.size()) {
+    if (raw.size() - offset < 64 || std::memcmp(raw.data() + offset, "SDFP", 4) != 0 ||
+        zip_u16(raw.data() + offset + 4) != 2 || zip_u16(raw.data() + offset + 6) != 64) {
+      std::fprintf(stderr, "invalid SDFP v2 record at byte %zu\n", offset);
+      return false;
+    }
+    const uint32_t payload_bytes = zip_u32(raw.data() + offset + 8);
+    const uint32_t generation = zip_u32(raw.data() + offset + 12);
+    const uint64_t sequence = zip_u64(raw.data() + offset + 16);
+    const int64_t first_sample_ns = zip_i64(raw.data() + offset + 24);
+    const double fs = zip_f64(raw.data() + offset + 32);
+    const double shift_hz = zip_f64(raw.data() + offset + 48);
+    if (payload_bytes % 8 != 0 || payload_bytes > raw.size() - offset - 64 ||
+        !std::isfinite(fs) || fs <= 0.0) {
+      std::fprintf(stderr, "invalid SDFP payload metadata at record %zu\n", records);
+      return false;
+    }
+    ++records;
+    const size_t sample_count = payload_bytes / 8;
+    const uint8_t *payload = raw.data() + offset + 64;
+    offset += 64 + payload_bytes;
+
+    // The trigger clipped the first banks. Start at the first complete receiver bank,
+    // then reconstruct the sample timeline from sequence and sample count, as live code does.
+    if (!fe_a) {
+      if (sample_count != 8192) continue;
+      stream_generation = generation;
+      sample_rate = fs;
+      const double centre_shift = shift_hz;
+      fe_a = std::make_unique<FrontEnd>(
+          sample_rate, centre_shift, [](const Frame &) {}, DecoderOpts{}, PictureOpts{},
+          [&](const CompletedLine &line) {
+            ++lines_a;
+            arrival_a += 0.000005;
+            if (!runtime.push_a(line, arrival_a)) bad_frame = true;
+          }, LineSinkIdentity{stream_generation, 1, true});
+      fe_b = std::make_unique<FrontEnd>(
+          sample_rate, centre_shift, [](const Frame &) {}, DecoderOpts{}, PictureOpts{},
+          [&](const CompletedLine &line) {
+            ++lines_b;
+            arrival_b += 0.000005;
+            if (!runtime.push_b(line, arrival_b)) bad_frame = true;
+          }, LineSinkIdentity{stream_generation, 2, true});
+    }
+    if (generation != stream_generation || std::abs(fs - sample_rate) > 1.0 ||
+        (replayed != 0 && sequence != previous_sequence + 1)) {
+      std::fprintf(stderr, "capture generation/rate/sequence changed during replay\n");
+      return false;
+    }
+
+    const int64_t observed_last_ns = first_sample_ns + static_cast<int64_t>(
+        std::llround(static_cast<double>(sample_count - 1) * 1e9 / fs));
+    bool contiguous = false;
+    const int64_t normalized_last_ns = kp::normalize_bank_last_sample_ns(
+        timeline, observed_last_ns, generation, sequence, sample_count, fs, contiguous);
+    if (replayed != 0 && !contiguous) {
+      std::fprintf(stderr, "capture sample timeline unexpectedly lost contiguity\n");
+      return false;
+    }
+    const double t_end = static_cast<double>(normalized_last_ns) * 1e-9;
+    arrival_a = t_end + 0.002;
+    arrival_b = t_end + 0.002;
+    std::vector<cf> iq_a(sample_count), iq_b(sample_count);
+    for (size_t i = 0; i < sample_count; ++i) {
+      const uint64_t word = zip_u64(payload + i * 8);
+      iq_a[i] = cf(static_cast<float>(signed_12(word)),
+                   static_cast<float>(signed_12(word >> 12)));
+      iq_b[i] = cf(static_cast<float>(signed_12(word >> 24)),
+                   static_cast<float>(signed_12(word >> 36)));
+    }
+    std::vector<float> demod_a, demod_b;
+    fe_a->demod(iq_a.data(), iq_a.size(), demod_a);
+    fe_b->demod(iq_b.data(), iq_b.size(), demod_b);
+    fe_a->decode(demod_a, t_end);
+    fe_b->decode(demod_b, t_end);
+
+    const double process_now = t_end + 0.004;
+    for (int drain = 0; drain < 32; ++drain) {
+      const auto result = runtime.process(process_now, output);
+      if (result.output == kp::fusion::FusionRuntimeOutput::None) break;
+      if (result.output == kp::fusion::FusionRuntimeOutput::Fused) ++fused;
+      else if (result.output == kp::fusion::FusionRuntimeOutput::SingleA ||
+               result.output == kp::fusion::FusionRuntimeOutput::SingleB) ++fallback;
+      if (!assembler.push(result, std::span<const uint32_t>(output.data(), output.size()),
+                          frame_sink, true, true)) bad_frame = true;
+    }
+    previous_sequence = sequence;
+    previous_samples = sample_count;
+    ++replayed;
+  }
+
+  const auto &assembly = assembler.diagnostics();
+  const auto &fusion = runtime.diagnostics();
+  std::fprintf(stderr,
+      "device capture replay: records=%zu replayed=%zu A-lines=%zu B-lines=%zu fused=%zu fallback=%zu "
+      "assembled=%llu batches=%zu fields=%llu row-order-rejects=%llu pair-rejects=%llu\n",
+      records, replayed, lines_a, lines_b, fused, fallback,
+      static_cast<unsigned long long>(assembly.accepted_rows), batches,
+      static_cast<unsigned long long>(assembly.completed_fields),
+      static_cast<unsigned long long>(assembly.row_order_rejections),
+      static_cast<unsigned long long>(fusion.pair_rejections));
+  const bool ok =
+      check(replayed > 100, "device capture contains enough complete receiver banks") &&
+      check(lines_a > 0 && lines_b > 0, "both real receiver paths decode completed video rows") &&
+      check(fused > 0 && fusion.fused_rows > 0, "real two-path IQ produces fused rows") &&
+      check(assembly.accepted_rows > 0 && assembly.published_batches > 0,
+            "real fused rows assemble into display strips") &&
+      check(assembly.row_order_rejections == 0, "real capture has no fused field row-order discontinuities") &&
+      check(!bad_frame, "real capture replay has valid frame geometry and accepted queues");
+  return ok;
+#endif
+}
+
 }  // namespace
 
 int main() {
   const bool ntsc = replay_standard(kNtscTv);
   const bool pal = replay_standard(kPalTv);
   if (!ntsc || !pal) return 1;
-  std::puts("Independent dual-IQ fusion replay passed");
+  if (!replay_diagnostic_capture()) return 1;
+  std::puts("Synthetic and device-capture dual-IQ fusion replay passed");
   return 0;
 }
