@@ -430,6 +430,22 @@ bool pal_max_width_rows_copy_full_2880_byte_rows() {
                "maximum-width PAL field copies and publishes within prepared capacities");
 }
 
+
+bool assembler_rejects_an_input_span_shorter_than_the_reported_width() {
+  kp::fusion::FusionFieldAssembler assembler;
+  assembler.prepare(4);
+  std::array<uint32_t, 3> short_row{};
+  auto input = row(0);
+  input.width = 4;
+  kp::FrameSink sink = [](const kp::Frame &) {};
+  if (!check(!assembler.push(input, std::span<const uint32_t>(short_row), sink),
+             "reject an input span shorter than the declared row width")) return false;
+  const auto &diag = assembler.diagnostics();
+  return check(diag.invalid_rows == 1 && diag.rejected_rows == 1 &&
+               diag.waiting_for_row_zero && assembler.next_row() == 0,
+               "short input is rejected before the row copy begins");
+}
+
 bool duplicate_and_backwards_rows_still_require_a_clean_boundary() {
   kp::fusion::FusionFieldAssembler assembler;
   assembler.prepare(4);
@@ -468,6 +484,7 @@ int main() {
       !gap_above_threshold_still_aborts() ||
       !live_gap_limit_fills_32_rows_but_rejects_larger_gaps() ||
       !pal_field_completes_with_nine_percent_missing_rows() ||
+      !assembler_rejects_an_input_span_shorter_than_the_reported_width() ||
       !duplicate_and_backwards_rows_still_require_a_clean_boundary() ||
       !pal_max_width_rows_copy_full_2880_byte_rows()) return 1;
   std::cout << "Fusion frame assembler tests passed\n";
