@@ -69,14 +69,10 @@ class AudioPlayback(
                         }
                         AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> {
                             hasAudioFocus = false
-                            try { track?.pause() } catch (_: Throwable) {}
-                            try { track?.flush() } catch (_: Throwable) {}
                         }
                         AudioManager.AUDIOFOCUS_LOSS -> {
                             hasAudioFocus = false
                             running = false
-                            track?.pause()
-                            track?.flush()
                         }
                     }
                 }
@@ -137,7 +133,7 @@ class AudioPlayback(
                     playing = true
                 }
                 var offset = 0
-                while (running && offset < count) {
+                while (running && hasAudioFocus && offset < count) {
                     val written = output.write(pcm, offset, count - offset, AudioTrack.WRITE_BLOCKING)
                     check(written > 0) { "AudioTrack.write failed: $written" }
                     offset += written
