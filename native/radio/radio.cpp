@@ -1957,9 +1957,8 @@ void Radio::fusion_loop() {
           if (total != 0) {
             const double a_percent = static_cast<double>(contribution.window_a_pixels) /
                                      static_cast<double>(total);
-            if (a_percent >= 0.55) _fusion_audio_source.store(0, std::memory_order_release);
-            else if (a_percent <= 0.45) _fusion_audio_source.store(1, std::memory_order_release);
-            // Within the 45–55% dead band, retain the previous source to prevent chatter.
+            if (a_percent >= 0.5) _fusion_audio_source.store(0, std::memory_order_release);
+            else _fusion_audio_source.store(1, std::memory_order_release);
           }
         }
         const PictureOpts picture = _picture.load(std::memory_order_relaxed);
