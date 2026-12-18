@@ -1803,7 +1803,7 @@ void Radio::decode_loop(unsigned path) {
 }
 
 void Radio::kick_fusion_worker() noexcept {
-  // A single semaphore token represents any number of queued rows. Decoder callbacks do
+  // A semaphore token represents pending work; an atomic flag coalesces the common case. Decoder callbacks do
   // not take the fusion work-queue mutex or perform fusion work themselves.
   if (!_fusion_wakeup_pending.exchange(true, std::memory_order_acq_rel))
     _fusion_wakeup.release();
@@ -1848,7 +1848,7 @@ void Radio::fusion_loop() {
       }
     }
     diagnostic_was_active = diagnostic_active_now;
-    // Row callbacks signal this binary semaphore without taking the ThreadQueue mutex.
+    // Row callbacks signal this coalesced semaphore without taking the ThreadQueue mutex.
     // The short timed wait also bounds single-source fallback deadline overshoot and lets
     // shutdown make progress even when no further decoder rows arrive.
     _fusion_wakeup.try_acquire_for(current && current->active.load(std::memory_order_acquire)
