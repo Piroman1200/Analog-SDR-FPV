@@ -404,6 +404,32 @@ bool pal_field_completes_with_nine_percent_missing_rows() {
 }
 
 
+bool pal_max_width_rows_copy_full_2880_byte_rows() {
+  constexpr int width = 720;
+  kp::fusion::FusionFieldAssembler assembler;
+  assembler.prepare(width);
+  std::vector<uint32_t> pixels(static_cast<size_t>(width), 0xff123456u);
+  int calls = 0;
+  int observed_width = 0;
+  kp::FrameSink sink = [&](const kp::Frame &frame) {
+    ++calls;
+    observed_width = frame.width;
+    const auto *output = reinterpret_cast<const uint32_t *>(frame.data);
+    if (output[0] != 0xff123456u ||
+        output[static_cast<size_t>(width) * 575u + width - 1] != 0xff123456u)
+      observed_width = -1;
+  };
+  for (int i = 0; i < 288; ++i) {
+    auto input = row(i, true);
+    input.width = width;
+    if (!check(assembler.push(input, pixels.data(), sink, false),
+               "accept full-width PAL row (2,880-byte copy)")) return false;
+  }
+  return check(calls == 1 && observed_width == width &&
+               assembler.diagnostics().completed_fields == 1,
+               "maximum-width PAL field copies and publishes within prepared capacities");
+}
+
 bool duplicate_and_backwards_rows_still_require_a_clean_boundary() {
   kp::fusion::FusionFieldAssembler assembler;
   assembler.prepare(4);
@@ -442,7 +468,8 @@ int main() {
       !gap_above_threshold_still_aborts() ||
       !live_gap_limit_fills_32_rows_but_rejects_larger_gaps() ||
       !pal_field_completes_with_nine_percent_missing_rows() ||
-      !duplicate_and_backwards_rows_still_require_a_clean_boundary()) return 1;
+      !duplicate_and_backwards_rows_still_require_a_clean_boundary() ||
+      !pal_max_width_rows_copy_full_2880_byte_rows()) return 1;
   std::cout << "Fusion frame assembler tests passed\n";
   return 0;
 }
