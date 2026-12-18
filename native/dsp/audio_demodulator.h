@@ -277,7 +277,7 @@ class AudioDemodulator {
     const double variance = std::max(0.0, _gate_square_sum / static_cast<double>(_gate_count) - mean * mean);
     const double coefficient_of_variation = mean > 1e-12 ? std::sqrt(variance) / mean : 1.0;
     // A real sound subcarrier is a narrow, nearly constant-envelope FM carrier. Broadband video/noise is not.
-    _gate_open = mean >= 0.003 && coefficient_of_variation < (_gate_open ? 0.65 : 0.45);
+    _gate_open = mean >= 0.003 && coefficient_of_variation < (_gate_open ? 0.48 : 0.40);
     _gate_sum = _gate_square_sum = 0.0;
     _gate_count = 0;
   }
