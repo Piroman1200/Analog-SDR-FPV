@@ -165,7 +165,8 @@ public:
   std::size_t read_audio(int16_t *output, std::size_t capacity) noexcept {
     if (!output || capacity == 0 || !_audio_enabled.load(std::memory_order_acquire)) return 0;
     const uint64_t epoch = _audio_epoch.load(std::memory_order_acquire);
-    return _audio_pcm.read(std::span<int16_t>(output, capacity), epoch);
+    const uint64_t source_epoch = _audio_source_epoch.load(std::memory_order_acquire);
+    return _audio_pcm.read(std::span<int16_t>(output, capacity), epoch, source_epoch);
   }
   uint64_t audio_dropped_samples() const noexcept { return _audio_pcm.dropped_samples(); }
   // HDZero's OSD, drawn into its pictures (osd_draw.h): the font (0xAARRGGBB pixels, w x h; false: too small), and
@@ -315,7 +316,8 @@ private:
   void demod_for_fusion_decoders(bool gap, const Bank &bank);
   void audio_loop();
   void kick_audio_worker() noexcept;
-  void process_audio(const std::vector<float> &discriminator, int source);
+  void process_audio(const std::vector<float> &discriminator, int source,
+                     uint64_t audio_epoch, uint64_t source_epoch);
   void update_fusion_audio_source(int source) noexcept;
 
   // the steps of a scan or a sweep (_steps), each a retune
@@ -495,7 +497,7 @@ private:
   std::atomic<uint64_t> _audio_epoch{0}, _audio_source_epoch{0};
   std::atomic<double> _audio_subcarrier_hz{AudioDemodulator::kDefaultSubcarrierHz};
   std::atomic<int> _fusion_audio_source{0};  // 0=A, 1=B; selected from actual Fusion output contribution.
-  uint64_t _audio_seen_epoch = ~0ull;         // Audio-worker-owned generation.
+  uint64_t _audio_seen_epoch = ~0ull, _audio_seen_source_epoch = ~0ull;  // Audio-worker-owned generations.
   int _audio_last_source = -1;                // Audio-worker-owned source identity.
   int16_t _audio_last_pcm = 0;
   bool _iqb_fresh = false;    // _iqb is this bank's
