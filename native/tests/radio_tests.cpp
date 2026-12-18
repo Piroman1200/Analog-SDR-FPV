@@ -1457,12 +1457,41 @@ static void diagnostic_raw_capture_reports_sequence_and_generation_gaps() {
   CHECK(regressed.discontinuity && regressed.missing == 1);
 }
 
-static void diagnostic_raw_capture_detects_sample_time_gaps() {
-  CHECK(diagnostic_sample_times_contiguous(100, 25, 125, 25));
-  CHECK(diagnostic_sample_times_contiguous(100, 25, 150, 25)); // one-sample delta is below hardware timestamp resolution
-  CHECK(!diagnostic_sample_times_contiguous(100, 25, 1150, 25)); // >1 us discontinuity
-  CHECK(!diagnostic_sample_times_contiguous(100, 25, 1126, 25)); // duplicate/overlap
-  CHECK(!diagnostic_sample_times_contiguous(100, 0, 125, 25));  // unknown prior period
+static void diagnostic_raw_capture_uses_sequence_timeline_not_callback_jitter() {
+  constexpr uint64_t bank_samples = 8192;
+  constexpr double sample_rate = 40'000'000.0;
+  constexpr int64_t bank_duration_ns = 204'800;
+  DiagnosticSampleTimeline timeline;
+  bool contiguous = false;
+
+  // The first bank anchors the stream to the adapter-derived timestamp.
+  const int64_t first = timeline.normalize_first_sample_ns(
+      1'000'000, 3, 100, bank_samples, sample_rate, contiguous);
+  CHECK(first == 1'000'000);
+  CHECK(!contiguous);
+  timeline.commit(3, 100, bank_samples, sample_rate, first);
+
+  // Simulate 30 us of host USB callback scheduling jitter. The IQ bank is still
+  // the next sequence, so its timestamp must remain exactly one bank after the anchor.
+  const int64_t jittered = timeline.normalize_first_sample_ns(
+      1'234'800, 3, 101, bank_samples, sample_rate, contiguous);
+  CHECK(contiguous);
+  CHECK(jittered == first + bank_duration_ns);
+  timeline.commit(3, 101, bank_samples, sample_rate, jittered);
+
+  // A real sequence hole advances the sample timeline over the missing banks.
+  const int64_t after_gap = timeline.normalize_first_sample_ns(
+      1'300'000, 3, 104, bank_samples, sample_rate, contiguous);
+  CHECK(!contiguous);
+  CHECK(after_gap == jittered + 3 * bank_duration_ns);
+
+  // A stream-generation change re-anchors the clock; sequence/generation
+  // discontinuity accounting remains responsible for marking the capture incomplete.
+  const int64_t restarted = timeline.normalize_first_sample_ns(
+      2'000'000, 4, 0, bank_samples, sample_rate, contiguous);
+  CHECK(!contiguous);
+  CHECK(restarted == 2'000'000);
+
   CHECK(diagnostic_raw_bank_size_valid(64 * 1024, 8192, 8));
   CHECK(!diagnostic_raw_bank_size_valid(64 * 1024 - 8, 8192, 8));
 }
