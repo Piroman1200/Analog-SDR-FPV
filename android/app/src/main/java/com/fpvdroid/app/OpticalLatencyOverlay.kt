@@ -70,6 +70,8 @@ internal class OpticalLatencyOverlay(
     private val requestToVsyncMs = ArrayList<Double>()
     private val vsyncToPresentMs = ArrayList<Double>()
     private var presentationDrops = 0L
+    private var lastReportedDropped = -1L
+    private var lastReportedPresentationDrops = -1L
     // One timing sample per emitting bank, not per decoded row; aggregation is independently unit-tested.
     private val pipelineSamples = OpticalPipelineAccumulator()
     private val adapterClockSamples = ArrayList<Triple<Double, Double, Double>>() // cumulative sample index, host ns, nominal sample rate
@@ -390,6 +392,18 @@ internal class OpticalLatencyOverlay(
     fun updateCapture(json: String): Int {
         val root = JSONObject(json)
         val drainedRows = root.optInt("drainedRows", 0).coerceAtLeast(0)
+        val banks = root.optJSONArray("banks")
+        val presentations = root.optJSONArray("presentations")
+        val dropped = root.optLong("dropped")
+        val currentPresentationDrops = root.optLong("presentationDrops")
+        // The polling worker may run immediately after a full batch. Once caught up, avoid
+        // rebuilding the summary and posting an unchanged TextView update on every idle poll.
+        if (!opticalTelemetryHasUpdates(
+                drainedRows, banks?.length() ?: 0, presentations?.length() ?: 0,
+                dropped, lastReportedDropped, currentPresentationDrops, lastReportedPresentationDrops,
+            )) return 0
+        lastReportedDropped = dropped
+        lastReportedPresentationDrops = currentPresentationDrops
         if (drainedRows > 0) {
             val key = root.optLong("streamGeneration") to root.optLong("decoderGeneration")
             if (generation != key) {
