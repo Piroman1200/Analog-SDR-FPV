@@ -480,16 +480,21 @@ bool pal_max_width_smooth_deinterlace_stays_inside_preallocated_frame() {
   std::vector<uint32_t> pixels(static_cast<size_t>(width));
   int calls = 0;
   bool valid = true;
+  int final_y0 = -1, final_y1 = -1;
   kp::FrameSink sink = [&](const kp::Frame &frame) {
     ++calls;
     valid = valid && frame.width == width && frame.height == height &&
-            frame.y0 == 513 && frame.y1 == height;
-    const auto *out = reinterpret_cast<const uint32_t *>(frame.data);
-    // Inspect both ends of the final PAL strip and the final row. This exercises the
-    // 16-byte SIMD stores and the scalar edge paths at the maximum supported width.
-    valid = valid && out[static_cast<size_t>(frame.y0) * width] != 0 &&
-            out[static_cast<size_t>(height - 1) * width] != 0 &&
-            out[static_cast<size_t>(height) * width - 1] != 0;
+            frame.y0 >= 0 && frame.y1 > frame.y0 && frame.y1 <= height;
+    if (frame.y1 == height) {
+      final_y0 = frame.y0;
+      final_y1 = frame.y1;
+      const auto *out = reinterpret_cast<const uint32_t *>(frame.data);
+      // Inspect both ends of the final PAL strip and the final row. This exercises the
+      // 16-byte SIMD stores and the scalar edge paths at the maximum supported width.
+      valid = valid && out[static_cast<size_t>(frame.y0) * width] != 0 &&
+              out[static_cast<size_t>(height - 1) * width] != 0 &&
+              out[static_cast<size_t>(height) * width - 1] != 0;
+    }
   };
 
   for (int row_index = 0; row_index < 288; ++row_index) {
@@ -504,7 +509,8 @@ bool pal_max_width_smooth_deinterlace_stays_inside_preallocated_frame() {
     if (!check(assembler.push(input, std::span<const uint32_t>(pixels), sink, true, true),
                "accept maximum-width PAL row with smooth deinterlacing")) return false;
   }
-  return check(calls == 9 && valid && assembler.diagnostics().completed_fields == 1,
+  return check(calls == 9 && valid && final_y0 == 513 && final_y1 == height &&
+               assembler.diagnostics().completed_fields == 1,
                "smooth PAL deinterlacing writes every strip through the final 720x576 pixel");
 }
 
