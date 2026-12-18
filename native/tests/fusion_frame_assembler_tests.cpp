@@ -469,6 +469,90 @@ bool duplicate_and_backwards_rows_still_require_a_clean_boundary() {
                "duplicate/backwards rows remain strict while clean recovery is allowed");
 }
 
+
+bool reset_reuse_and_standard_switch_keep_all_row_ranges_bounded() {
+  constexpr int width = 720;
+  kp::fusion::FusionFieldAssembler assembler;
+  assembler.prepare(width);
+  std::vector<uint32_t> pixels(static_cast<size_t>(width), 0xffabcdefu);
+  int calls = 0;
+  int last_width = 0, last_height = 0;
+  kp::FrameSink sink = [&](const kp::Frame &frame) {
+    ++calls;
+    last_width = frame.width;
+    last_height = frame.height;
+    const auto *out = reinterpret_cast<const uint32_t *>(frame.data);
+    if (out[0] != 0xffabcdefu ||
+        out[static_cast<size_t>(frame.width) * frame.height - 1] != 0xffabcdefu)
+      last_width = -1;
+  };
+
+  // Abort a partially assembled PAL field, then reuse the same preallocated storage
+  // for NTSC and PAL. No prepare()/resize() is allowed on the producer hot path.
+  for (int i = 0; i < 17; ++i) {
+    auto input = row(i, true);
+    input.width = width;
+    if (!check(assembler.push(input, std::span<const uint32_t>(pixels), sink, false),
+               "accept partial maximum-width PAL field before reset")) return false;
+  }
+  assembler.reset();
+  if (!check(assembler.next_row() == 0 && assembler.diagnostics().waiting_for_row_zero,
+             "reset clears the partial field and requires a clean boundary")) return false;
+
+  auto first_ntsc = row(0, false, 8);
+  first_ntsc.width = width;
+  if (!check(assembler.push(first_ntsc, std::span<const uint32_t>(pixels), sink, false),
+             "restart at NTSC row zero using existing maximum-size buffers")) return false;
+  for (int i = 1; i < 242; ++i) {
+    auto input = row(i, false, 8);
+    input.width = width;
+    if (!check(assembler.push(input, std::span<const uint32_t>(pixels), sink, false),
+               "complete NTSC field after reset")) return false;
+  }
+  if (!check(calls == 1 && last_width == width && last_height == 484,
+             "NTSC frame stays within the prepared 720x576 allocation")) return false;
+
+  for (int i = 0; i < 288; ++i) {
+    auto input = row(i, true, 9);
+    input.width = width;
+    if (!check(assembler.push(input, std::span<const uint32_t>(pixels), sink, false),
+               "complete PAL field after NTSC reuse")) return false;
+  }
+  return check(calls == 2 && last_width == width && last_height == 576 &&
+               assembler.diagnostics().completed_fields == 2,
+               "PAL reuse reaches the final pixel without exceeding prepared capacity");
+}
+
+bool rejects_width_and_row_boundaries_before_copy() {
+  kp::fusion::FusionFieldAssembler assembler;
+  assembler.prepare(720);
+  std::array<uint32_t, 720> pixels{};
+  kp::FrameSink sink = [](const kp::Frame &) {};
+
+  auto invalid_width = row(0);
+  invalid_width.width = 721;
+  if (!check(!assembler.push(invalid_width, std::span<const uint32_t>(pixels), sink),
+             "reject width above the configured maximum")) return false;
+
+  auto invalid_row = row(242);
+  if (!check(!assembler.push(invalid_row, std::span<const uint32_t>(pixels), sink),
+             "reject NTSC row equal to the field height")) return false;
+
+  auto invalid_pal_row = row(288, true);
+  if (!check(!assembler.push(invalid_pal_row, std::span<const uint32_t>(pixels), sink),
+             "reject PAL row equal to the field height")) return false;
+
+  auto short_source = row(0);
+  short_source.width = 720;
+  if (!check(!assembler.push(short_source, std::span<const uint32_t>(pixels.data(), 719), sink),
+             "reject a source span one pixel short of a full row")) return false;
+
+  const auto &d = assembler.diagnostics();
+  return check(d.invalid_rows == 4 && d.rejected_rows == 4 &&
+               d.waiting_for_row_zero && assembler.next_row() == 0,
+               "all malformed boundaries are rejected before changing assembler row state");
+}
+
 }  // namespace
 
 int main() {
@@ -487,7 +571,7 @@ int main() {
       !pal_field_completes_with_nine_percent_missing_rows() ||
       !assembler_rejects_an_input_span_shorter_than_the_reported_width() ||
       !duplicate_and_backwards_rows_still_require_a_clean_boundary() ||
-      !pal_max_width_rows_copy_full_2880_byte_rows()) return 1;
+      !pal_max_width_rows_copy_full_2880_byte_rows() ||\n      !reset_reuse_and_standard_switch_keep_all_row_ranges_bounded() ||\n      !rejects_width_and_row_boundaries_before_copy()) return 1;
   std::cout << "Fusion frame assembler tests passed\n";
   return 0;
 }
