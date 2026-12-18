@@ -144,7 +144,11 @@ public:
   // Takes effect on the next bank, without retuning. Off by default.
   void set_diversity(Diversity d) {
     const Diversity previous = _diversity.exchange(d, std::memory_order_acq_rel);
-    if (previous != d) _fusion_init_failed.store(false, std::memory_order_release);
+    if (previous != d) {
+      _fusion_init_failed.store(false, std::memory_order_release);
+      update_fusion_audio_source(0);
+      _audio_epoch.fetch_add(1, std::memory_order_acq_rel);
+    }
   }
 
   // Optional analog sound-subcarrier reception. Disabled means no audio DSP work.
@@ -309,7 +313,10 @@ private:
   void note_combiner(double fs, int64_t t_ms);
   void demod_for_decoder(bool gap, const Bank &bank);
   void demod_for_fusion_decoders(bool gap, const Bank &bank);
+  void audio_loop();
+  void kick_audio_worker() noexcept;
   void process_audio(const std::vector<float> &discriminator, int source);
+  void update_fusion_audio_source(int source) noexcept;
 
   // the steps of a scan or a sweep (_steps), each a retune
   void start_steps(std::vector<double> plan);
@@ -450,8 +457,11 @@ private:
     std::shared_ptr<FusionDecodeContext> context;
     bool gap = false;
   };
-  std::thread _decoder, _decoder_b, _fusion_worker;
+  std::thread _decoder, _decoder_b, _fusion_worker, _audio_worker;
   DecodeQueue _decq, _decq_b;
+  AudioDemodBlockQueue _audio_blocks_a, _audio_blocks_b;
+  std::counting_semaphore<> _audio_wakeup{0};
+  std::atomic<bool> _audio_wakeup_pending{false};
   ThreadQueue<FusionWork> _fusionq{128};
   // Coalesced lock-free wake from completed-row callbacks; the 2 ms timed wait also services fallback deadlines.
   std::counting_semaphore<> _fusion_wakeup{0};
@@ -482,11 +492,11 @@ private:
   AudioPcmQueue _audio_pcm;
   AudioDemodulator _audio_demod;
   std::atomic<bool> _audio_enabled{false};
-  std::atomic<uint64_t> _audio_epoch{0};
+  std::atomic<uint64_t> _audio_epoch{0}, _audio_source_epoch{0};
   std::atomic<double> _audio_subcarrier_hz{AudioDemodulator::kDefaultSubcarrierHz};
   std::atomic<int> _fusion_audio_source{0};  // 0=A, 1=B; selected from actual Fusion output contribution.
-  uint64_t _audio_seen_epoch = ~0ull;         // DSP-thread-owned generation.
-  int _audio_last_source = -1;                // DSP-thread-owned source identity.
+  uint64_t _audio_seen_epoch = ~0ull;         // Audio-worker-owned generation.
+  int _audio_last_source = -1;                // Audio-worker-owned source identity.
   int16_t _audio_last_pcm = 0;
   bool _iqb_fresh = false;    // _iqb is this bank's
   StampedGain _stamps;  // the gain each watched bank was taken at
