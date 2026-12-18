@@ -50,9 +50,10 @@ internal class OpticalLatencyOverlay(
     private val onStartMeasurement: () -> Boolean,
     private val onAbortMeasurement: () -> Unit,
     private val onFinishMeasurement: () -> String,
+    private val onReadDisplayLatency: () -> String,
     private val onExit: () -> Unit,
     private val onExportText: (startedAtWallClockMs: Long, resultText: String) -> Unit,
-    private val onFrameCommit: (white: Boolean, frameTimeNs: Long, presentationTimeNs: Long, presentFence: Boolean) -> Unit,
+    private val onFrameCommit: (white: Boolean, requestTimeNs: Long, frameTimeNs: Long, presentationTimeNs: Long, presentFence: Boolean) -> Unit,
 ) : FrameLayout(context) {
     private var targetWhite = false
     private val target = TargetView(context, ::updateActionTextContrast, onFrameCommit, ::completeRun, ::handleRunError)
@@ -66,7 +67,14 @@ internal class OpticalLatencyOverlay(
     private var frameCommits = 0L
     private var presentFenceCommits = 0L
     private var commitProxyCommits = 0L
+    private val requestToVsyncMs = ArrayList<Double>()
+    private val vsyncToPresentMs = ArrayList<Double>()
     private var presentationDrops = 0L
+    // One timing sample per emitting bank, not per decoded row; aggregation is independently unit-tested.
+    private val pipelineSamples = OpticalPipelineAccumulator()
+    private val adapterClockSamples = ArrayList<Triple<Double, Double, Double>>() // cumulative sample index, host ns, nominal sample rate
+    private var adapterClockGeneration: Long? = null
+    private val adapterClockBankKeys = LinkedHashSet<String>()
     @Volatile private var resultDisplayed = false
     private var lastResultUsedPresentFence: Boolean? = null
     private var runStartedWallClockMs = 0L
@@ -96,6 +104,12 @@ internal class OpticalLatencyOverlay(
             }
             resultDisplayed = false
             runStartedWallClockMs = System.currentTimeMillis()
+            pipelineSamples.clear()
+            adapterClockSamples.clear()
+            adapterClockGeneration = null
+            adapterClockBankKeys.clear()
+            requestToVsyncMs.clear()
+            vsyncToPresentMs.clear()
             runStartedElapsedRealtimeMs = SystemClock.elapsedRealtime()
             if (!onStartMeasurement()) {
                 captureSummary = "The native measurement could not start."
@@ -273,6 +287,7 @@ internal class OpticalLatencyOverlay(
         }
         val first = result.optJSONObject("firstChangedRow")
         val full = result.optJSONObject("fullFrame")
+        val average = result.optJSONObject("pairedAverage")
         val stats = result.optJSONObject("stats")
         val firstObserved = stats?.optInt("firstObservations") ?: 0
         val fullObserved = stats?.optInt("fullObservations") ?: 0
@@ -294,10 +309,21 @@ internal class OpticalLatencyOverlay(
             else "MAD / spread unavailable (one accepted run)"
             // Keep formatted sub-strings as arguments: interpolating dispersion first would
             // feed its literal "95%" back into String.format as a conversion token.
+            val characterization = "baseline MAD %.1f, plateau MAD %.1f, contrast %.1f luma; departure %.1f ms, settled %.1f ms".format(
+                java.util.Locale.US, value.optDouble("baselineMad"), value.optDouble("plateauMad"),
+                value.optDouble("contrast"), value.optDouble("departureMs"), value.optDouble("settledMs"))
+            val warnings = buildList {
+                if (value.optBoolean("lowSnr")) add("low SNR")
+                if (value.optBoolean("unstablePlateau")) add("unstable post-transition plateau")
+                if (value.optBoolean("multipleCrossings")) add("repeated midpoint crossings / flicker")
+                if (value.optBoolean("slowRamp")) add("slow transition / long settling tail")
+                if (value.optBoolean("ambiguous")) add("ambiguous PRBS correlation")
+            }
+            val warningText = if (warnings.isEmpty()) "quality checks passed" else "WARNING: " + warnings.joinToString(", ")
             return String.format(
                 java.util.Locale.US,
-                "$label: %.1f ms median, %s, n=%d accepted runs; %s",
-                value.optDouble("medianMs"), dispersion, acceptedRuns, quality,
+                "$label: %.1f ms median, %s, n=%d accepted runs; %s; %s; %s",
+                value.optDouble("medianMs"), dispersion, acceptedRuns, quality, characterization, warningText,
             )
         }
         val accepted = result.optBoolean("accepted")
@@ -312,13 +338,42 @@ internal class OpticalLatencyOverlay(
             if (full?.optBoolean("valid") != true && fullObserved < 16) add("full-frame path timed $fullObserved/16 transitions")
             if (isEmpty()) add("the optical sequence did not produce a unique correlation peak")
         }
+        val displayLatency = try { JSONObject(onReadDisplayLatency()) } catch (_: Exception) { JSONObject() }
+        val displayTop = displayLatency.optDouble("shown_top_ms", 0.0)
+        val displayBottom = displayLatency.optDouble("shown_bottom_ms", 0.0)
+        val expectedTop = displayLatency.optDouble("expected_top_ms", 0.0)
+        val expectedBottom = displayLatency.optDouble("expected_bottom_ms", 0.0)
+        val displayFrontBuffer = displayLatency.optBoolean("front")
+        val displayRefresh = displayLatency.optDouble("refresh_hz", 0.0)
+        val shownPair = displayLatency.optDouble("shown_pair_ms", 0.0)
+        val shownPairP95 = displayLatency.optDouble("shown_pair_p95_ms", 0.0)
+        val expectedPair = displayLatency.optDouble("expected_pair_ms", 0.0)
+        val expectedPairP95 = displayLatency.optDouble("expected_pair_p95_ms", 0.0)
+        val receivedPresentationSummary = when {
+            shownPair > 0.0 ->
+                "Received video SurfaceView → display (concurrent ~1 s window): same-present top/bottom mean %.1f ms (paired p95 %.1f ms); independent endpoint medians top %.1f ms, bottom %.1f ms%s."
+                    .format(java.util.Locale.US, shownPair, shownPairP95, displayTop, displayBottom,
+                        if (displayRefresh > 0) " at %.1f Hz".format(java.util.Locale.US, displayRefresh) else "")
+            expectedPair > 0.0 ->
+                "Received video SurfaceView → display (concurrent ~1 s window): per-present compositor/front-buffer estimate, paired top/bottom mean %.1f ms (p95 %.1f ms); independent endpoint estimates top %.1f ms, bottom %.1f ms%s; no per-frame displayed timestamp was available."
+                    .format(java.util.Locale.US, expectedPair, expectedPairP95, expectedTop, expectedBottom,
+                        if (displayFrontBuffer) " (front-buffer mode)" else "")
+            else ->
+                "Received video SurfaceView → display: unavailable in the concurrent latency window; no display-reported frame timestamp was available."
+        }
         captureSummary = buildString {
             append(if (accepted) "Accepted" else "Not enough valid data")
             append('\n')
             append(metric("First change", first, firstObserved)).append('\n')
             append(metric("Full-frame change", full, fullObserved)).append('\n')
+            append(metric("Paired first/full average", average, minOf(firstObserved, fullObserved))).append('\n')
+            append(receivedPresentationSummary).append('\n')
+            append("Full-frame completion intentionally includes the adjacent opposite-parity field.\n")
             if (!accepted) append("Reason: ").append(failureReasons.joinToString("; ")).append('\n')
-            append(if (lastResultUsedPresentFence == true) "Timing source: display presentation" else "Timing source: frame-commit estimate")
+            append(if (lastResultUsedPresentFence == true) "Timing source: display presentation" else "Timing source: frame-commit estimate").append('\n')
+            append(displayScheduleSummary()).append('\n')
+            append(hostPipelineSummary()).append('\n')
+            append(adapterClockSummary()).append('\n')
         }
         status.post { if (isAttachedToWindow) showRunResult(captureSummary) }
         start.text = "Start"
@@ -346,31 +401,140 @@ internal class OpticalLatencyOverlay(
                     synchronizedRows = 0
                     validPixelRows = 0
                     timestampedRows = 0
+                    pipelineSamples.clear()
                 }
                 val flags = row.optInt("flags")
                 rowsSeen++
                 if ((flags and 0x04) != 0 && (flags and 0x08) == 0) synchronizedRows++
                 if ((flags and 0x10) != 0) validPixelRows++
                 if ((flags and 0x60) == 0x60) timestampedRows++
+                val pipeline = row.optJSONObject("pipeline")
+                if (pipeline != null) {
+                    val bankSequence = pipeline.optLong("bankSequence")
+                    val bankGeneration = pipeline.optLong("bankGeneration")
+                    val key = "$bankGeneration:$bankSequence"
+                    val callback = pipeline.optLong("bankCallbackNs")
+                    val bankSampleCount = pipeline.optLong("bankSampleCount")
+                    val sampleRateHz = pipeline.optDouble("sampleRateHz", 0.0)
+                    if (hasValidMonotonicTimestamp(callback) && bankSequence > 0L && bankSampleCount > 0L && sampleRateHz > 0.0) {
+                        if (adapterClockGeneration != bankGeneration) {
+                            adapterClockGeneration = bankGeneration
+                            adapterClockSamples.clear()
+                            adapterClockBankKeys.clear()
+                        }
+                        if (adapterClockBankKeys.add(key)) {
+                            adapterClockSamples.add(Triple(
+                                bankSequence.toDouble() * bankSampleCount.toDouble(),
+                                callback.toDouble(), sampleRateHz,
+                            ))
+                            if (adapterClockSamples.size > 256) adapterClockSamples.removeAt(0)
+                            if (adapterClockBankKeys.size > 512) adapterClockBankKeys.remove(adapterClockBankKeys.first())
+                        }
+                    }
+                    pipelineSamples.add(
+                        bankGeneration = bankGeneration,
+                        bankSequence = bankSequence,
+                        callbackNs = callback,
+                        enqueueNs = pipeline.optLong("bankEnqueueNs"),
+                        dspDequeueNs = pipeline.optLong("dspDequeueNs"),
+                        demodStartNs = pipeline.optLong("demodStartNs"),
+                        demodCompleteNs = pipeline.optLong("demodCompleteNs"),
+                        decodeEnqueueNs = pipeline.optLong("decodeEnqueueNs"),
+                        decodeDequeueNs = pipeline.optLong("decodeDequeueNs"),
+                        decodeStartNs = pipeline.optLong("decodeStartNs"),
+                        lineCallbackNs = pipeline.optLong("lineCallbackNs"),
+                    )
+                }
             }
         }
         val presentations = root.optJSONArray("presentations")
         if (presentations != null) {
             frameCommits += presentations.length()
             for (i in 0 until presentations.length()) {
-                if (presentations.optJSONObject(i)?.optBoolean("presentFence") == true) presentFenceCommits++
-                else commitProxyCommits++
+                val event = presentations.optJSONObject(i) ?: continue
+                if (event.optBoolean("presentFence")) presentFenceCommits++ else commitProxyCommits++
+                val intervals = opticalPresentationIntervals(
+                    event.optLong("requestTimeNs"),
+                    event.optLong("frameTimeNs"),
+                    event.optLong("presentationTimeNs"),
+                ) ?: continue
+                requestToVsyncMs.add(intervals.requestToVsyncMs)
+                if (requestToVsyncMs.size > 256) requestToVsyncMs.removeAt(0)
+                vsyncToPresentMs.add(intervals.vsyncToPresentMs)
+                if (vsyncToPresentMs.size > 256) vsyncToPresentMs.removeAt(0)
             }
         }
         presentationDrops = root.optLong("presentationDrops")
         val dropped = root.optLong("dropped")
+        val stageNames = listOf("callback→enqueue", "bank queue", "demod service", "decode queue", "decoder→line callback")
+        val stageSummary = stageNames.mapIndexedNotNull { index, name ->
+            pipelineSamples.medianMs(index)?.let { "$name %.2f ms".format(java.util.Locale.US, it) }
+        }.joinToString(" · ")
         captureSummary = "Decoder raster telemetry (all lines, 32 horizontal bins): $rowsSeen rows; " +
             "$synchronizedRows sync-locked; $validPixelRows with valid pixels; " +
             "$timestampedRows with both decoder timestamps; $dropped decoder drops. " +
             "$frameCommits target frame commits ($presentFenceCommits present fences, $commitProxyCommits commit proxies); $presentationDrops commit-queue drops. " +
+            "Host stages (${pipelineSamples.size()} unique banks): ${stageSummary.ifEmpty { "unavailable" }}. " +
             "Timestamp source is kept consistent within each run; start a bounded run to calculate an optical-loopback estimate."
         val summary = "$instructions\n\n$captureSummary"
         status.post { if (isAttachedToWindow && !resultDisplayed && !target.isRunning) status.text = summary }
+    }
+
+    private fun adapterClockSummary(): String {
+        if (adapterClockSamples.size < 8) {
+            return "Adapter sample-clock fit: unavailable (need at least 8 paired bank/host timestamps)."
+        }
+        val originX = adapterClockSamples.first().first
+        val originY = adapterClockSamples.first().second
+        val xs = adapterClockSamples.map { it.first - originX }
+        val ys = adapterClockSamples.map { it.second - originY }
+        val meanX = xs.average()
+        val meanY = ys.average()
+        var covariance = 0.0
+        var variance = 0.0
+        for (i in xs.indices) {
+            val dx = xs[i] - meanX
+            covariance += dx * (ys[i] - meanY)
+            variance += dx * dx
+        }
+        if (variance <= 0.0) return "Adapter sample-clock fit: unavailable (bank sample index did not advance)."
+        val slopeNsPerSample = covariance / variance
+        val nominalRate = adapterClockSamples.map { it.third }.sorted()[adapterClockSamples.size / 2]
+        val nominalNsPerSample = 1e9 / nominalRate
+        val ppm = (slopeNsPerSample / nominalNsPerSample - 1.0) * 1e6
+        val residuals = xs.indices.map { ys[it] - (meanY + slopeNsPerSample * (xs[it] - meanX)) }.sorted()
+        val center = residuals[residuals.size / 2]
+        val deviations = residuals.map { kotlin.math.abs(it - center) }.sorted()
+        val madMs = deviations[deviations.size / 2] / 1e6
+        return ("Adapter sample-clock/host fit: %.1f ppm from nominal %.2f MS/s, residual MAD %.3f ms (n=%d). " +
+            "This estimates relative sample-rate drift only; USB delivery jitter remains in the residuals. No absolute acquisition offset is inferred or corrected.")
+            .format(java.util.Locale.US, ppm, nominalRate / 1e6, madMs, adapterClockSamples.size)
+    }
+
+    private fun hostPipelineSummary(): String {
+        val names = listOf("callback→enqueue", "bank queue", "demod service", "decode queue", "decoder→line callback")
+        val stages = names.mapIndexedNotNull { index, name ->
+            pipelineSamples.medianMs(index)?.let { "$name %.2f ms".format(java.util.Locale.US, it) }
+        }
+        return "Host pipeline (${pipelineSamples.size()} unique emitting banks): " +
+            stages.ifEmpty { listOf("timings unavailable") }.joinToString(" · ") +
+            ". Host durations are diagnostic only; not added to source-time latency."
+    }
+
+    private fun displayScheduleSummary(): String {
+        fun median(values: List<Double>): Double? {
+            if (values.isEmpty()) return null
+            val sorted = values.sorted()
+            val middle = sorted.size / 2
+            return if (sorted.size % 2 == 0) (sorted[middle - 1] + sorted[middle]) * 0.5 else sorted[middle]
+        }
+        val request = median(requestToVsyncMs)
+        val present = median(vsyncToPresentMs)
+        return "Target display scheduling: request→vsync " +
+            (request?.let { "%.2f ms (n=%d)".format(java.util.Locale.US, it, requestToVsyncMs.size) } ?: "unavailable") +
+            "; vsync→present " +
+            (present?.let { "%.2f ms (n=%d)".format(java.util.Locale.US, it, vsyncToPresentMs.size) } ?: "unavailable") +
+            ". Present time is a compositor/commit proxy, not panel-photon timing."
     }
 
     fun updateCaptureError() {
@@ -388,7 +552,7 @@ internal class OpticalLatencyOverlay(
     private class TargetView(
         context: Context,
         private val onTargetStateChanged: (Boolean) -> Unit,
-        private val onFrameCommit: (Boolean, Long, Long, Boolean) -> Unit,
+        private val onFrameCommit: (Boolean, Long, Long, Long, Boolean) -> Unit,
         private val onRunComplete: (usedPresentFence: Boolean) -> Unit,
         private val onRunError: (String) -> Unit,
     ) : View(context) {
@@ -429,17 +593,16 @@ internal class OpticalLatencyOverlay(
                     failRun("The optical target requires Android hardware acceleration. No latency result was produced.")
                     return
                 }
-                // Change state on a display-vsync callback, then timestamp the HW-renderer frame commit.
+                // Select the next state now, then timestamp the next vsync and its presentation.
+                // This gives request→vsync and vsync→present separate, monotonic intervals.
                 val callbackRunGeneration = activeGeneration
+                // Select the next state before scheduling the vsync callback so request→vsync is measurable.
+                val holdRandom = nextRandom()
+                val holdMs = 125L + ((holdRandom.toLong() and 0xffffffffL) % 73L)
+                val nextWhite = (nextRandom() and 1) != 0
+                val requestTimeNs = System.nanoTime()
                 Choreographer.getInstance().postFrameCallback { frameTimeNs ->
                     if (!running || !isAttachedToWindow || !callbackGeneration.isCurrent(callbackRunGeneration)) return@postFrameCallback
-                    // Match OpticalTransitionSequence::next(): one xorshift draw for the
-                    // dwell, then a second draw for the next state. Keep unsigned modulo
-                    // semantics identical to the native uint32_t implementation.
-                    val holdRandom = nextRandom()
-                    val baseHoldMs = 125L + ((holdRandom.toLong() and 0xffffffffL) % 73L)
-                    val holdMs = baseHoldMs
-                    val nextWhite = (nextRandom() and 1) != 0
                     if (nextWhite == white) {
                         scheduleNext(holdMs) // same-state dwell: no display transition to timestamp
                         return@postFrameCallback
@@ -462,7 +625,7 @@ internal class OpticalLatencyOverlay(
                         }
                         sequencePresentFence = presentFence
                         handler.removeCallbacks(startupWatchdog)
-                        onFrameCommit(committedState, frameTimeNs, presentationTimeNs, presentFence)
+                        onFrameCommit(committedState, requestTimeNs, frameTimeNs, presentationTimeNs, presentFence)
                         acceptedTransitions++
                         if (acceptedTransitions >= requiredTransitions) {
                             running = false

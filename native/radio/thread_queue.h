@@ -24,6 +24,12 @@ public:
   // that now follows it (v itself when nothing else is queued): to keep the lost one's buffer, and to mark the hole.
   template <class Lost>
   void push(T &&v, Lost &&lost) {
+    push(std::move(v), std::forward<Lost>(lost), [](T &) {});
+  }
+  // The enqueue hook runs under the queue lock immediately before insertion. It is for
+  // lightweight metadata only; it must not block, allocate or call back into this queue.
+  template <class Lost, class Enqueued>
+  void push(T &&v, Lost &&lost, Enqueued &&enqueued) {
     {
       std::lock_guard<std::mutex> l(_m);
       if (_q.size() >= _cap) {
@@ -32,6 +38,7 @@ public:
         _dropped++;
         lost(oldest, _q.empty() ? v : _q.front());
       }
+      enqueued(v);
       _q.push_back(std::move(v));
     }
     _cv.notify_one();

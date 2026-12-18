@@ -37,7 +37,11 @@ void LatencyMeter::presented(const Present &p) {
   if (_t0 <= 0) _t0 = p.t;
   _presents++;
   _handed.add(p.top_t, p.bottom_t, p.t);
-  if (p.expected > 0) _expected.add(p.top_t, p.bottom_t, p.expected);
+  if (p.expected > 0) {
+    _expected.add(p.top_t, p.bottom_t, p.expected);
+    if (p.top_t > 0 && p.bottom_t > 0)
+      _expected_pair.push_back(ms_between((p.top_t + p.bottom_t) * 0.5, p.expected));
+  }
   if (p.posted > 0) _render.push_back(ms_between(p.posted, p.t));
   if (p.id) _wait.push_back(Waiting{p.id, p.t, p.top_t, p.bottom_t});
   // nobody polls (the display gives no times): keep it from growing
@@ -55,8 +59,14 @@ void LatencyMeter::poll(double now, const std::function<int64_t(uint64_t)> &quer
       if (p.bottom_t > 0) _carry_bottom = p.bottom_t;
       _dropped++;
     } else if (v >= 0) {
-      _displayed.add(p.top_t > 0 ? p.top_t : _carry_top, p.bottom_t > 0 ? p.bottom_t : _carry_bottom,
-                     static_cast<double>(v) * 1e-9);
+      const double shown_s = static_cast<double>(v) * 1e-9;
+      const double shown_top = p.top_t > 0 ? p.top_t : _carry_top;
+      const double shown_bottom = p.bottom_t > 0 ? p.bottom_t : _carry_bottom;
+      _displayed.add(shown_top, shown_bottom, shown_s);
+      // Preserve the pairing: calculate the mean before samples from different presents
+      // are pooled. Never average independent top/bottom medians after the fact.
+      if (shown_top > 0 && shown_bottom > 0)
+        _displayed_pair.push_back(ms_between((shown_top + shown_bottom) * 0.5, shown_s));
       _carry_top = _carry_bottom = 0;
       _shown++;
     } else {
@@ -80,6 +90,10 @@ LatencyStats LatencyMeter::take(double now, float refresh_hz, bool front) {
   s.handed = _handed.medians();
   s.displayed_top_p95 = quantile(_displayed.top, 0.95);
   s.displayed = _displayed.medians();
+  s.displayed_pair_p95_ms = quantile(_displayed_pair, 0.95);
+  s.displayed_pair_ms = take_median(_displayed_pair);
+  s.expected_pair_p95_ms = quantile(_expected_pair, 0.95);
+  s.expected_pair_ms = take_median(_expected_pair);
   s.expected = _expected.medians();
   s.to_screen = take_median(_to_screen);
   s.render = take_median(_render);
@@ -102,9 +116,12 @@ std::string latency_json(const LatencyStats &s) {
   std::snprintf(b, sizeof b,
                 "{\"presents_s\":%.0f,\"shown_s\":%.0f,\"queued_top_ms\":%.1f,\"queued_bottom_ms\":%.1f,"
                 "\"shown_top_ms\":%.1f,\"shown_bottom_ms\":%.1f,\"shown_top_p95_ms\":%.1f,"
-                "\"expected_top_ms\":%.1f,\"expected_bottom_ms\":%.1f,\"refresh_hz\":%.1f,\"front\":%s}",
+                "\"shown_pair_ms\":%.1f,\"shown_pair_p95_ms\":%.1f,"
+                "\"expected_top_ms\":%.1f,\"expected_bottom_ms\":%.1f,\"expected_pair_ms\":%.1f,"
+                "\"expected_pair_p95_ms\":%.1f,\"refresh_hz\":%.1f,\"front\":%s}",
                 s.presents * per_s, s.shown * per_s, s.handed.top, s.handed.bottom, s.displayed.top,
-                s.displayed.bottom, s.displayed_top_p95, s.expected.top, s.expected.bottom, s.refresh_hz,
+                s.displayed.bottom, s.displayed_top_p95, s.displayed_pair_ms, s.displayed_pair_p95_ms,
+                s.expected.top, s.expected.bottom, s.expected_pair_ms, s.expected_pair_p95_ms, s.refresh_hz,
                 s.front ? "true" : "false");
   return b;
 }
@@ -114,11 +131,12 @@ std::string latency_log(const LatencyStats &s) {
   std::snprintf(b, sizeof b,
                 "screen%s: %d presents in %.1f s (%d shown, %d replaced, %d not known), display %.0f Hz; picture taken "
                 "-> handed over: top %.1f ms, bottom %.1f ms; -> shown: top %.1f ms (95%% %.1f), bottom %.1f ms; -> "
-                "expected shown: top %.1f ms, bottom %.1f ms; to the screen %.1f ms, render %.1f ms (swap %.1f)",
+                "expected shown: top %.1f ms, bottom %.1f ms (paired mean %.1f ms, p95 %.1f); "
+                "shown paired mean %.1f ms (p95 %.1f); to the screen %.1f ms, render %.1f ms (swap %.1f)",
                 s.front ? " (front buffer: handed over = drawn on screen)" : "", s.presents, s.seconds, s.shown,
                 s.dropped, s.unknown, s.refresh_hz, s.handed.top, s.handed.bottom, s.displayed.top,
-                s.displayed_top_p95, s.displayed.bottom, s.expected.top, s.expected.bottom, s.to_screen, s.render,
-                s.swap);
+                s.displayed_top_p95, s.displayed.bottom, s.expected.top, s.expected.bottom, s.expected_pair_ms,
+                s.expected_pair_p95_ms, s.displayed_pair_ms, s.displayed_pair_p95_ms, s.to_screen, s.render, s.swap);
   return b;
 }
 

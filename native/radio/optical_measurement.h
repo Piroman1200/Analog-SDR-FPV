@@ -45,8 +45,8 @@ class OpticalMeasurement {
   std::vector<double> _start, _end;  // field x row; 0 = row missing
   std::vector<Field> _fields;
   std::vector<Transition> _transitions;
-  OpticalLatencySamples<> _first_samples, _full_samples;
-  OpticalCorrelationResult _last_first{}, _last_full{};
+  OpticalLatencySamples<> _first_samples, _full_samples, _average_samples;
+  OpticalCorrelationResult _last_first{}, _last_full{}, _last_average{};
   OpticalMeasurementStats _stats{};
   size_t _completed_runs = 0;
   uint64_t _stream = 0, _decoder = 0;

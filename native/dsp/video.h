@@ -48,6 +48,27 @@ struct LineSinkIdentity {
   bool valid = false;  // false until the receiver/runtime has assigned both generations
 };
 
+// Host-side pipeline timestamps for the bank/block that caused a decoded-line callback.
+// Host *_ns values are steady-clock nanoseconds in one host clock domain; zero means unavailable.
+// The bank identity is the block being decoded, not necessarily the source bank of a delayed/comb-filtered row.
+struct PipelineTiming {
+  uint64_t bank_sequence = 0;
+  uint32_t bank_generation = 0;
+  uint64_t bank_sample_count = 0;
+  double sample_rate_hz = 0;
+  double adapter_end_us = 0;  // raw BankMeta::end_us; relative chip interval, not a host timestamp
+  int64_t bank_sample_time_estimate_ns = 0;  // callback-derived t_sampled used by the decoder; not calibrated acquisition time
+  int64_t bank_callback_ns = 0;
+  int64_t bank_enqueue_ns = 0;
+  int64_t dsp_dequeue_ns = 0;
+  int64_t demod_start_ns = 0;
+  int64_t demod_complete_ns = 0;
+  int64_t decode_enqueue_ns = 0;
+  int64_t decode_dequeue_ns = 0;
+  int64_t decode_start_ns = 0;
+  int64_t line_callback_ns = 0;
+};
+
 // A final decoded field row. pixels is borrowed and valid only during the synchronous LineSink callback.
 // Decoder-local coordinates/counters are not cross-receiver identities. Combine the valid runtime generations
 // with the adapter/source ID when constructing a downstream source identity.
@@ -73,6 +94,7 @@ struct CompletedLine {
   bool holdover = false;
   bool colour_valid = false;
   bool pal_v_switched = false;
+  PipelineTiming pipeline_timing{};
 };
 using LineSink = std::function<void(const CompletedLine &)>;
 
@@ -193,7 +215,7 @@ public:
   // t_end: steady-clock time of the last raw-IQ sample represented by d (0: unknown). The front end
   // separately corrects FIR group delay for source-line estimates; legacy LineTimes remain unchanged.
   void demod(const cf *x, size_t n, std::vector<float> &out);
-  void decode(const std::vector<float> &d, double t_end = 0);
+  void decode(const std::vector<float> &d, double t_end = 0, const PipelineTiming &timing = {});
   DecoderStats stats() const;
   double fs_demod() const { return _fs_out; }
 

@@ -1,6 +1,7 @@
 // fpvDROID radio: demodulated blocks on their way from the DSP thread to the decode thread.
 #pragma once
 #include <atomic>
+#include <chrono>
 #include <cstdint>
 #include <memory>
 #include <utility>
@@ -21,6 +22,7 @@ struct DemodBlock {
   std::vector<float> d;          // discriminator output
   bool gap = false;              // the stream lost samples before this block (a restart, a dropped bank)
   double t_sampled = 0;          // when its last sample was taken (steady clock, s; 0: not known)
+  PipelineTiming pipeline_timing{};  // opt-in host timing for the bank/block that produced this discriminator block
 };
 
 // The DSP thread fills blocks and push()es them, the decode thread pop()s and decodes them. A decoder that falls
@@ -45,6 +47,11 @@ public:
       next.gap |= lost.gap;
       on_drop(lost);
       _pool.give(std::move(lost.d));
+    }, [](DemodBlock &queued) {
+      if (queued.pipeline_timing.bank_callback_ns) {
+        queued.pipeline_timing.decode_enqueue_ns = std::chrono::duration_cast<std::chrono::nanoseconds>(
+            std::chrono::steady_clock::now().time_since_epoch()).count();
+      }
     });
   }
   void push(DemodBlock &&b) {

@@ -44,6 +44,8 @@ static void whole_fields() {
   CHECK(s.presents == 60 && s.shown == 60 && s.dropped == 0 && s.unknown == 0);
   CHECK(near(s.handed.top, 16.0) && near(s.handed.bottom, 1.0));
   CHECK(near(s.displayed.top, 26.0) && near(s.displayed.bottom, 11.0) && near(s.displayed_top_p95, 26.0));
+  CHECK(near(s.displayed_pair_ms, 18.5) && near(s.displayed_pair_p95_ms, 18.5));
+  CHECK(near(s.expected_pair_ms, 18.5) && near(s.expected_pair_p95_ms, 18.5));
   CHECK(near(s.expected.top, 26.0) && near(s.expected.bottom, 11.0) && near(s.render, 2.0));
   // a new window
   const LatencyStats e = m.take(103);
@@ -70,6 +72,7 @@ static void replaced_presents_go_up_with_the_next() {
   CHECK(s.shown == 1 && s.dropped == 0);
   CHECK(near(s.displayed.top, 14.0));       // taken 9.998, up at 10.012
   CHECK(near(s.displayed.bottom, 1008.5));  // the bottom in present 3 itself
+  CHECK(near(s.displayed_pair_ms, 511.25)); // paired mean for the composite present actually shown
   // a present the display never says anything of is given up after a while, and the next one does not take its
   // lines
   m.presented({.t = 11.000, .top_t = 10.990, .id = 4});
@@ -98,8 +101,9 @@ static void the_window_for_the_app_and_the_log() {
   CHECK(s.refresh_hz == 120 && s.front && near(s.seconds, 1.0));
   const std::string json = latency_json(s);
   CHECK(json == "{\"presents_s\":2,\"shown_s\":0,\"queued_top_ms\":10.0,\"queued_bottom_ms\":6.0,\"shown_top_ms\":0.0,"
-                "\"shown_bottom_ms\":0.0,\"shown_top_p95_ms\":0.0,\"expected_top_ms\":14.0,\"expected_bottom_ms\":10.0,"
-                "\"refresh_hz\":120.0,\"front\":true}");
+                "\"shown_bottom_ms\":0.0,\"shown_top_p95_ms\":0.0,\"shown_pair_ms\":0.0,\"shown_pair_p95_ms\":0.0,"
+                "\"expected_top_ms\":14.0,\"expected_bottom_ms\":10.0,\"expected_pair_ms\":12.0,"
+                "\"expected_pair_p95_ms\":12.0,\"refresh_hz\":120.0,\"front\":true}");
   if (g_failed) std::fprintf(stderr, "  %s\n", json.c_str());
   const std::string log = latency_log(s);
   CHECK(log.find("screen (front buffer: handed over = drawn on screen): 2 presents in 1.0 s") == 0);
