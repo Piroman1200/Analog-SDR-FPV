@@ -909,19 +909,24 @@ class MenuView(ctx: Context, private val s: Settings, private val on: Listener) 
         val audioControls = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
+            setPadding(dpi(8f), 0, dpi(4f), 0)
+            addView(TextView(context).apply {
+                text = "Analog audio"
+                textSize = 14f
+                setTextColor(Skin.TEXT)
+                contentDescription = "Optional VTX sound reception"
+            }, LinearLayout.LayoutParams(0, -2, 1f))
             addView(Toggle(context, s.audioEnabled) { enabled ->
                 s.audioEnabled = enabled
                 on.onSignal()
             }.apply { contentDescription = "Enable analog audio reception" },
-                LinearLayout.LayoutParams(dpi(56f), -2))
+                LinearLayout.LayoutParams(dpi(56f), dpi(36f)))
             addView(PillButton(context, "Tune").apply {
                 setOnClickListener { showAudioSettings() }
                 contentDescription = "Tune analog audio subcarrier, deviation, de-emphasis and volume"
-            }, LinearLayout.LayoutParams(-2, -2).apply { marginStart = dpi(8f) })
+            }, LinearLayout.LayoutParams(-2, dpi(36f)).apply { marginStart = dpi(8f) })
         }
-        p.addView(SettingRow(context, "Analog audio",
-            "Optional VTX sound reception. Tune transmitter-dependent audio parameters.",
-            audioControls))
+        p.addView(audioControls, LinearLayout.LayoutParams(-1, dpi(44f)))
         p.addView(divider(context))
         stats.setLineSpacing(dp(3f), 1f)
         p.addView(stats, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dpi(12f) })
