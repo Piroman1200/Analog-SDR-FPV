@@ -1715,6 +1715,8 @@ void Radio::demod_for_decoder(bool gap, const Bank &bank) {
   blk.pipeline_timing = bank.pipeline_timing;
   if (blk.pipeline_timing.bank_callback_ns) blk.pipeline_timing.demod_start_ns = steady_now_ns();
   _fe->set_picture(_picture.load(std::memory_order_relaxed));  // whatever set_picture() last said, block by block
+  _fe->set_audio_subcarrier(_audio_subcarrier_hz.load(std::memory_order_acquire),
+                            _audio_enabled.load(std::memory_order_acquire));
   _fe->demod(_iq.data(), _iq.size(), blk.d);
   if (blk.pipeline_timing.bank_callback_ns) blk.pipeline_timing.demod_complete_ns = steady_now_ns();
   _decq.push(std::move(blk), [this](const DemodBlock &) {
@@ -1748,6 +1750,10 @@ void Radio::demod_for_fusion_decoders(bool gap, const Bank &bank) {
   a.pipeline_timing = bank.pipeline_timing;
   if (a.pipeline_timing.bank_callback_ns) a.pipeline_timing.demod_start_ns = steady_now_ns();
   _fe->set_picture(picture);
+  _fe->set_audio_subcarrier(_audio_subcarrier_hz.load(std::memory_order_acquire),
+                            _audio_enabled.load(std::memory_order_acquire));
+  _fe_b->set_audio_subcarrier(_audio_subcarrier_hz.load(std::memory_order_acquire),
+                              _audio_enabled.load(std::memory_order_acquire));
   _fe->demod(_iq.data(), _iq.size(), a.d);
   if (a.pipeline_timing.bank_callback_ns) a.pipeline_timing.demod_complete_ns = steady_now_ns();
   _decq.push(std::move(a), [this](const DemodBlock &) {
