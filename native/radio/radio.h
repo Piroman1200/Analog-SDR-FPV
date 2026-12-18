@@ -186,6 +186,11 @@ public:
     return _audio_blocks_a.dropped_blocks() + _audio_blocks_b.dropped_blocks();
   }
   uint64_t audio_underruns() const noexcept { return _audio_underruns.load(std::memory_order_relaxed); }
+  std::size_t audio_input_queue_depth() const noexcept {
+    return _audio_blocks_a.size() + _audio_blocks_b.size();
+  }
+  std::size_t audio_pcm_queue_depth() const noexcept { return _audio_pcm.size(); }
+  double audio_worker_load() const noexcept { return _audio_load.load(std::memory_order_relaxed); }
   // HDZero's OSD, drawn into its pictures (osd_draw.h): the font (0xAARRGGBB pixels, w x h; false: too small), and
   // whether it is drawn (on by default; without a font it is not). Any thread, at once.
   bool set_osd_font(const uint32_t *argb, int w, int h) { return _hdz_settings.osd.set_font(argb, w, h); }
@@ -512,6 +517,7 @@ private:
   AudioDemodulator _audio_demod;
   std::atomic<bool> _audio_enabled{false}, _audio_streaming{false};
   std::atomic<uint64_t> _audio_underruns{0};
+  std::atomic<double> _audio_load{0.0};
   std::atomic<uint64_t> _audio_epoch{0}, _audio_source_epoch{0};
   std::atomic<double> _audio_subcarrier_hz{AudioDemodulator::kDefaultSubcarrierHz};
   std::atomic<int> _fusion_audio_source{0};  // 0=A, 1=B; selected from actual Fusion output contribution.
