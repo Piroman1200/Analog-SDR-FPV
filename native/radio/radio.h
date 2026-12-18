@@ -33,6 +33,7 @@
 #include "diversity.h"
 #include "fallback_policy.h"
 #include "frame_gate.h"
+#include "../dsp/audio_demodulator.h"
 #include "../dsp/fusion_frame_assembler.h"
 #include "../dsp/fusion_line_runtime.h"
 #include "gain_control.h"
@@ -143,6 +144,25 @@ public:
     const Diversity previous = _diversity.exchange(d, std::memory_order_acq_rel);
     if (previous != d) _fusion_init_failed.store(false, std::memory_order_release);
   }
+
+  // Optional analog sound-subcarrier reception. Disabled means no audio DSP work.
+  void set_audio_enabled(bool enabled) noexcept {
+    const bool previous = _audio_enabled.exchange(enabled, std::memory_order_acq_rel);
+    if (previous != enabled) _audio_epoch.fetch_add(1, std::memory_order_acq_rel);
+  }
+  void set_audio_subcarrier_hz(double frequency_hz) noexcept {
+    if (!std::isfinite(frequency_hz)) return;
+    const double value = std::clamp(frequency_hz, 4'500'000.0, 9'000'000.0);
+    const double previous = _audio_subcarrier_hz.exchange(value, std::memory_order_acq_rel);
+    if (previous != value) _audio_epoch.fetch_add(1, std::memory_order_acq_rel);
+  }
+  std::size_t read_audio(int16_t *output, std::size_t capacity) noexcept {
+    if (!output || capacity == 0 || !_audio_enabled.load(std::memory_order_acquire)) return 0;
+    const uint64_t epoch = _audio_epoch.load(std::memory_order_acquire);
+    if (_audio_queue_epoch.load(std::memory_order_acquire) != epoch) return 0;
+    return _audio_pcm.read(std::span<int16_t>(output, capacity));
+  }
+  uint64_t audio_dropped_samples() const noexcept { return _audio_pcm.dropped_samples(); }
   // HDZero's OSD, drawn into its pictures (osd_draw.h): the font (0xAARRGGBB pixels, w x h; false: too small), and
   // whether it is drawn (on by default; without a font it is not). Any thread, at once.
   bool set_osd_font(const uint32_t *argb, int w, int h) { return _hdz_settings.osd.set_font(argb, w, h); }
@@ -288,6 +308,7 @@ private:
   void note_combiner(double fs, int64_t t_ms);
   void demod_for_decoder(bool gap, const Bank &bank);
   void demod_for_fusion_decoders(bool gap, const Bank &bank);
+  void process_audio(const std::vector<float> &discriminator, int source);
 
   // the steps of a scan or a sweep (_steps), each a retune
   void start_steps(std::vector<double> plan);
@@ -456,6 +477,16 @@ private:
   // The bank in hand: path A, or the stream the combiner made of both paths; and path B where it was laid out
   // (path_b(), watch_laid_out()).
   std::vector<cf> _iq, _iqb;
+  // Audio is produced only by the DSP thread and consumed by the Android AudioTrack thread.
+  AudioPcmQueue _audio_pcm;
+  AudioDemodulator _audio_demod;
+  std::atomic<bool> _audio_enabled{false};
+  std::atomic<uint64_t> _audio_epoch{0}, _audio_queue_epoch{0};
+  std::atomic<double> _audio_subcarrier_hz{AudioDemodulator::kDefaultSubcarrierHz};
+  std::atomic<int> _fusion_audio_source{0};  // 0=A, 1=B; selected from actual Fusion output contribution.
+  uint64_t _audio_seen_epoch = ~0ull;         // DSP-thread-owned generation.
+  int _audio_last_source = -1;                // DSP-thread-owned source identity.
+  int16_t _audio_last_pcm = 0;
   bool _iqb_fresh = false;    // _iqb is this bank's
   StampedGain _stamps;  // the gain each watched bank was taken at
   // Blind spot repair: the adapter's DC filter undone, each path's samples by a stage of their own. Its setters
