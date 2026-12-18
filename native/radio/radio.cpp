@@ -1027,8 +1027,6 @@ void Radio::new_front_end(const Bank &b) {
         [this, quality_stats, context](const CompletedLine &line) {
           const bool capture = _line_capture_enabled.load(std::memory_order_acquire) && static_cast<bool>(_line_sink);
           const int64_t callback_ns = capture ? steady_now_ns() : 0;
-          const bool capture = _line_capture_enabled.load(std::memory_order_acquire) && static_cast<bool>(_line_sink);
-          const int64_t callback_ns = capture ? steady_now_ns() : 0;
           const bool time_line = _diagnostic_active.load(std::memory_order_acquire);
           if (time_line) _diagnostic_timing_producers.fetch_add(1, std::memory_order_seq_cst);
           if (time_line && _diagnostic_active.load(std::memory_order_acquire)) {
@@ -1062,8 +1060,6 @@ void Radio::new_front_end(const Bank &b) {
     _line_identity_b = {static_cast<uint64_t>(b.gen), _decoder_instance_generation, true};
     _fe_b = std::make_shared<FrontEnd>(b.fs, b.shift_hz, unused_frames, o, _picture.load(),
         [this, context](const CompletedLine &line) {
-          const bool capture = _line_capture_enabled.load(std::memory_order_acquire) && static_cast<bool>(_line_sink);
-          const int64_t callback_ns = capture ? steady_now_ns() : 0;
           const bool time_line = _diagnostic_active.load(std::memory_order_acquire);
           if (time_line) _diagnostic_timing_producers.fetch_add(1, std::memory_order_seq_cst);
           if (time_line && _diagnostic_active.load(std::memory_order_acquire)) {
