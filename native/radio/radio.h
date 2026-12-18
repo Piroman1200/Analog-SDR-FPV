@@ -170,12 +170,19 @@ public:
     }
   }
   std::size_t read_audio(int16_t *output, std::size_t capacity) noexcept {
-    if (!output || capacity == 0 || !_audio_enabled.load(std::memory_order_acquire)) return 0;
+    if (!output || capacity == 0 || !_audio_enabled.load(std::memory_order_acquire) ||
+        !_audio_streaming.load(std::memory_order_acquire)) return 0;
     const uint64_t epoch = _audio_epoch.load(std::memory_order_acquire);
     const uint64_t source_epoch = _audio_source_epoch.load(std::memory_order_acquire);
-    return _audio_pcm.read(std::span<int16_t>(output, capacity), epoch, source_epoch);
+    const std::size_t count = _audio_pcm.read(std::span<int16_t>(output, capacity), epoch, source_epoch);
+    if (count == 0) _audio_underruns.fetch_add(1, std::memory_order_relaxed);
+    return count;
   }
   uint64_t audio_dropped_samples() const noexcept { return _audio_pcm.dropped_samples(); }
+  uint64_t audio_dropped_blocks() const noexcept {
+    return _audio_blocks_a.dropped_blocks() + _audio_blocks_b.dropped_blocks();
+  }
+  uint64_t audio_underruns() const noexcept { return _audio_underruns.load(std::memory_order_relaxed); }
   // HDZero's OSD, drawn into its pictures (osd_draw.h): the font (0xAARRGGBB pixels, w x h; false: too small), and
   // whether it is drawn (on by default; without a font it is not). Any thread, at once.
   bool set_osd_font(const uint32_t *argb, int w, int h) { return _hdz_settings.osd.set_font(argb, w, h); }
@@ -500,7 +507,8 @@ private:
   // Audio is produced only by the DSP thread and consumed by the Android AudioTrack thread.
   AudioPcmQueue _audio_pcm;
   AudioDemodulator _audio_demod;
-  std::atomic<bool> _audio_enabled{false};
+  std::atomic<bool> _audio_enabled{false}, _audio_streaming{false};
+  std::atomic<uint64_t> _audio_underruns{0};
   std::atomic<uint64_t> _audio_epoch{0}, _audio_source_epoch{0};
   std::atomic<double> _audio_subcarrier_hz{AudioDemodulator::kDefaultSubcarrierHz};
   std::atomic<int> _fusion_audio_source{0};  // 0=A, 1=B; selected from actual Fusion output contribution.
