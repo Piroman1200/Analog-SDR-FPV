@@ -1906,13 +1906,17 @@ void Radio::fusion_loop() {
         if (time_output) _diagnostic_timing_producers.fetch_add(1, std::memory_order_seq_cst);
         if (time_output && _diagnostic_active.load(std::memory_order_acquire)) {
           const auto stage_start = std::chrono::steady_clock::now();
-          current->assembler.push(result, current->output.data(), current->output_sink,
+          current->assembler.push(result,
+                                  std::span<const uint32_t>(current->output.data(), current->output.size()),
+                                  current->output_sink,
                                   picture.strips, picture.smooth_lines);
           const uint64_t elapsed_ns = static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(
               std::chrono::steady_clock::now() - stage_start).count());
           _diagnostic_frame_output.record(elapsed_ns, diagnostic_cpu_core());
         } else {
-          current->assembler.push(result, current->output.data(), current->output_sink,
+          current->assembler.push(result,
+                                  std::span<const uint32_t>(current->output.data(), current->output.size()),
+                                  current->output_sink,
                                   picture.strips, picture.smooth_lines);
         }
         if (time_output) _diagnostic_timing_producers.fetch_sub(1, std::memory_order_seq_cst);
