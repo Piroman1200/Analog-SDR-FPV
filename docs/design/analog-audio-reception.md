@@ -56,10 +56,14 @@ The audio tap must be placed at the earliest point where the wideband FM discrim
 
 ## Receiver-selection behavior
 
-- **Off:** audio DSP and playback are stopped; no audio queue is maintained.
-- **A / B:** audio comes from the explicitly selected receiver.
-- **Best:** audio follows the receiver selected by the existing Best policy, with hysteresis to avoid rapid switching.
-- **Combine / Fusion:** do not mix independently demodulated receiver audio streams. Select one receiver's audio using the same stable source-selection policy used for video, or keep audio muted if no unambiguous source is available. Audio source changes should be click-safe and must not reset video state.
+Audio routing must follow the application's selected receiver mode; the mode named **Off** is not the audio mute control. Provide a separate audio enable/mute control.
+
+- **Off:** use receiver A as the single-source baseline (no A/B combining).
+- **Best:** use the receiver selected by the existing Best-mode quality/selection policy, including its hysteresis and transition behavior.
+- **Combine:** combine audio from A and B rather than silently degrading to A-only or Best. The implementation must account for receiver timing offsets and level differences: align streams, normalize/weight them using measured signal quality, prevent clipping, and bound any alignment buffer. If reliable alignment cannot be established, expose a deterministic safe fallback and diagnostic rather than producing unstable/echoing audio.
+- **Fusion:** select the audio from whichever receiver, A or B, has the **higher contribution percentage** in the current video-fusion output. Use the existing A/B contribution percentages (not an independent RSSI guess); update the source as those percentages change, with hysteresis/click-safe transitions. If percentages are unavailable or tied, retain the previous valid source or fall back deterministically to Best mode.
+
+The audio source-selection/mixing path must never block or reset video/Fusion processing. Audio mute/disable stops audio processing independently of the selected video mode.
 
 ## Initial feature scope
 
@@ -67,7 +71,7 @@ The audio tap must be placed at the earliest point where the wideband FM discrim
 - Android AudioTrack output, initially 48 kHz PCM (resampling from the DSP-native rate).
 - Mute and volume control.
 - Audio enable/disable control; disabled means no audio DSP or playback work.
-- Audio source follows A/B/Best selection; deterministic single-source behavior in Combine/Fusion.
+- Audio routing follows Off/Best/Combine/Fusion semantics defined above; Fusion follows the higher A/B video-contribution percentage.
 - Bounded queues and explicit overflow/underrun counters; no unbounded buffering or recording.
 - Graceful silence when the VTX has no audio or the subcarrier is not detectable.
 - No changes to the existing video output, latency-test behavior or diagnostics capture format in the first implementation.
@@ -80,7 +84,9 @@ The audio tap must be placed at the earliest point where the wideband FM discrim
 - [ ] Implement a bounded, optional audio DSP branch without extra USB reads or unbounded allocations.
 - [ ] Add subcarrier detection/quality gating so video-only VTXs produce silence rather than noise.
 - [ ] Add Android mono PCM playback with lifecycle-safe start/stop, mute, volume, underrun recovery and device-route changes.
-- [ ] Implement A/B/Best/Fusion source-selection semantics and click-safe switching.
+- [ ] Implement Off (A-only), Best (existing best-source policy), Combine (aligned/weighted A+B audio mix), and Fusion (audio from the A/B receiver with the higher video-fusion contribution percentage).
+- [ ] Add deterministic fallback when Fusion contribution percentages are unavailable/tied; make source changes click-safe.
+- [ ] Verify Combine alignment, gain normalization, clipping protection and bounded buffering under receiver clock/timing offsets.
 - [ ] Add native tests for tone recovery, frequency offset, noise/no-audio rejection, clipping, queue overflow and enable/disable lifecycle.
 - [ ] Add Android tests for playback lifecycle and audio focus/routing where feasible.
 - [ ] Measure incremental CPU, memory, queue depth and audio latency on representative devices; verify disabled-mode overhead is negligible.
@@ -93,7 +99,7 @@ The audio tap must be placed at the earliest point where the wideband FM discrim
 2. Video-only VTX produces silence (not sustained noise) and does not destabilize video lock.
 3. Audio disabled incurs no ongoing audio DSP/playback work and no additional SDR capture.
 4. Audio queues are bounded; overload and underrun recover without blocking the video/DSP worker.
-5. A/B/Best/Fusion selection is deterministic and does not mix unrelated receiver streams.
+5. Off uses A only; Best follows the existing Best policy; Combine combines aligned A+B audio with bounded buffering and controlled gain; Fusion selects the receiver with the higher current A/B video-fusion contribution percentage.
 6. Existing video modes, Fusion, latency tests and diagnostics remain regression-free.
 7. CPU, memory and latency impact are measured; no performance claim is accepted without device evidence.
 
@@ -103,6 +109,8 @@ The audio tap must be placed at the earliest point where the wideband FM discrim
 - VTX audio implementations and subcarrier parameters may differ. A single fixed frequency could fail across hardware.
 - Weak RF conditions may make the sound subcarrier noisy before video becomes unusable; detection and squelch need careful tuning to avoid pumping/clicks.
 - Audio switching between receivers can click or momentarily interrupt playback; use short crossfade/ramp or controlled mute around source changes.
+- Combine can produce echo, comb filtering or clipping if A/B audio timing and levels are not aligned; mixing must be validated with recorded dual-receiver fixtures before enabling it by default.
+- Fusion contribution percentages may be unavailable during startup, loss of lock or telemetry gaps; define and test the deterministic fallback.
 - The sound-subcarrier path may increase CPU load. Prefer efficient filtering/decimation and avoid per-sample allocations.
 
 ## Scope exclusions
