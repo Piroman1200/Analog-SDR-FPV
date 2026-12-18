@@ -149,6 +149,36 @@ class DiagnosticsCaptureTest {
         val snapshot = capture.finish(50_000L)!!
         assertEquals(5_100L, snapshot.endElapsedRealtimeNs)
     }
+
+    @Test
+    fun oversizedRawSampleIsRejectedBeforeJsonParsingAndCounted() {
+        val capture = DiagnosticsCapture(durationNanos = null, maxTelemetryBytes = 1024 * 1024)
+        assertTrue(capture.begin(1L))
+
+        // 70 KiB exceeds the 1 MiB budget's conservative 1/16 input allowance.
+        val oversized = "x".repeat(70 * 1024)
+        assertFalse(capture.record(2L, oversized, "{}", "{}"))
+
+        val snapshot = capture.finish(3L)!!
+        assertEquals(0, snapshot.sampleCount)
+        assertEquals(1L, snapshot.droppedSamples)
+        assertTrue(snapshot.telemetryJsonl.isEmpty())
+    }
+
+    @Test
+    fun oversizedFailureMessageIsRejectedBeforeSerializationAndCounted() {
+        val capture = DiagnosticsCapture(durationNanos = null, maxTelemetryBytes = 1024 * 1024)
+        assertTrue(capture.begin(1L))
+
+        val failure = IllegalStateException("x".repeat(70 * 1024))
+        assertFalse(capture.recordFailure(2L, failure))
+
+        val snapshot = capture.finish(3L)!!
+        assertEquals(0, snapshot.sampleCount)
+        assertEquals(1L, snapshot.droppedSamples)
+        assertTrue(snapshot.telemetryJsonl.isEmpty())
+    }
+
 }
 
 
@@ -192,10 +222,18 @@ class DiagnosticZipArchiveTest {
             val output = ByteArrayOutputStream()
             DiagnosticZipArchive.write(output, manifest, telemetry, rawFile, readme)
             DiagnosticZipArchive.verify(ByteArrayInputStream(output.toByteArray()))
+            var rawEntryMethod = -1
             val extracted = java.util.zip.ZipInputStream(ByteArrayInputStream(output.toByteArray())).use { zip ->
-                while (zip.nextEntry?.name != "dongle-output.bin") { }
+                while (true) {
+                    val entry = zip.nextEntry ?: throw AssertionError("raw capture entry is missing")
+                    if (entry.name == "dongle-output.bin") {
+                        rawEntryMethod = entry.method
+                        break
+                    }
+                }
                 zip.readBytes()
             }
+            assertEquals("large raw IQ must be stored verbatim, not deflated", ZipEntry.STORED, rawEntryMethod)
             assertTrue(dongle.contentEquals(extracted))
         } finally {
             rawFile.delete()
@@ -336,6 +374,38 @@ class DiagnosticZipArchiveTest {
             if (!type.isInstance(failure)) throw failure
         }
     }
+    @Test
+    fun productionTelemetryBudgetReservesSpaceForFinalSummaryWithinFortyMiB() {
+        assertEquals(40 * 1024 * 1024, DiagnosticsCapture.MAX_TELEMETRY_BYTES)
+        assertEquals(
+            DiagnosticsCapture.MAX_TELEMETRY_BYTES - DiagnosticsCapture.TELEMETRY_SUMMARY_RESERVE_BYTES,
+            DiagnosticsCapture.MAX_SAMPLE_TELEMETRY_BYTES,
+        )
+        assertTrue(DiagnosticsCapture.TELEMETRY_SUMMARY_RESERVE_BYTES >= 64 * 1024)
+    }
+
+    @Test
+    fun telemetryBufferStopsAtConfiguredByteLimitAndReportsDroppedSamples() {
+        val capture = DiagnosticsCapture(durationNanos = null, maxTelemetryBytes = 256)
+        assertTrue(capture.begin(1))
+        assertTrue(capture.record(2, """{"n":1}""", "{}"))
+        assertTrue(capture.record(3, """{"n":2}""", "{}"))
+        val acceptedBytes = capture.finish(4)!!.telemetryJsonl.toByteArray(Charsets.UTF_8).size
+        assertTrue(acceptedBytes <= 256)
+
+        val bounded = DiagnosticsCapture(durationNanos = null, maxTelemetryBytes = 256)
+        assertTrue(bounded.begin(1))
+        var timestamp = 2L
+        while (bounded.record(timestamp, """{"padding":"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"}""", "{}")) {
+            timestamp++
+        }
+        assertFalse(bounded.record(timestamp + 1, """{"n":"after-limit"}""", "{}"))
+        val snapshot = bounded.finish(timestamp + 2)!!
+        assertTrue(snapshot.telemetryJsonl.toByteArray(Charsets.UTF_8).size <= 256)
+        assertTrue(snapshot.droppedSamples >= 2L)
+        assertFalse(snapshot.telemetryJsonl.contains("after-limit"))
+    }
+
 }
 
 
@@ -367,10 +437,14 @@ class DiagnosticsSessionLifecycleTest {
             droppedBytes = { 0L },
             sequenceGaps = { 0L },
             log = {},
-            durationNanos = 1L,
+            // Keep the worker active across the simulated Activity recreation. The injected
+            // monotonic clock advances by 50 ms per read, so 1 ns ended the capture before
+            // the replacement Activity could attach and made this a scheduling race test.
+            durationNanos = 5_000_000_000L,
             pollIntervalMillis = 5L,
             publishArchive = { _, rawFile, rawSummary, _, _, _ -> assertEquals(72L, rawFile.length()); assertTrue(rawSummary.contains("sample_count")); publishes.incrementAndGet(); completed.countDown(); "test.zip" },
             elapsedRealtimeNanos = { testClock.getAndAdd(50_000_000L) },
+            storagePreflight = false,
             environmentSnapshotProvider = { "{}" },
         ))
 

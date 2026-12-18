@@ -24,6 +24,7 @@ enum class DiagnosticCaptureMode(val nativeId: Int, val label: String, val durat
 
 internal class DiagnosticsCapture(
     private val durationNanos: Long? = DURATION_NANOS,
+    private val maxTelemetryBytes: Int = MAX_SAMPLE_TELEMETRY_BYTES,
 ) {
     data class Snapshot(
         val startElapsedRealtimeNs: Long,
@@ -44,9 +45,12 @@ internal class DiagnosticsCapture(
     private var endNanos: Long? = null
     private var lastTimestampNanos = Long.MIN_VALUE
     private var droppedSamples = 0L
+    private var telemetryBytes = 0
+    private var telemetryLimitReached = false
 
     init {
         require(durationNanos == null || durationNanos > 0)
+        require(maxTelemetryBytes > 0)
     }
 
     @Synchronized
@@ -58,6 +62,8 @@ internal class DiagnosticsCapture(
         telemetry.setLength(0)
         sampleCount = 0
         droppedSamples = 0
+        telemetryBytes = 0
+        telemetryLimitReached = false
         lastTimestampNanos = buttonPressedElapsedRealtimeNanos
         startWallClockMillis = wallClockMillis
         startNanos = buttonPressedElapsedRealtimeNanos
@@ -71,17 +77,31 @@ internal class DiagnosticsCapture(
         val end = endNanos
         if (elapsedRealtimeNanos < start || (end != null && elapsedRealtimeNanos > end) ||
             elapsedRealtimeNanos < lastTimestampNanos) return false
-        val status = parseTelemetryObject(statusJson)
-        val latency = parseTelemetryObject(latencyJson)
+        if (telemetryLimitReached) {
+            droppedSamples++
+            return false
+        }
+        // Reject pathological inputs before JSONObject parsing/serialization can amplify
+        // their memory footprint. The fixed per-sample ceiling also bounds parser overhead
+        // independently of the remaining capture budget.
+        val inputChars = statusJson.length.toLong() + latencyJson.length.toLong() +
+            environmentJson.length.toLong()
+        if (rejectOversizedInput(inputChars)) return false
+        val line = JSONObject()
+            .put("elapsed_realtime_ns", elapsedRealtimeNanos)
+            .put("status", parseTelemetryObject(statusJson))
+            .put("latency", parseTelemetryObject(latencyJson))
+            .put("environment", parseTelemetryObject(environmentJson))
+            .toString() + "\n"
+        val lineBytes = line.toByteArray(Charsets.UTF_8).size
+        if (lineBytes > maxTelemetryBytes - telemetryBytes) {
+            telemetryLimitReached = true
+            droppedSamples++
+            return false
+        }
         lastTimestampNanos = elapsedRealtimeNanos
-        telemetry.append(
-            JSONObject()
-                .put("elapsed_realtime_ns", elapsedRealtimeNanos)
-                .put("status", status)
-                .put("latency", latency)
-                .put("environment", parseTelemetryObject(environmentJson))
-                .toString()
-        ).append('\n')
+        telemetry.append(line)
+        telemetryBytes += lineBytes
         sampleCount++
         return true
     }
@@ -92,15 +112,45 @@ internal class DiagnosticsCapture(
         val end = endNanos
         if (elapsedRealtimeNanos < start || (end != null && elapsedRealtimeNanos > end) ||
             elapsedRealtimeNanos < lastTimestampNanos) return false
+        if (telemetryLimitReached) {
+            droppedSamples++
+            return false
+        }
+        val failureChars = failure.javaClass.name.length.toLong() +
+            (failure.message?.length?.toLong() ?: 0L)
+        if (rejectOversizedInput(failureChars)) return false
+        val line = JSONObject()
+            .put("elapsed_realtime_ns", elapsedRealtimeNanos)
+            .put("event", "telemetry_sample_error")
+            .put("error", failure.toString())
+            .toString() + "\n"
+        val lineBytes = line.toByteArray(Charsets.UTF_8).size
+        if (lineBytes > maxTelemetryBytes - telemetryBytes) {
+            telemetryLimitReached = true
+            droppedSamples++
+            return false
+        }
         lastTimestampNanos = elapsedRealtimeNanos
-        telemetry.append(
-            JSONObject()
-                .put("elapsed_realtime_ns", elapsedRealtimeNanos)
-                .put("event", "telemetry_sample_error")
-                .put("error", failure.toString())
-                .toString()
-        ).append('\n')
+        telemetry.append(line)
+        telemetryBytes += lineBytes
         sampleCount++
+        return true
+    }
+
+    /**
+     * Bound raw input before parsing: JSONObject can expand strings and build an object tree
+     * substantially larger than the source JSON. Keep each sample's source below both a
+     * fixed ceiling and a conservative fraction of the remaining serialized-byte budget.
+     */
+    private fun rejectOversizedInput(inputChars: Long): Boolean {
+        val remainingBytes = (maxTelemetryBytes - telemetryBytes).coerceAtLeast(0)
+        val maxInputChars = minOf(
+            MAX_SAMPLE_INPUT_CHARS.toLong(),
+            remainingBytes.toLong() / INPUT_TO_OUTPUT_HEADROOM,
+        )
+        if (inputChars <= maxInputChars) return false
+        telemetryLimitReached = true
+        droppedSamples++
         return true
     }
 
@@ -136,6 +186,8 @@ internal class DiagnosticsCapture(
         endNanos = null
         telemetry.setLength(0)
         sampleCount = 0
+        telemetryBytes = 0
+        telemetryLimitReached = false
         return snapshot
     }
 
@@ -150,6 +202,14 @@ internal class DiagnosticsCapture(
 
     companion object {
         const val DURATION_NANOS = 5_000_000_000L
+        const val MAX_TELEMETRY_BYTES = 40 * 1024 * 1024
+        // Reserve bounded headroom for the mandatory final summary JSONL event.
+        const val TELEMETRY_SUMMARY_RESERVE_BYTES = 64 * 1024
+        const val MAX_SAMPLE_TELEMETRY_BYTES =
+            MAX_TELEMETRY_BYTES - TELEMETRY_SUMMARY_RESERVE_BYTES
+        // Raw JSON can expand during parsing/escaping; cap one sample at 256 KiB of input.
+        const val MAX_SAMPLE_INPUT_CHARS = 256 * 1024
+        private const val INPUT_TO_OUTPUT_HEADROOM = 16L
     }
 }
 

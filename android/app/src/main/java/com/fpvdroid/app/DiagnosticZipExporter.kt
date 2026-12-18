@@ -27,6 +27,11 @@ internal object DiagnosticZipExporter {
         internalTelemetryPath: String? = null,
     ): String {
         val rawSummary = JSONObject(rawSummaryJson)
+        val rawSha256 = try {
+            sha256(dongleOutput)
+        } catch (failure: Exception) {
+            throw IOException("Raw capture SHA-256 failed: ${failure.message}", failure)
+        }
         val stamp = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US)
             .format(Date(snapshot.startWallClockMs))
         val modeTag = if (snapshot.mode == DiagnosticCaptureMode.FIVE_SECONDS) "5s" else "24MiB"
@@ -34,6 +39,12 @@ internal object DiagnosticZipExporter {
         val telemetry = snapshot.telemetryJsonl +
             summaryLine(snapshot, droppedBanks, droppedBytes, sequenceGaps, dongleOutput.length(), rawSummary)
         val telemetryBytes = telemetry.toByteArray(Charsets.UTF_8)
+        if (telemetryBytes.size > DiagnosticsCapture.MAX_TELEMETRY_BYTES) {
+            throw IOException(
+                "Telemetry JSONL exceeds the ${DiagnosticsCapture.MAX_TELEMETRY_BYTES}-byte capture limit " +
+                    "(${telemetryBytes.size} bytes including the final summary)"
+            )
+        }
         val readmeBytes = readme.toByteArray(Charsets.UTF_8)
         val fiveSecondMode = snapshot.mode == DiagnosticCaptureMode.FIVE_SECONDS
         val rawCapacityBytes = if (fiveSecondMode)
@@ -93,6 +104,8 @@ internal object DiagnosticZipExporter {
                 .put("bit_2", "final record ends exactly at the 24 MiB raw-payload budget")))
             .put("telemetry_sample_count", snapshot.sampleCount)
             .put("telemetry_dropped_samples", snapshot.droppedSamples)
+            .put("telemetry_capture_limit_bytes", DiagnosticsCapture.MAX_TELEMETRY_BYTES)
+            .put("telemetry_truncated", snapshot.droppedSamples > 0)
             .put("dongle_bank_drop_count", droppedBanks)
             .put("dongle_bank_dropped_bytes", droppedBytes)
             .put("dongle_raw_staging", "selected-mode preallocated native RAM; no disk writes during capture; background dump after capture")
@@ -102,7 +115,7 @@ internal object DiagnosticZipExporter {
             .put("dongle_raw_complete", rawSummary.optBoolean("complete", false))
             .put("dongle_raw_stop_reason", rawSummary.optString("stop_reason", "unknown"))
             .put("dongle_raw_effective_payload_bytes_per_second", rawSummary.optDouble("effective_payload_bytes_per_second", 0.0))
-            .put("dongle_raw_sha256", sha256(dongleOutput))
+            .put("dongle_raw_sha256", rawSha256)
             .put("dongle_raw_capture_summary", rawSummary)
             .put("dongle_raw_sample_count", rawSummary.optLong("sample_count"))
             .put("dongle_raw_actual_sample_duration_ns", rawSummary.optLong("actual_sample_duration_ns"))
@@ -149,20 +162,30 @@ internal object DiagnosticZipExporter {
         val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
             ?: throw IOException("Downloads provider refused to create the archive")
         val published = ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }
-        val result = DiagnosticArchiveTransaction.publish(
-            writeAndVerify = {
-                resolver.openOutputStream(uri, "w")?.use { raw ->
-                    DiagnosticZipArchive.write(raw, manifestBytes, telemetryBytes, dongleOutput, readmeBytes)
-                } ?: throw IOException("Downloads provider returned no output stream")
+        var exportPhase = "ZIP writing"
+        val result = try {
+            DiagnosticArchiveTransaction.publish(
+                writeAndVerify = {
+                    exportPhase = "ZIP writing"
+                    resolver.openOutputStream(uri, "w")?.use { raw ->
+                        DiagnosticZipArchive.write(raw, manifestBytes, telemetryBytes, dongleOutput, readmeBytes)
+                    } ?: throw IOException("Downloads provider returned no output stream")
 
-                resolver.openInputStream(uri)?.use { input ->
-                    DiagnosticZipArchive.verify(input)
-                } ?: throw IOException("Cannot verify the completed archive")
-                filename
-            },
-            publish = { resolver.update(uri, published, null, null) == 1 },
-            deletePending = { resolver.delete(uri, null, null) },
-        )
+                    exportPhase = "ZIP read-back verification"
+                    resolver.openInputStream(uri)?.use { input ->
+                        DiagnosticZipArchive.verify(input)
+                    } ?: throw IOException("Cannot verify the completed archive")
+                    filename
+                },
+                publish = {
+                    exportPhase = "Downloads publication"
+                    resolver.update(uri, published, null, null) == 1
+                },
+                deletePending = { resolver.delete(uri, null, null) },
+            )
+        } catch (failure: Exception) {
+            throw IOException("Diagnostic archive failed during $exportPhase: ${failure.message}", failure)
+        }
         // Retain the ten newest archives; pruning runs only after the new archive is verified and visible.
         runCatching { pruneOldCaptures(context, keep = 10) }
         return "Downloads/$result"
@@ -217,6 +240,8 @@ internal object DiagnosticZipExporter {
         .put("elapsed_realtime_end_ns", snapshot.endElapsedRealtimeNs)
         .put("telemetry_sample_count", snapshot.sampleCount)
         .put("telemetry_dropped_samples", snapshot.droppedSamples)
+        .put("telemetry_capture_limit_bytes", DiagnosticsCapture.MAX_TELEMETRY_BYTES)
+        .put("telemetry_truncated", snapshot.droppedSamples > 0)
         .put("dongle_bank_drop_count", droppedBanks)
         .put("dongle_bank_dropped_bytes", droppedBytes)
         .put("dongle_sequence_gap_count", sequenceGaps)

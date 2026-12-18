@@ -6,6 +6,7 @@ import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
+import java.util.zip.CRC32
 import java.util.zip.ZipEntry
 import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
@@ -39,12 +40,54 @@ internal object DiagnosticZipArchive {
         ZipOutputStream(BufferedOutputStream(output)).use { zip ->
             put(zip, "manifest.json", manifest)
             put(zip, "telemetry.jsonl", telemetry)
-            zip.putNextEntry(ZipEntry("dongle-output.bin"))
-            dongleOutput.inputStream().buffered(1024 * 1024).use { input -> input.copyTo(zip, 1024 * 1024) }
-            zip.closeEntry()
+            putStoredFile(zip, "dongle-output.bin", dongleOutput)
             put(zip, "README.txt", readme)
             zip.finish()
         }
+    }
+
+    /**
+     * Raw IQ is high-entropy and already packed. Deflating up to 1.6 GB adds substantial CPU
+     * time without useful size reduction, so store it verbatim. ZIP's STORED method requires
+     * the size and CRC before the local header is written; compute the CRC in a bounded pass,
+     * then stream the file into the archive and verify that it did not change between passes.
+     */
+    private fun putStoredFile(zip: ZipOutputStream, name: String, file: java.io.File) {
+        if (!file.isFile) throw IOException("Raw capture file is missing")
+        val expectedSize = file.length()
+        val crc = CRC32()
+        val buffer = ByteArray(1024 * 1024)
+        file.inputStream().buffered(1024 * 1024).use { input ->
+            while (true) {
+                val count = input.read(buffer)
+                if (count < 0) break
+                if (count > 0) crc.update(buffer, 0, count)
+            }
+        }
+        if (file.length() != expectedSize) throw IOException("Raw capture changed while calculating ZIP checksum")
+
+        val entry = ZipEntry(name).apply {
+            method = ZipEntry.STORED
+            size = expectedSize
+            compressedSize = expectedSize
+            this.crc = crc.value
+        }
+        zip.putNextEntry(entry)
+        val copiedCrc = CRC32()
+        var copied = 0L
+        file.inputStream().buffered(1024 * 1024).use { input ->
+            while (true) {
+                val count = input.read(buffer)
+                if (count < 0) break
+                if (count == 0) continue
+                zip.write(buffer, 0, count)
+                copiedCrc.update(buffer, 0, count)
+                copied += count
+            }
+        }
+        zip.closeEntry()
+        if (copied != expectedSize || copiedCrc.value != crc.value || file.length() != expectedSize)
+            throw IOException("Raw capture changed while writing ZIP entry")
     }
 
     /** Shared ZIP writer for diagnostic and optical-latency archives. */
