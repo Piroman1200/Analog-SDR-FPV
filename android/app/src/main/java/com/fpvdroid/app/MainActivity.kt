@@ -60,7 +60,7 @@ private const val RETUNE_MIN_STATIC_LINES = 20L
 class MainActivity : Activity(), MenuView.Listener, UsbLink.Events {
     private val ui = Handler(Looper.getMainLooper())
     private val engine = Engine.get()
-    private val audioPlayback = AudioPlayback(engine, engine::log)
+    private val audioPlayback by lazy(LazyThreadSafetyMode.NONE) { AudioPlayback(this, engine, engine::log) }
     private lateinit var settings: Settings
     private lateinit var link: UsbLink
 
