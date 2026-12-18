@@ -44,6 +44,8 @@ interface Engine {
     fun setAudioEnabled(enabled: Boolean) {}
     /** Centre frequency of the analog sound subcarrier, in Hz. */
     fun setAudioSubcarrierHz(frequencyHz: Double) {}
+    fun setAudioDeviationHz(deviationHz: Double) {}
+    fun setAudioDeemphasisUs(microseconds: Double) {}
     /** Drain up to output.size mono 48 kHz PCM samples; zero means no samples are ready. */
     fun readAudio(output: ShortArray): Int = 0
     /**
@@ -178,6 +180,8 @@ object Native : Engine {
     external override fun setDiversity(mode: Int)
     external override fun setAudioEnabled(enabled: Boolean)
     external override fun setAudioSubcarrierHz(frequencyHz: Double)
+    external override fun setAudioDeviationHz(deviationHz: Double)
+    external override fun setAudioDeemphasisUs(microseconds: Double)
     external override fun readAudio(output: ShortArray): Int
     external override fun setOsdFont(argb: IntArray, w: Int, h: Int): Boolean
     external override fun setOsd(on: Boolean)
