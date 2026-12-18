@@ -6,15 +6,24 @@ import org.json.JSONArray
 import android.os.Build
 import android.os.PowerManager
 import java.io.File
+import java.util.concurrent.Executors
+import java.util.concurrent.ScheduledExecutorService
+import java.util.concurrent.TimeUnit
 import android.os.Environment
 import android.os.StatFs
 
 /**
- * Explicitly triggered five-second diagnostic session. There is deliberately no rolling history:
+ * Explicitly triggered diagnostic session. Time mode lasts five seconds; byte mode lasts until the
+ * native raw-payload budget is reached or input stops. There is deliberately no rolling history:
  * samples before begin() are never retained or exported.
  */
+enum class DiagnosticCaptureMode(val nativeId: Int, val label: String, val durationNanos: Long?) {
+    FIVE_SECONDS(0, "5 seconds", DiagnosticsCapture.DURATION_NANOS),
+    TWENTY_FOUR_MIB(1, "24 MiB", null),
+}
+
 internal class DiagnosticsCapture(
-    private val durationNanos: Long = DURATION_NANOS,
+    private val durationNanos: Long? = DURATION_NANOS,
 ) {
     data class Snapshot(
         val startElapsedRealtimeNs: Long,
@@ -24,6 +33,8 @@ internal class DiagnosticsCapture(
         val telemetryJsonl: String,
         val sampleCount: Int,
         val droppedSamples: Long,
+        val mode: DiagnosticCaptureMode = DiagnosticCaptureMode.FIVE_SECONDS,
+        val stopReason: String = "time_limit",
     )
 
     private val telemetry = StringBuilder()
@@ -35,11 +46,14 @@ internal class DiagnosticsCapture(
     private var droppedSamples = 0L
 
     init {
-        require(durationNanos > 0)
+        require(durationNanos == null || durationNanos > 0)
     }
 
     @Synchronized
-    fun begin(buttonPressedElapsedRealtimeNanos: Long, wallClockMillis: Long = System.currentTimeMillis()): Boolean {
+    fun begin(
+        buttonPressedElapsedRealtimeNanos: Long,
+        wallClockMillis: Long = System.currentTimeMillis(),
+    ): Boolean {
         if (buttonPressedElapsedRealtimeNanos < 0 || startNanos != null) return false
         telemetry.setLength(0)
         sampleCount = 0
@@ -47,15 +61,15 @@ internal class DiagnosticsCapture(
         lastTimestampNanos = buttonPressedElapsedRealtimeNanos
         startWallClockMillis = wallClockMillis
         startNanos = buttonPressedElapsedRealtimeNanos
-        endNanos = buttonPressedElapsedRealtimeNanos + durationNanos
+        endNanos = durationNanos?.let { buttonPressedElapsedRealtimeNanos + it }
         return true
     }
 
     @Synchronized
     fun record(elapsedRealtimeNanos: Long, statusJson: String, latencyJson: String, environmentJson: String = "{}"): Boolean {
         val start = startNanos ?: return false
-        val end = endNanos ?: return false
-        if (elapsedRealtimeNanos < start || elapsedRealtimeNanos > end ||
+        val end = endNanos
+        if (elapsedRealtimeNanos < start || (end != null && elapsedRealtimeNanos > end) ||
             elapsedRealtimeNanos < lastTimestampNanos) return false
         val status = parseTelemetryObject(statusJson)
         val latency = parseTelemetryObject(latencyJson)
@@ -75,8 +89,8 @@ internal class DiagnosticsCapture(
     @Synchronized
     fun recordFailure(elapsedRealtimeNanos: Long, failure: Throwable): Boolean {
         val start = startNanos ?: return false
-        val end = endNanos ?: return false
-        if (elapsedRealtimeNanos < start || elapsedRealtimeNanos > end ||
+        val end = endNanos
+        if (elapsedRealtimeNanos < start || (end != null && elapsedRealtimeNanos > end) ||
             elapsedRealtimeNanos < lastTimestampNanos) return false
         lastTimestampNanos = elapsedRealtimeNanos
         telemetry.append(
@@ -98,18 +112,25 @@ internal class DiagnosticsCapture(
 
     @Synchronized
     fun isActive(nowElapsedRealtimeNanos: Long): Boolean {
-        val end = endNanos ?: return false
-        return nowElapsedRealtimeNanos < end
+        val start = startNanos ?: return false
+        val end = endNanos
+        return nowElapsedRealtimeNanos >= start && (end == null || nowElapsedRealtimeNanos < end)
     }
 
     @Synchronized
-    fun finish(actualEndElapsedRealtimeNanos: Long, wallClockMillis: Long = System.currentTimeMillis()): Snapshot? {
+    fun finish(
+        actualEndElapsedRealtimeNanos: Long,
+        wallClockMillis: Long = System.currentTimeMillis(),
+        mode: DiagnosticCaptureMode = DiagnosticCaptureMode.FIVE_SECONDS,
+        stopReason: String = if (mode == DiagnosticCaptureMode.FIVE_SECONDS) "time_limit" else "unknown",
+    ): Snapshot? {
         val start = startNanos ?: return null
-        val plannedEnd = endNanos ?: return null
-        val end = actualEndElapsedRealtimeNanos.coerceIn(start, plannedEnd)
+        val plannedEnd = endNanos
+        val end = if (plannedEnd != null) actualEndElapsedRealtimeNanos.coerceIn(start, plannedEnd)
+                 else actualEndElapsedRealtimeNanos.coerceAtLeast(start)
         val snapshot = Snapshot(
             start, end, startWallClockMillis, wallClockMillis,
-            telemetry.toString(), sampleCount, droppedSamples,
+            telemetry.toString(), sampleCount, droppedSamples, mode, stopReason,
         )
         startNanos = null
         endNanos = null
@@ -123,7 +144,7 @@ internal class DiagnosticsCapture(
 
     @Synchronized
     fun remainingNanos(nowElapsedRealtimeNanos: Long): Long {
-        val end = endNanos ?: return 0L
+        val end = endNanos ?: return Long.MAX_VALUE
         return (end - nowElapsedRealtimeNanos).coerceAtLeast(0L)
     }
 
@@ -136,7 +157,7 @@ internal class DiagnosticsCapture(
 // Process-owned worker: Activity recreation only swaps a weak UI target; it never restarts native capture.
 internal object DiagnosticsSession {
     private val lock = Any()
-    @Volatile private var worker: android.os.HandlerThread? = null
+    @Volatile private var worker: ScheduledExecutorService? = null
     private var activity = java.lang.ref.WeakReference<android.app.Activity>(null)
 
     fun attach(owner: android.app.Activity) {
@@ -150,6 +171,8 @@ internal object DiagnosticsSession {
     fun start(
         context: android.content.Context,
         diagnosticStart: () -> String,
+        diagnosticStartForMode: ((Int) -> String)? = null,
+        diagnosticState: () -> String = { "{\"active\":true}" },
         status: () -> String,
         latency: () -> String,
         diagnosticFinish: (String) -> Long,
@@ -158,25 +181,31 @@ internal object DiagnosticsSession {
         droppedBytes: () -> Long,
         sequenceGaps: () -> Long,
         log: (String) -> Unit,
-        durationNanos: Long = DiagnosticsCapture.DURATION_NANOS,
+        durationNanos: Long? = DiagnosticsCapture.DURATION_NANOS,
+        mode: DiagnosticCaptureMode = DiagnosticCaptureMode.FIVE_SECONDS,
         pollIntervalMillis: Long = 100L,
         publishArchive: ((DiagnosticsCapture.Snapshot, File, String, Long, Long, Long) -> String)? = null,
         elapsedRealtimeNanos: () -> Long = { android.os.SystemClock.elapsedRealtimeNanos() },
+        storagePreflight: Boolean = true,
+        environmentSnapshotProvider: (android.content.Context) -> String = { environmentSnapshot(it) },
     ): Boolean {
         val appContext = context.applicationContext
-        val thread: android.os.HandlerThread
-        val workHandler: android.os.Handler
+        val executor: ScheduledExecutorService
         synchronized(lock) {
             if (worker != null) return false
-            thread = android.os.HandlerThread("diagnostic-capture").also { it.start() }
-            workHandler = android.os.Handler(thread.looper)
-            worker = thread
+            executor = Executors.newSingleThreadScheduledExecutor { runnable ->
+                Thread(runnable, "diagnostic-capture").apply { isDaemon = true }
+            }
+            worker = executor
         }
         val capture = DiagnosticsCapture(durationNanos = durationNanos)
-        workHandler.post {
+        executor.execute {
             try {
-                if (durationNanos >= DiagnosticsCapture.DURATION_NANOS) {
-                    val rawCapacityBytes = 40_000_000L * 8L * 5L + 24_415L * 64L + 32L * 1024L * 1024L
+                if (storagePreflight && (mode == DiagnosticCaptureMode.TWENTY_FOUR_MIB ||
+                    durationNanos == DiagnosticsCapture.DURATION_NANOS)) {
+                    val rawCapacityBytes = if (mode == DiagnosticCaptureMode.TWENTY_FOUR_MIB)
+                        24L * 1024L * 1024L + 385L * 64L
+                    else 40_000_000L * 8L * 5L + 24_415L * 64L + 32L * 1024L * 1024L
                     // Raw staging and the final ZIP coexist until publication completes. Require
                     // space for both even when cache and Downloads share one underlying volume.
                     val requiredStorageBytes = rawCapacityBytes * 2L + 128L * 1024L * 1024L
@@ -184,45 +213,74 @@ internal object DiagnosticsSession {
                     val downloadsPath = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
                     val downloadsAvailable = StatFs(downloadsPath.absolutePath).availableBytes
                     if (cacheAvailable < requiredStorageBytes || downloadsAvailable < requiredStorageBytes) {
-                        notifyUser("Insufficient free storage for a complete five-second diagnostic capture")
-                        finishWorker(thread)
-                        return@post
+                        notifyUser(if (mode == DiagnosticCaptureMode.TWENTY_FOUR_MIB)
+                            "Insufficient free storage for a complete 24 MiB diagnostic capture"
+                        else "Insufficient free storage for a complete five-second diagnostic capture")
+                        finishWorker(executor)
+                        return@execute
                     }
                 }
-                val startResult = diagnosticStart()
+                val startResult = diagnosticStartForMode?.invoke(mode.nativeId) ?: diagnosticStart()
                 if (startResult != "ok") {
                     val message = when (startResult) {
                         "receiver_closed" -> "Connect the receiver before capturing diagnostics"
-                        "insufficient_memory" -> "Not enough available memory for the complete five-second raw capture"
+                        "insufficient_memory" -> if (mode == DiagnosticCaptureMode.TWENTY_FOUR_MIB)
+                            "Not enough available memory for the 24 MiB raw capture" else
+                            "Not enough available memory for the complete five-second raw capture"
                         "allocation_failed" -> "Android could not allocate the raw capture buffer; close other apps and retry"
                         "memory_preflight_unsupported" -> "This device does not expose the memory information required for raw capture"
                         else -> "Raw capture could not start ($startResult)"
                     }
                     log("diagnostics: raw capture start rejected ($startResult)")
                     notifyUser(message)
-                    finishWorker(thread)
-                    return@post
+                    finishWorker(executor)
+                    return@execute
                 }
-                val startNs = elapsedRealtimeNanos()
-                if (!capture.begin(startNs)) {
+                val androidNowNs = elapsedRealtimeNanos()
+                val nativeStartState = runCatching { org.json.JSONObject(diagnosticState()) }.getOrNull()
+                val nativeElapsedAtStart = nativeStartState?.optLong("elapsed_ns", 0L) ?: 0L
+                val startNs = (androidNowNs - nativeElapsedAtStart).coerceAtLeast(0L)
+                val startWallClockMs = System.currentTimeMillis() -
+                    ((androidNowNs - startNs).coerceAtLeast(0L) / 1_000_000L)
+                if (nativeStartState?.optBoolean("active", true) == false) {
+                    diagnosticFinish("")
+                    notifyUser("The receiver stopped before diagnostic capture could begin")
+                    finishWorker(executor)
+                    return@execute
+                }
+                if (!capture.begin(startNs, wallClockMillis = startWallClockMs)) {
                     diagnosticFinish("")
                     notifyUser("Could not start diagnostic capture")
-                    finishWorker(thread)
-                    return@post
+                    finishWorker(executor)
+                    return@execute
                 }
-                notifyUser("Capturing diagnostics for 5 seconds…")
+                notifyUser(if (mode == DiagnosticCaptureMode.TWENTY_FOUR_MIB)
+                    "Capturing diagnostics until 24 MiB of raw data is reached…"
+                else "Capturing diagnostics for 5 seconds…")
                 var lastEnvironmentSampleNs = Long.MIN_VALUE
                 var environmentJson = "{}"
                 lateinit var poll: Runnable
                 poll = Runnable {
                     val sampleTimestamp = elapsedRealtimeNanos()
-                    if (capture.isActive(sampleTimestamp)) {
+                    var nativeState = org.json.JSONObject()
+                    var nativeActive = true
+                    var nativeStopReason = "running"
+                    try {
+                        nativeState = org.json.JSONObject(diagnosticState())
+                        nativeActive = nativeState.optBoolean("active", false)
+                        nativeStopReason = nativeState.optString("stop_reason", "unknown")
+                    } catch (e: Exception) {
+                        nativeActive = false
+                        nativeStopReason = "state_poll_failed"
+                        log("diagnostics: native capture-state poll failed ($e)")
+                    }
+                    if (capture.isActive(sampleTimestamp) && nativeActive) {
                         try {
                             val statusJson = status()
                             val latencyJson = latency()
                             if (lastEnvironmentSampleNs == Long.MIN_VALUE ||
                                 sampleTimestamp - lastEnvironmentSampleNs >= 1_000_000_000L) {
-                                environmentJson = environmentSnapshot(appContext)
+                                environmentJson = environmentSnapshotProvider(appContext)
                                 lastEnvironmentSampleNs = sampleTimestamp
                             }
                             capture.record(sampleTimestamp, statusJson, latencyJson, environmentJson)
@@ -232,31 +290,53 @@ internal object DiagnosticsSession {
                         }
                     }
                     val now = elapsedRealtimeNanos()
-                    if (capture.isActive(now)) {
+                    val timeActive = capture.isActive(now)
+                    val continueCapture = timeActive && nativeActive
+                    if (continueCapture) {
                         val remainingNanos = capture.remainingNanos(now)
-                        val remainingMillis = ((remainingNanos + 999_999L) / 1_000_000L).coerceAtLeast(1L)
-                        workHandler.postDelayed(poll, minOf(pollIntervalMillis, remainingMillis))
+                        val remainingMillis = if (remainingNanos == Long.MAX_VALUE) pollIntervalMillis
+                            else ((remainingNanos + 999_999L) / 1_000_000L).coerceAtLeast(1L)
+                        executor.schedule(poll, minOf(pollIntervalMillis, remainingMillis), TimeUnit.MILLISECONDS)
                         return@Runnable
                     }
                     try {
-                        val snapshot = capture.finish(now)
+                        val nativeElapsed = nativeState.optLong("elapsed_ns", (now - startNs).coerceAtLeast(0L))
+                        val actualEnd = if (!nativeActive && nativeStopReason != "state_poll_failed")
+                            (startNs + nativeElapsed).coerceIn(startNs, now) else now
+                        val stopReason = if (nativeActive && mode == DiagnosticCaptureMode.FIVE_SECONDS)
+                            "time_limit" else nativeStopReason
+                        val actualEndWallClockMs = System.currentTimeMillis() -
+                            ((now - actualEnd).coerceAtLeast(0L) / 1_000_000L)
+                        val snapshot = capture.finish(actualEnd, wallClockMillis = actualEndWallClockMs,
+                            mode = mode, stopReason = stopReason)
                             ?: throw java.io.IOException("Diagnostic capture state expired")
-                        log("diagnostics: five-second capture window ended; finalizing raw data and exporting archive")
-                        notifyUser("Five-second capture complete; saving diagnostic files…")
-                        // Native raw data stays in RAM throughout capture. This call runs on the
-                        // diagnostics HandlerThread and performs the first disk write only after 5 s.
+                        val actualDurationMs = (snapshot.endElapsedRealtimeNs - snapshot.startElapsedRealtimeNs) / 1_000_000L
+                        val captureDetails = "${mode.label}, ${actualDurationMs} ms, ${snapshot.stopReason}"
+                        log("diagnostics: $captureDetails; finalizing raw data and exporting archive")
+                        notifyUser("Capture ended ($captureDetails); saving files…")
+                        // Native raw data stays in RAM throughout the selected capture mode. This call runs on
+                        // the diagnostics worker thread and performs the first disk write only after capture stops.
                         val rawFile = File(appContext.cacheDir, "diagnostic-raw-$startNs.bin")
                         val rawByteCount = diagnosticFinish(rawFile.absolutePath)
-                        if (rawByteCount <= 0L || !rawFile.isFile || rawFile.length() != rawByteCount) {
+                        if (rawByteCount < 0L || !rawFile.isFile || rawFile.length() != rawByteCount) {
                             rawFile.delete()
                             throw java.io.IOException("Could not dump the complete RAM-staged raw capture")
                         }
                         val rawSummary = diagnosticSummary()
                         val rawSummaryObject = org.json.JSONObject(rawSummary)
+                        val rawPayloadBytes = rawSummaryObject.optLong("payload_bytes", -1L)
+                        val rawSamples = rawSummaryObject.optLong("sample_count", -1L)
+                        val rawTargetBytes = if (mode == DiagnosticCaptureMode.TWENTY_FOUR_MIB)
+                            24L * 1024L * 1024L else 1_600_000_000L
+                        val byteBudgetReached = rawSummaryObject.optBoolean("byte_budget_reached", false)
                         if (rawSummaryObject.optLong("framed_bytes", -1L) != rawByteCount ||
-                            rawSummaryObject.optLong("sample_count", 0L) <= 0L) {
+                            rawPayloadBytes < 0L || rawPayloadBytes > rawTargetBytes ||
+                            rawSamples < 0L || rawSamples > Long.MAX_VALUE / 8L ||
+                            rawSamples * 8L != rawPayloadBytes ||
+                            (mode == DiagnosticCaptureMode.TWENTY_FOUR_MIB &&
+                                byteBudgetReached && rawPayloadBytes != rawTargetBytes)) {
                             rawFile.delete()
-                            throw java.io.IOException("Raw capture summary does not match the dumped file")
+                            throw java.io.IOException("Raw capture summary violates payload budget or file-size integrity")
                         }
                         val rawLossless = rawSummaryObject.optBoolean("lossless", false)
                         val bankDrops = runCatching(droppedBanks).getOrDefault(0L)
@@ -264,7 +344,7 @@ internal object DiagnosticsSession {
                         val gaps = runCatching(sequenceGaps).getOrDefault(0L)
                         val internalTelemetryPath = try {
                             DiagnosticTelemetryStore.save(appContext, snapshot).also {
-                                log("diagnostics: verified complete telemetry in internal storage at $it (${snapshot.sampleCount} samples)")
+                                log("diagnostics: verified telemetry snapshot in internal storage at $it (${snapshot.sampleCount} samples)")
                             }
                         } catch (e: Exception) {
                             log("diagnostics: internal telemetry save failed ($e)")
@@ -277,13 +357,14 @@ internal object DiagnosticsSession {
                             )
                         log("diagnostics: verified $result ($rawByteCount raw bytes, $bankDrops dropped banks / $byteDrops omitted bytes, $gaps sequence gaps; raw summary $rawSummary)")
                         rawFile.delete()
-                        val captureIncomplete = !rawLossless || bankDrops > 0L || byteDrops > 0L || gaps > 0L
+                        val captureIncomplete = !rawLossless || bankDrops > 0L || byteDrops > 0L || gaps > 0L ||
+                            !rawSummaryObject.optBoolean("complete", true)
                         if (internalTelemetryPath == null) {
-                            notifyUser(if (captureIncomplete) "Saved $result; raw capture is INCOMPLETE; internal telemetry copy failed"
-                                else "Saved $result; internal telemetry copy failed")
+                            notifyUser(if (captureIncomplete) "Saved $result; raw capture INCOMPLETE ($captureDetails); internal telemetry copy failed"
+                                else "Saved $result ($captureDetails); internal telemetry copy failed")
                         } else {
-                            notifyUser(if (captureIncomplete) "Saved $result; raw capture is INCOMPLETE"
-                                else "Saved $result and internal telemetry copy")
+                            notifyUser(if (captureIncomplete) "Saved $result; raw capture INCOMPLETE ($captureDetails)"
+                                else "Saved $result ($captureDetails) and internal telemetry copy")
                         }
                     } catch (e: Exception) {
                         // If the post-capture dump itself failed, release the retained native RAM
@@ -292,15 +373,15 @@ internal object DiagnosticsSession {
                         log("diagnostics: ZIP export failed ($e)")
                         notifyUser("Diagnostic export failed: ${e.message}")
                     } finally {
-                        finishWorker(thread)
+                        finishWorker(executor)
                     }
                 }
-                workHandler.post(poll)
+                executor.execute(poll)
             } catch (e: Exception) {
                 log("diagnostics: capture start failed ($e)")
                 runCatching { diagnosticFinish("") }
                 notifyUser("Diagnostic capture failed: ${e.message}")
-                finishWorker(thread)
+                finishWorker(executor)
             }
         }
         return true
@@ -362,10 +443,10 @@ internal object DiagnosticsSession {
         }
     }
 
-    private fun finishWorker(finished: android.os.HandlerThread) {
+    private fun finishWorker(finished: ScheduledExecutorService) {
         synchronized(lock) {
+            finished.shutdown()
             if (worker === finished) worker = null
         }
-        finished.quitSafely()
     }
 }

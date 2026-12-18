@@ -196,7 +196,10 @@ public:
   // as PREFIX_b.cs16 (recording.h).
   void record(double seconds, const std::string &prefix) { _rec.request(seconds, prefix); }
   // Returns ok or a stable failure code (receiver_closed, insufficient_memory, allocation_failed, ...).
-  std::string diagnostic_start();
+  std::string diagnostic_start(int mode = 0);
+  // Polled by the Android diagnostics worker. The 24 MiB mode reports completion as soon
+  // as its exact payload budget is reached, or terminates after a bounded input-stall timeout.
+  std::string diagnostic_state_json();
   // Stops capture and writes the fully RAM-staged raw stream to path on the caller's (background) thread.
   bool diagnostic_finish(const std::string &path, uint64_t *written_bytes);
   std::string diagnostic_summary_json() const;
@@ -331,6 +334,7 @@ private:
   // wifi-sdr Stream8822b: 8 raw bytes per sample (both 12-bit RX paths packed in one word),
   // 8192 samples per 64 KiB bank, maximum supported rate 40 MS/s.
   static constexpr uint64_t kDiagnosticDurationNs = 5'000'000'000ULL;
+  static constexpr uint64_t kDiagnosticByteBudgetBytes = 24ULL * 1024ULL * 1024ULL;
   static constexpr uint64_t kDiagnosticMaxSampleRate = 40'000'000ULL;
   static constexpr uint64_t kDiagnosticBytesPerSample = 8ULL;
   static constexpr uint64_t kDiagnosticMaxBankSamples = 8192ULL;
@@ -340,9 +344,17 @@ private:
   static constexpr size_t kDiagnosticCapacityBytes = static_cast<size_t>(
       kDiagnosticMaxSampleRate * kDiagnosticBytesPerSample * 5ULL +
       kDiagnosticMaxBanks * kDiagnosticHeaderBytes + 32ULL * 1024ULL * 1024ULL);
+  // A capture can begin part-way through the first bank, requiring one partial leading record
+  // plus enough full banks to reach the exact payload budget.
+  static constexpr uint64_t kDiagnostic24MiBMaxRecords =
+      (kDiagnosticByteBudgetBytes + kDiagnosticMaxBankSamples * kDiagnosticBytesPerSample - 1) /
+      (kDiagnosticMaxBankSamples * kDiagnosticBytesPerSample) + 1;
+  static constexpr size_t kDiagnostic24MiBCapacityBytes = static_cast<size_t>(
+      kDiagnosticByteBudgetBytes + kDiagnostic24MiBMaxRecords * kDiagnosticHeaderBytes);
   std::vector<uint8_t> _diagnostic_bytes;  // fully sized/touched before trigger; no writer during capture
   size_t _diagnostic_size = 0;
-  uint64_t _diagnostic_payload_bytes = 0, _diagnostic_sample_count = 0;
+  std::atomic<uint64_t> _diagnostic_payload_bytes{0};
+  uint64_t _diagnostic_sample_count = 0;
   uint64_t _diagnostic_sample_gaps = 0;
   int64_t _diagnostic_first_sample_ns = 0, _diagnostic_last_sample_ns = 0, _diagnostic_last_sample_period_ns = 0;
   std::atomic<uint32_t> _diagnostic_producers{0};
@@ -358,6 +370,13 @@ private:
   std::atomic<int64_t> _diagnostic_last_bank_drop_ns{0};
   std::atomic<int64_t> _diagnostic_last_decode_drop_a_ns{0}, _diagnostic_last_decode_drop_b_ns{0};
   std::atomic<bool> _diagnostic_active{false};
+  // mode: 0 = exact five-second window, 1 = exact 24 MiB raw-payload budget.
+  std::atomic<int> _diagnostic_mode{0};
+  // stop reason: 0 = running/not yet stopped, 1 = time limit, 2 = byte budget,
+  // 3 = input stalled, 4 = explicitly cancelled.
+  std::atomic<int> _diagnostic_stop_reason{0};
+  std::atomic<uint64_t> _diagnostic_payload_limit_bytes{kDiagnosticMaxSampleRate * kDiagnosticBytesPerSample * 5ULL};
+  std::atomic<int64_t> _diagnostic_last_bank_ns{0};
   std::atomic<int64_t> _diagnostic_start_ns{0};
   std::atomic<int64_t> _diagnostic_end_ns{0};
   std::atomic<uint64_t> _diagnostic_dropped{0};

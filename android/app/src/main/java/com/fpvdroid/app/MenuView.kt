@@ -108,8 +108,8 @@ class MenuView(ctx: Context, private val s: Settings, private val on: Listener) 
         /** A finger has come down somewhere on the menu. */
         fun onTouched() {}
         fun onOpticalLatencyTest() {}
-        /** Start an explicit ten-second diagnostic capture and export its verified ZIP to Downloads. */
-        fun onDiagnosticsExport() {}
+        /** Start one of the explicit diagnostic capture modes and export its verified ZIP to Downloads. */
+        fun onDiagnosticsExport(mode: DiagnosticCaptureMode) {}
         fun onStatusAction()
         fun onClose()
         /**
@@ -863,10 +863,22 @@ class MenuView(ctx: Context, private val s: Settings, private val on: Listener) 
         stats.setLineSpacing(dp(3f), 1f)
         p.addView(stats, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dpi(12f) })
         p.addView(divider(context))
-        val export = PillButton(context, "Capture diagnostics (5 s)").sized(dpi(220f)).apply {
-            setOnClickListener { on.onDiagnosticsExport() }
+        val exportModes = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            val fiveSeconds = PillButton(context, "5 seconds").apply {
+                setOnClickListener { on.onDiagnosticsExport(DiagnosticCaptureMode.FIVE_SECONDS) }
+            }
+            val twentyFourMiB = PillButton(context, "24 MiB").apply {
+                setOnClickListener { on.onDiagnosticsExport(DiagnosticCaptureMode.TWENTY_FOUR_MIB) }
+            }
+            addView(fiveSeconds, LinearLayout.LayoutParams(0, dpi(38f), 1f))
+            addView(twentyFourMiB, LinearLayout.LayoutParams(0, dpi(38f), 1f).apply {
+                marginStart = dpi(8f)
+            })
         }
-        p.addView(SettingRow(context, "Diagnostic capture", "Starts a new five-second capture when pressed; no pre-trigger history. Saves timestamped radio/fusion/latency telemetry and bounded framed packed dongle Bank.data records (not decoded video or legacy .cs16 IQ).", export))
+        p.addView(SettingRow(context, "Diagnostic capture",
+            "5 seconds records the complete five-second raw stream. 24 MiB records until exactly 24 MiB of raw payload is captured; duration depends on input rate. Both include synchronized telemetry and export one verified ZIP to Downloads.",
+            exportModes))
         return p
     }
 
