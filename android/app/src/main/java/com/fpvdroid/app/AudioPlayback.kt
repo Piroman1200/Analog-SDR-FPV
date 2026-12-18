@@ -48,6 +48,8 @@ class AudioPlayback(
     }
 
     private fun run() {
+        hasAudioFocus = false
+        ducked = false
         var output: AudioTrack? = null
         var focusRequested = false
         try {
@@ -199,6 +201,8 @@ class AudioPlayback(
                 output.release()
             }
             if (focusRequested) focusRequest?.let { try { audioManager.abandonAudioFocusRequest(it) } catch (_: Throwable) {} }
+            hasAudioFocus = false
+            ducked = false
         }
     }
 
