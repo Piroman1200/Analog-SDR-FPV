@@ -19,7 +19,7 @@ class AudioPcmQueue {
  public:
   static constexpr std::size_t kCapacity = 16384;  // 341 ms at 48 kHz; fixed storage.
 
-  // Single producer (radio DSP thread), single consumer (Android AudioTrack thread).
+  // Single producer (audio worker), single consumer (Android AudioTrack thread).
   void push(std::span<const int16_t> samples, uint64_t epoch, uint64_t source_epoch) noexcept {
     uint32_t head = _head.load(std::memory_order_relaxed);
     const uint32_t tail = _tail.load(std::memory_order_acquire);
@@ -78,7 +78,10 @@ class AudioDemodBlockQueue {
             uint64_t source_epoch, int source) noexcept {
     const uint32_t head = _head.load(std::memory_order_relaxed);
     const uint32_t tail = _tail.load(std::memory_order_acquire);
-    if (head - tail >= kCapacity) return false;
+    if (head - tail >= kCapacity) {
+      _dropped.fetch_add(1, std::memory_order_relaxed);
+      return false;
+    }
     auto &slot = _blocks[head % kCapacity];
     slot.samples = std::move(samples);
     slot.audio_epoch = audio_epoch;
@@ -87,6 +90,8 @@ class AudioDemodBlockQueue {
     _head.store(head + 1, std::memory_order_release);
     return true;
   }
+
+  uint64_t dropped_blocks() const noexcept { return _dropped.load(std::memory_order_relaxed); }
 
   bool pop(AudioDemodBlock &output) noexcept {
     const uint32_t tail = _tail.load(std::memory_order_relaxed);
@@ -105,6 +110,7 @@ class AudioDemodBlockQueue {
   std::array<AudioDemodBlock, kCapacity> _blocks{};
   alignas(64) std::atomic<uint32_t> _head{0};
   alignas(64) std::atomic<uint32_t> _tail{0};
+  std::atomic<uint64_t> _dropped{0};
 };
 
 class AudioDemodulator {
