@@ -1854,10 +1854,8 @@ void Radio::fusion_loop() {
     _fusion_wakeup_pending.store(false, std::memory_order_release);
 
     FusionWork work;
-    bool have_work = false;
     bool work_gap = false;
     while (_fusionq.pop(work, 0, _stop)) {
-      have_work = true;
       if (work.context != current) {
         if (current) current->assembler.reset();
         current = work.context;
@@ -1917,8 +1915,8 @@ void Radio::fusion_loop() {
       }
       // If the bounded drain consumed its full budget while both lanes still have work,
       // schedule another pass rather than waiting for an unrelated future decoder block.
-      if (rows == 32 && current->runtime.queue_depth_a() > 0 &&
-          current->runtime.queue_depth_b() > 0)
+      if (rows == 32 && (current->runtime.queue_depth_a() > 0 ||
+          current->runtime.queue_depth_b() > 0))
         kick_fusion_worker();
       const int64_t t = now_ms();
       if (t - _fusion_status_t_ms >= 250) {
