@@ -410,6 +410,7 @@ class DiagnosticsSessionLifecycleTest {
         val completed = CountDownLatch(1)
         val testClock = AtomicLong(1_000_000_000L)
         var publishedReason = ""
+        var publishFailure: Throwable? = null
 
         DiagnosticsSession.attach(activity)
         assertTrue(DiagnosticsSession.start(
@@ -439,12 +440,17 @@ class DiagnosticsSessionLifecycleTest {
             pollIntervalMillis = 5L,
             storagePreflight = false,
             publishArchive = { snapshot, rawFile, rawSummary, _, _, _ ->
-                assertEquals(0L, rawFile.length())
-                assertTrue(snapshot.sampleCount > 0)
-                assertTrue(rawSummary.contains("input_stalled"))
-                assertEquals(DiagnosticCaptureMode.TWENTY_FOUR_MIB, snapshot.mode)
-                publishedReason = snapshot.stopReason
-                completed.countDown()
+                try {
+                    assertEquals(0L, rawFile.length())
+                    assertTrue("native input stall must retain telemetry samples", snapshot.sampleCount > 0)
+                    assertTrue(rawSummary.contains("input_stalled"))
+                    assertEquals(DiagnosticCaptureMode.TWENTY_FOUR_MIB, snapshot.mode)
+                    publishedReason = snapshot.stopReason
+                } catch (failure: Throwable) {
+                    publishFailure = failure
+                } finally {
+                    completed.countDown()
+                }
                 "incomplete-test.zip"
             },
             elapsedRealtimeNanos = { testClock.getAndAdd(50_000_000L) },
@@ -452,8 +458,9 @@ class DiagnosticsSessionLifecycleTest {
         ))
 
         assertTrue("the byte-budget worker should terminate after native input stall", completed.await(5, TimeUnit.SECONDS))
+        assertTrue("archive publication failed: " + publishFailure, publishFailure == null)
         assertEquals("input_stalled", publishedReason)
-        assertTrue(stateCalls.get() >= 2)
+        assertTrue("expected initial state query and worker state polls; got " + stateCalls.get(), stateCalls.get() >= 2)
         DiagnosticsSession.detach(activity)
         activity.finish()
     }
