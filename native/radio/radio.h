@@ -148,6 +148,7 @@ public:
       _fusion_init_failed.store(false, std::memory_order_release);
       update_fusion_audio_source(0);
       _audio_epoch.fetch_add(1, std::memory_order_acq_rel);
+      kick_audio_worker();
     }
   }
 
