@@ -1,4 +1,5 @@
 #include "audio_demodulator.h"
+#include "channel_filter.h"
 
 #include <array>
 #include <cmath>
@@ -101,6 +102,16 @@ bool clips_over_deviation_without_pcm_wraparound() {
                "over-deviation audio clips cleanly instead of wrapping signed PCM");
 }
 
+bool adaptive_channel_filter_preserves_the_configured_sound_subcarrier() {
+  kp::ChannelFilter filter(20'000'000.0, true);
+  const kp::ChannelFilter::Sync sync{false, 10.0f, 0.0f, 1.5f, 1.5f, 1.0f};
+  filter.steer(sync, 0.1, 14.0f);  // 6.5 MHz subcarrier plus a 0.5 MHz guard band on either side.
+  if (!check(filter.width() >= 14.0f, "widen active channel filter beyond the 6.5 MHz audio carrier")) return false;
+  filter.steer(sync, 0.1, 0.0f);
+  return check(filter.width() == 9.0f,
+               "restore the original video-only filter width when audio is disabled");
+}
+
 bool audio_input_queue_is_bounded_and_returns_moved_buffers() {
   kp::AudioDemodBlockQueue queue;
   for (int i = 0; i < static_cast<int>(kp::AudioDemodBlockQueue::kCapacity); ++i) {
@@ -171,7 +182,8 @@ int main() {
   const bool d = pcm_queue_is_bounded_and_reports_overflow();
   const bool e = pcm_queue_discards_samples_from_previous_watch_generations();
   const bool f = audio_input_queue_is_bounded_and_returns_moved_buffers();
-  const bool ok = a && b && c && d && e && f;
+  const bool g = adaptive_channel_filter_preserves_the_configured_sound_subcarrier();
+  const bool ok = a && b && c && d && e && f && g;
   std::printf("audio demod: %s\n", ok ? "passed" : "failed");
   return ok ? 0 : 1;
 }
