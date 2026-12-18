@@ -24,6 +24,7 @@ class AudioPlayback(
     @Volatile private var track: AudioTrack? = null
     @Volatile private var hasAudioFocus = false
     @Volatile private var ducked = false
+    @Volatile private var permanentFocusLoss = false
     private val audioManager = requireNotNull(context.getSystemService(AudioManager::class.java))
     private var focusRequest: AudioFocusRequest? = null
     private var worker: Thread? = null
@@ -63,6 +64,7 @@ class AudioPlayback(
                 .setOnAudioFocusChangeListener { change ->
                     when (change) {
                         AudioManager.AUDIOFOCUS_GAIN -> {
+                            permanentFocusLoss = false
                             ducked = false
                             hasAudioFocus = true
                             try { track?.setVolume(volume) } catch (_: Throwable) {}
@@ -75,8 +77,10 @@ class AudioPlayback(
                             hasAudioFocus = false
                         }
                         AudioManager.AUDIOFOCUS_LOSS -> {
+                            // Do not terminate the playback worker. Focus can become available again
+                            // while the receiver remains enabled; retry on the next non-silent PCM block.
                             hasAudioFocus = false
-                            running = false
+                            permanentFocusLoss = true
                         }
                     }
                 }
@@ -144,6 +148,11 @@ class AudioPlayback(
                 }
                 if (!hasAudioFocus && focusRequested) {
                     fadeAndPause()
+                    if (permanentFocusLoss) {
+                        focusRequest?.let { audioManager.abandonAudioFocusRequest(it) }
+                        focusRequested = false
+                        permanentFocusLoss = false
+                    }
                     try { Thread.sleep(10) } catch (_: InterruptedException) { if (!running) break }
                     continue
                 }
@@ -202,6 +211,7 @@ class AudioPlayback(
             }
             if (focusRequested) focusRequest?.let { try { audioManager.abandonAudioFocusRequest(it) } catch (_: Throwable) {} }
             hasAudioFocus = false
+            permanentFocusLoss = false
             ducked = false
         }
     }
