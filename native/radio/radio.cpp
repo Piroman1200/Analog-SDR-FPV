@@ -1866,7 +1866,7 @@ void Radio::fusion_loop() {
           current->runtime.set_diagnostics_enabled(capture_active);
           current->assembler.set_diagnostics_enabled(capture_active);
         }
-        work_gap = work.gap;
+        work_gap |= work.gap;
       } else {
         work_gap |= work.gap;
       }
