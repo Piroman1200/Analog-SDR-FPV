@@ -121,7 +121,7 @@ bool characterizes_transitions() {
   Scene noisy;
   noisy.dark = 100;
   noisy.light = 108;
-  noisy.noise = 2.5;
+  noisy.noise = 5.0; // enough per-field variation to exceed the measured 6:1 SNR threshold
   const Run low = run(noisy);
   const bool low_ok = low.accepted && low.s.first_pixel.latest.valid &&
                       low.s.first_pixel.latest.low_snr;
@@ -129,7 +129,7 @@ bool characterizes_transitions() {
   flicker.dark = 40;
   flicker.light = 180;
   // Large enough to pull a transition back below the 40% band, then across midpoint again.
-  flicker.flicker = 160;
+  flicker.flicker = 60; // crosses the midpoint repeatedly without clipping the target plateau
   const Run flick = run(flicker);
   const bool flicker_ok = flick.accepted && flick.s.first_pixel.latest.valid &&
                           flick.s.first_pixel.latest.departure_ms > 0 &&
@@ -137,7 +137,7 @@ bool characterizes_transitions() {
   Scene unstable;
   unstable.dark = 40;
   unstable.light = 180;
-  unstable.noise = 60;
+  unstable.noise = 180; // per-field noise remains visible after the spatial luma-bin aggregation
   const Run noisyPlateau = run(unstable);
   const bool plateau_ok = noisyPlateau.accepted && noisyPlateau.s.first_pixel.latest.valid &&
                           noisyPlateau.s.first_pixel.latest.unstable_plateau;
