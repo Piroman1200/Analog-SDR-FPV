@@ -136,8 +136,7 @@ class AudioDemodulator {
     _oscillator_step = {std::cos(omega), -std::sin(omega)};
     _oscillator = {1.0, 0.0};
     _oscillator_samples = 0;
-    _first_lowpass.configure(120'000.0, kInputRate, 0.541196100146197);
-    _second_lowpass.configure(120'000.0, kInputRate, 1.306562964876377);
+    configure_subcarrier_filter();
     _audio_lowpass_a.configure(18'000.0, kIntermediateRate, 0.541196100146197);
     _audio_lowpass_b.configure(18'000.0, kIntermediateRate, 1.306562964876377);
     _previous_carrier = {};
@@ -156,7 +155,17 @@ class AudioDemodulator {
   }
 
   void set_deviation_hz(double deviation_hz) noexcept {
-    _deviation_hz = std::clamp(deviation_hz, 25'000.0, 150'000.0);
+    const double value = std::clamp(deviation_hz, 25'000.0, 100'000.0);
+    if (std::abs(value - _deviation_hz) < 1.0) return;
+    _deviation_hz = value;
+    configure_subcarrier_filter();
+  }
+
+  void set_deemphasis_us(double microseconds) noexcept {
+    const double value = std::clamp(microseconds, 0.0, 100.0);
+    _deemphasis_tau_seconds = value * 1e-6;
+    _deemphasis_alpha = value > 0.0
+        ? std::exp(-1.0 / (kOutputRate * _deemphasis_tau_seconds)) : 0.0;
   }
 
   // No allocations. Output is signed 16-bit mono PCM at 48 kHz.
@@ -206,9 +215,9 @@ class AudioDemodulator {
         const double fraction = std::clamp(_next_output_time - static_cast<double>(current_index - 1), 0.0, 1.0);
         const double interpolated = _previous_audio + (audio - _previous_audio) * fraction;
         _next_output_time += kIntermediateRate / kOutputRate;
-        const double tau = 75e-6;  // conventional FM-TV audio de-emphasis; retained as one bounded filter state.
-        const double alpha = std::exp(-1.0 / (kOutputRate * tau));
-        _deemphasis = alpha * _deemphasis + (1.0 - alpha) * interpolated;
+        _deemphasis = _deemphasis_tau_seconds > 0.0
+            ? _deemphasis_alpha * _deemphasis + (1.0 - _deemphasis_alpha) * interpolated
+            : interpolated;
         const double target = _gate_open ? 1.0 : 0.0;
         _gate_gain += std::clamp(target - _gate_gain, -1.0 / 240.0, 1.0 / 240.0);
         const double scaled = std::clamp(_deemphasis * _gate_gain, -0.98, 0.98);
@@ -256,6 +265,14 @@ class AudioDemodulator {
     }
   };
 
+  void configure_subcarrier_filter() noexcept {
+    // The subcarrier FM spectrum is approximately deviation + highest audio frequency on each side.
+    // Keep margin for the FM sidebands before the fixed /32 decimator.
+    const double cutoff = std::clamp(_deviation_hz * 1.3 + 30'000.0, 120'000.0, 160'000.0);
+    _first_lowpass.configure(cutoff, kInputRate, 0.541196100146197);
+    _second_lowpass.configure(cutoff, kInputRate, 1.306562964876377);
+  }
+
   void update_gate() noexcept {
     const double mean = _gate_sum / static_cast<double>(_gate_count);
     const double variance = std::max(0.0, _gate_square_sum / static_cast<double>(_gate_count) - mean * mean);
@@ -268,6 +285,7 @@ class AudioDemodulator {
 
   double _subcarrier_hz = kDefaultSubcarrierHz;
   double _deviation_hz = kDefaultDeviationHz;
+  double _deemphasis_tau_seconds = 75e-6, _deemphasis_alpha = std::exp(-1.0 / (kOutputRate * 75e-6));
   std::complex<double> _oscillator{1.0, 0.0}, _oscillator_step{1.0, 0.0};
   uint32_t _oscillator_samples = 0, _decimation_phase = 0;
   Biquad _first_lowpass{}, _second_lowpass{}, _audio_lowpass_a{}, _audio_lowpass_b{};
