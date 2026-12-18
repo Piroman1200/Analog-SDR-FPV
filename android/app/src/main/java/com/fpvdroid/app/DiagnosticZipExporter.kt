@@ -39,6 +39,12 @@ internal object DiagnosticZipExporter {
         val telemetry = snapshot.telemetryJsonl +
             summaryLine(snapshot, droppedBanks, droppedBytes, sequenceGaps, dongleOutput.length(), rawSummary)
         val telemetryBytes = telemetry.toByteArray(Charsets.UTF_8)
+        if (telemetryBytes.size > DiagnosticsCapture.MAX_TELEMETRY_BYTES) {
+            throw IOException(
+                "Telemetry JSONL exceeds the ${DiagnosticsCapture.MAX_TELEMETRY_BYTES}-byte capture limit " +
+                    "(${telemetryBytes.size} bytes including the final summary)"
+            )
+        }
         val readmeBytes = readme.toByteArray(Charsets.UTF_8)
         val fiveSecondMode = snapshot.mode == DiagnosticCaptureMode.FIVE_SECONDS
         val rawCapacityBytes = if (fiveSecondMode)
