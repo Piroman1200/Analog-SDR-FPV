@@ -16,7 +16,7 @@ bool check(bool ok, const char *what) {
   return ok;
 }
 
-std::vector<int16_t> decode(std::span<const float> input, double carrier_hz) {
+std::vector<int16_t> decode(std::span<const float> input) {
   kp::AudioDemodulator decoder;
   decoder.reset(kp::AudioDemodulator::kDefaultSubcarrierHz);
   std::vector<int16_t> pcm;
@@ -27,7 +27,6 @@ std::vector<int16_t> decode(std::span<const float> input, double carrier_hz) {
     pcm.insert(pcm.end(), block.begin(), block.begin() + static_cast<std::ptrdiff_t>(n));
     at += count;
   }
-  (void)carrier_hz;
   return pcm;
 }
 
@@ -140,7 +139,7 @@ bool rejects_noise_without_a_stable_sound_subcarrier() {
     state ^= state << 5;
     sample = (static_cast<float>(state & 0xffffu) / 32768.0f - 1.0f) * 0.01f;
   }
-  const auto pcm = decode(input, 6'500'000.0);
+  const auto pcm = decode(input);
   double square_sum = 0.0;
   for (std::size_t i = 1200; i < pcm.size(); ++i) {
     const double sample = static_cast<double>(pcm[i]) / 32767.0;
