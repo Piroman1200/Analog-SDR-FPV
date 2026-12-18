@@ -1628,7 +1628,10 @@ void Radio::note_combiner(double fs, int64_t t_ms) {
 void Radio::update_fusion_audio_source(int source) noexcept {
   const int selected = source == 0 ? 0 : 1;
   const int previous = _fusion_audio_source.exchange(selected, std::memory_order_acq_rel);
-  if (previous != selected) _audio_source_epoch.fetch_add(1, std::memory_order_acq_rel);
+  if (previous != selected) {
+    _audio_source_epoch.fetch_add(1, std::memory_order_acq_rel);
+    kick_audio_worker();
+  }
 }
 
 void Radio::kick_audio_worker() noexcept {
@@ -1677,8 +1680,9 @@ void Radio::audio_loop() {
   double busy_seconds = 0.0;
   int64_t load_window_start_ms = now_ms();
   while (!_stop) {
-    _audio_wakeup.try_acquire_for(std::chrono::milliseconds(100));
+    _audio_wakeup.acquire();
     _audio_wakeup_pending.store(false, std::memory_order_release);
+    if (_stop) break;
     const auto work_start = std::chrono::steady_clock::now();
     for (int path = 0; path < 2; ++path) {
       auto &input = path == 0 ? _audio_blocks_a : _audio_blocks_b;
