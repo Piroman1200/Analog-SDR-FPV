@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cstdint>
 #include <iostream>
+#include <thread>
 namespace {
 bool check(bool v,const char *s){if(!v)std::cerr<<"FAIL: "<<s<<'\n';return v;}
 template <size_t N>
@@ -102,21 +103,85 @@ bool test_queue_is_bounded_and_validates_input(){
   return check(!push(full, regressed),"timestamp regression behind an overflowed row rejected");
 }
 
-bool test_runtime_queue_capacity_absorbs_32_row_burst() {
-  static_assert(kp::fusion::FusionLineRuntime::kQueueCapacity == 32);
-  kp::FusionLineQueue<kp::fusion::FusionLineRuntime::kQueueCapacity> queue;
-  std::array<uint32_t, 720> pixels{};
-  for (int i = 0; i < 32; ++i) {
+bool test_runtime_queue_capacity_absorbs_worker_scheduling_bursts() {
+  static_assert(kp::fusion::FusionLineRuntime::kQueueCapacity == 128);
+  using Queue = kp::FusionLineQueue<kp::fusion::FusionLineRuntime::kQueueCapacity>;
+  Queue queue_a, queue_b;
+  std::array<uint32_t, 720> pixels_a{}, pixels_b{};
+  // Model a delayed Fusion consumer while both independent decoder callbacks continue
+  // at PAL cadence. Each lane must retain the complete finite burst without allocation.
+  for (int i = 0; i < 128; ++i) {
     const double t = 10.0 + i * 0.000064;
-    auto r = line(pixels, t, i);
-    if (!check(push(queue, r, t + 0.0002), "queue accepts rows within the 32-row burst capacity")) return false;
+    auto row_a = line(pixels_a, t, i, 0, false, false, 1, 1);
+    auto row_b = line(pixels_b, t + 0.00001, i, 0, false, false, 2, 1);
+    if (!check(push(queue_a, row_a, t + 0.0002) &&
+               push(queue_b, row_b, t + 0.00021),
+               "both decoder queues accept the complete 128-row burst")) return false;
   }
-  if (!check(queue.size() == 32 && queue.high_watermark() == 32,
-             "runtime queue retains a complete 32-row burst")) return false;
-  auto overflow = line(pixels, 10.0 + 32 * 0.000064, 32);
-  return check(!push(queue, overflow, 10.0 + 32 * 0.000064 + 0.0002) &&
-               queue.overflow_count() == 1,
-               "runtime queue remains bounded and accounts for overflow beyond 32 rows");
+  if (!check(queue_a.size() == 128 && queue_b.size() == 128 &&
+             queue_a.high_watermark() == 128 && queue_b.high_watermark() == 128,
+             "both runtime queues retain a complete 128-row burst")) return false;
+  auto overflow_a = line(pixels_a, 10.0 + 128 * 0.000064, 128, 0, false, false, 1, 1);
+  auto overflow_b = line(pixels_b, 10.0 + 128 * 0.000064 + 0.00001, 128, 0, false, false, 2, 1);
+  if (!check(!push(queue_a, overflow_a, 10.0 + 128 * 0.000064 + 0.0002) &&
+             !push(queue_b, overflow_b, 10.0 + 128 * 0.000064 + 0.00021) &&
+             queue_a.overflow_count() == 1 && queue_b.overflow_count() == 1,
+             "both queues remain bounded and account for overflow beyond 128 rows")) return false;
+  // Drain through the same consumer-facing API used by Fusion and verify FIFO integrity.
+  // A clear-only test would discard the burst without proving that its rows remain readable.
+  for (int i = 0; i < 128; ++i) {
+    const auto *front_a = queue_a.front();
+    const auto *front_b = queue_b.front();
+    if (!check(front_a != nullptr && front_a->picture_row == i &&
+               front_b != nullptr && front_b->picture_row == i,
+               "consumer reads both retained bursts in FIFO order")) return false;
+    queue_a.pop();
+    queue_b.pop();
+  }
+  return check(queue_a.size() == 0 && queue_b.size() == 0,
+               "consumer drains both complete delayed bursts");
+}
+
+bool test_runtime_queue_spsc_concurrent_producer_consumer() {
+  using Queue = kp::FusionLineQueue<kp::fusion::FusionLineRuntime::kQueueCapacity>;
+  constexpr int kRows = 20000;
+  Queue queue;
+  std::array<uint32_t, 720> pixels{};
+  std::atomic<bool> producer_done{false};
+  std::atomic<bool> consumer_ok{true};
+
+  std::thread producer([&] {
+    for (int i = 0; i < kRows; ++i) {
+      const double t = 20.0 + i * 0.000064;
+      auto row = line(pixels, t, i, 0, false, false, 1, 1);
+      while (!queue.push(row, t + 0.0002)) std::this_thread::yield();
+    }
+    producer_done.store(true, std::memory_order_release);
+  });
+
+  std::thread consumer([&] {
+    int expected_row = 0;
+    while (expected_row < kRows) {
+      const auto *front = queue.front();
+      if (!front) {
+        if (producer_done.load(std::memory_order_acquire) && queue.size() == 0) break;
+        std::this_thread::yield();
+        continue;
+      }
+      if (front->picture_row != expected_row) {
+        consumer_ok.store(false, std::memory_order_relaxed);
+        break;
+      }
+      queue.pop();
+      ++expected_row;
+    }
+    if (expected_row != kRows) consumer_ok.store(false, std::memory_order_relaxed);
+  });
+
+  producer.join();
+  consumer.join();
+  return check(consumer_ok.load(std::memory_order_relaxed) && queue.size() == 0,
+               "concurrent SPSC producer/consumer transfers every row exactly once in order");
 }
 
 bool test_generation_change_flushes_both_queues(){
@@ -258,7 +323,8 @@ int main(){
  if(!test_pair_with_clock_offset_and_drift()||!test_mismatch_and_skew_drop()||
     !test_video_standard_and_width_mismatches_are_rejected()||
     !test_standard_parity_vswitch_and_generation_are_not_crossmatched()||
-    !test_queue_is_bounded_and_validates_input()||!test_runtime_queue_capacity_absorbs_32_row_burst()||
+    !test_queue_is_bounded_and_validates_input()||!test_runtime_queue_capacity_absorbs_worker_scheduling_bursts()||
+    !test_runtime_queue_spsc_concurrent_producer_consumer()||
     !test_generation_change_flushes_both_queues()||
     !test_generation_change_is_signalled_when_new_row_overflows()||
     !test_invalid_first_row_still_signals_generation_change()||
