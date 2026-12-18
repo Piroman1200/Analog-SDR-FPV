@@ -175,6 +175,9 @@ public:
     const uint64_t epoch = _audio_epoch.load(std::memory_order_acquire);
     const uint64_t source_epoch = _audio_source_epoch.load(std::memory_order_acquire);
     const std::size_t count = _audio_pcm.read(std::span<int16_t>(output, capacity), epoch, source_epoch);
+    // If a watch or Fusion source changed while draining, discard this block rather than playing stale audio.
+    if (epoch != _audio_epoch.load(std::memory_order_acquire) ||
+        source_epoch != _audio_source_epoch.load(std::memory_order_acquire)) return 0;
     if (count == 0) _audio_underruns.fetch_add(1, std::memory_order_relaxed);
     return count;
   }
