@@ -112,3 +112,10 @@ internal fun opticalPresentationIntervals(
         vsyncToPresentNs / 1e6,
     )
 }
+
+
+/** Drain immediately after a full batch; back off briefly when the native queue is caught up. */
+internal fun opticalPollDelayMs(drainedRows: Int, batchLimit: Int = 4096): Long {
+    require(batchLimit > 0)
+    return if (drainedRows >= batchLimit) 0L else 12L
+}
