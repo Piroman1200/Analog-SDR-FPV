@@ -190,14 +190,32 @@ public:
   int read_audio(int16_t *output, std::size_t capacity) noexcept {
     if (!output || capacity == 0) return 0;
     if (!_audio_enabled.load(std::memory_order_acquire) ||
-        !_audio_streaming.load(std::memory_order_acquire)) return -1;
+        !_audio_streaming.load(std::memory_order_acquire)) {
+      _audio_empty_since_ns.store(0, std::memory_order_relaxed);
+      return -1;
+    }
     const uint64_t epoch = _audio_epoch.load(std::memory_order_acquire);
     const uint64_t source_epoch = _audio_source_epoch.load(std::memory_order_acquire);
     const std::size_t count = _audio_pcm.read(std::span<int16_t>(output, capacity), epoch, source_epoch);
     // If a watch or Fusion source changed while draining, discard this block rather than playing stale audio.
     if (epoch != _audio_epoch.load(std::memory_order_acquire) ||
-        source_epoch != _audio_source_epoch.load(std::memory_order_acquire)) return 0;
-    if (count == 0) _audio_underruns.fetch_add(1, std::memory_order_relaxed);
+        source_epoch != _audio_source_epoch.load(std::memory_order_acquire)) {
+      _audio_empty_since_ns.store(0, std::memory_order_relaxed);
+      return 0;
+    }
+    if (count == 0) {
+      const int64_t now_ns = std::chrono::duration_cast<std::chrono::nanoseconds>(
+          std::chrono::steady_clock::now().time_since_epoch()).count();
+      int64_t since_ns = _audio_empty_since_ns.load(std::memory_order_relaxed);
+      if (since_ns == 0) {
+        _audio_empty_since_ns.compare_exchange_strong(since_ns, now_ns, std::memory_order_relaxed);
+      } else if (now_ns - since_ns >= 40'000'000) {
+        _audio_underruns.fetch_add(1, std::memory_order_relaxed);
+        _audio_empty_since_ns.store(now_ns, std::memory_order_relaxed);
+      }
+    } else {
+      _audio_empty_since_ns.store(0, std::memory_order_relaxed);
+    }
     return static_cast<int>(count);
   }
   uint64_t audio_dropped_samples() const noexcept { return _audio_pcm.dropped_samples(); }
@@ -536,6 +554,7 @@ private:
   AudioDemodulator _audio_demod;
   std::atomic<bool> _audio_enabled{false}, _audio_streaming{false};
   std::atomic<uint64_t> _audio_underruns{0};
+  std::atomic<int64_t> _audio_empty_since_ns{0};
   std::atomic<double> _audio_load{0.0};
   std::atomic<uint64_t> _audio_epoch{0}, _audio_source_epoch{0};
   std::atomic<double> _audio_subcarrier_hz{AudioDemodulator::kDefaultSubcarrierHz};
