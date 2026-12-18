@@ -62,6 +62,8 @@ public:
   bool pop(DemodBlock &out, int wait_ms, const std::atomic<bool> &stop) { return _q.pop(out, wait_ms, stop); }
   // Decode thread: a decoded block's buffer, for blank().
   void recycle(DemodBlock &&b) { _pool.give(std::move(b.d)); }
+  // Audio worker returns the moved demod buffer to the originating lane's pool.
+  void recycle(std::vector<float> &&samples) { _pool.give(std::move(samples)); }
   void wake() { _q.wake(); }    // a pop() that is waiting looks at `stop` again
   void clear() { _q.clear(); }  // the blocks queued go (their buffers too)
   uint64_t dropped() const { return _q.dropped(); }  // blocks lost to a full queue since reset_dropped()
