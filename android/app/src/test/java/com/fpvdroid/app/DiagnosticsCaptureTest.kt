@@ -370,10 +370,7 @@ class DiagnosticsSessionLifecycleTest {
             durationNanos = 1L,
             pollIntervalMillis = 5L,
             publishArchive = { _, rawFile, rawSummary, _, _, _ -> assertEquals(72L, rawFile.length()); assertTrue(rawSummary.contains("sample_count")); publishes.incrementAndGet(); completed.countDown(); "test.zip" },
-            elapsedRealtimeNanos = {
-                clockCalls.incrementAndGet()
-                testClock.getAndAdd(50_000_000L)
-            },
+            elapsedRealtimeNanos = { testClock.getAndAdd(50_000_000L) },
             environmentSnapshotProvider = { "{}" },
         ))
 
@@ -458,7 +455,10 @@ class DiagnosticsSessionLifecycleTest {
                 }
                 "incomplete-test.zip"
             },
-            elapsedRealtimeNanos = { testClock.getAndAdd(50_000_000L) },
+            elapsedRealtimeNanos = {
+                clockCalls.incrementAndGet()
+                testClock.getAndAdd(50_000_000L)
+            },
             environmentSnapshotProvider = { "{}" },
         ))
 
