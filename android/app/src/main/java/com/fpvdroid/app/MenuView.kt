@@ -860,7 +860,7 @@ class MenuView(ctx: Context, private val s: Settings, private val on: Listener) 
         p.addView(gainRow)
         showGainRow()
         p.addView(divider(context))
-        p.addView(SettingRow(context, "Analog audio", "Optional VTX sound-subcarrier reception. Disabled by default; video-only transmitters remain silent.",
+        p.addView(SettingRow(context, "Analog audio", "Optional VTX sound-subcarrier reception. 6.5 MHz is only a starting point; tune frequency, deviation and de-emphasis for your VTX.",
             Toggle(context, s.audioEnabled) { enabled ->
                 s.audioEnabled = enabled
                 on.onSignal()
