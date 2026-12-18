@@ -345,6 +345,16 @@ class DiagnosticZipArchiveTest {
         }
     }
     @Test
+    fun productionTelemetryBudgetReservesSpaceForFinalSummaryWithinFortyMiB() {
+        assertEquals(40 * 1024 * 1024, DiagnosticsCapture.MAX_TELEMETRY_BYTES)
+        assertEquals(
+            DiagnosticsCapture.MAX_TELEMETRY_BYTES - DiagnosticsCapture.TELEMETRY_SUMMARY_RESERVE_BYTES,
+            DiagnosticsCapture.MAX_SAMPLE_TELEMETRY_BYTES,
+        )
+        assertTrue(DiagnosticsCapture.TELEMETRY_SUMMARY_RESERVE_BYTES >= 64 * 1024)
+    }
+
+    @Test
     fun telemetryBufferStopsAtConfiguredByteLimitAndReportsDroppedSamples() {
         val capture = DiagnosticsCapture(durationNanos = null, maxTelemetryBytes = 256)
         assertTrue(capture.begin(1))
