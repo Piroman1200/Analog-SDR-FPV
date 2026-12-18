@@ -6,6 +6,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <span>
 #include <vector>
 
 #include "deinterlace.h"
@@ -58,10 +59,11 @@ class FusionFieldAssembler {
                          _max_width, 288, reinterpret_cast<uint8_t *>(_pixels.data()), 0, 2);
   }
 
-  bool push(const FusionRuntimeResult &result, const uint32_t *pixels,
+  bool push(const FusionRuntimeResult &result, std::span<const uint32_t> pixels,
             const FrameSink &sink, bool strips = true, bool smooth_lines = false) noexcept {
-    if (result.output == FusionRuntimeOutput::None || !pixels || !sink ||
+    if (result.output == FusionRuntimeOutput::None || pixels.data() == nullptr || !sink ||
         !buffers_ready() || result.width <= 0 || result.width > _max_width ||
+        pixels.size() < static_cast<std::size_t>(result.width) ||
         result.field_parity < 0 || result.field_parity > 1 ||
         result.picture_row < 0 || !std::isfinite(result.source_time_seconds)) {
       reject(1);
@@ -109,7 +111,7 @@ class FusionFieldAssembler {
         const std::size_t row_pixels = static_cast<std::size_t>(_width);
         for (int missing = 0; missing < result.picture_row; ++missing) {
           const std::size_t destination = static_cast<std::size_t>(missing) * row_pixels;
-          std::copy_n(pixels, _width, _field_pixels.begin() + destination);
+          std::copy_n(pixels.data(), _width, _field_pixels.begin() + destination);
           _row_times[static_cast<std::size_t>(missing)] = result.source_time_seconds;
         }
         _next_row = static_cast<int>(result.picture_row);
@@ -209,6 +211,19 @@ class FusionFieldAssembler {
       if (_diagnostics_enabled) _diagnostics.active_rows = 0;
     }
     return true;
+  }
+
+
+  // Compatibility overload for existing tests/callers with a known full-width row.
+  // Production passes a sized span so the source extent is checked before any copy.
+  bool push(const FusionRuntimeResult &result, const uint32_t *pixels,
+            const FrameSink &sink, bool strips = true, bool smooth_lines = false) noexcept {
+    if (!pixels || result.width <= 0) {
+      reject(1);
+      return false;
+    }
+    return push(result, std::span<const uint32_t>(pixels, static_cast<std::size_t>(result.width)),
+                sink, strips, smooth_lines);
   }
 
   void reset() noexcept {
