@@ -22,7 +22,7 @@ Use short rolling aggregates (approximately one-second windows) and update the U
 
 ### Comprehensive telemetry recording
 
-When the user explicitly starts either diagnostic mode, save the comprehensive diagnostic dataset described below for exactly the same actual interval as the raw-input capture. The recording must include detailed temporal data, not only summary averages. The complete exported Android telemetry JSONL, including its mandatory final summary event, is bounded to 40 MiB UTF-8 per capture. The in-memory sample buffer reserves 64 KiB for that summary; the raw-input capture budget remains independently defined by the selected raw-input mode.
+When the user explicitly starts either diagnostic mode, save the comprehensive diagnostic dataset described below for exactly the same actual interval as the raw-input capture. The recording must include detailed temporal data, not only summary averages. The complete exported Android telemetry JSONL, including its mandatory final summary event, is bounded to 40 MiB UTF-8 per capture. The in-memory sample buffer reserves 64 KiB for that summary; the raw-input capture budget remains independently defined by the selected raw-input mode. Before JSON parsing, each sample's combined raw input is limited to the smaller of 256 KiB of characters and one-sixteenth of the remaining telemetry-byte budget. Oversized samples are rejected and counted, bounding transient parser/serialization allocations as well as the final JSONL size.
 
 When comprehensive recording is inactive, its instrumentation must impose effectively zero processing overhead:
 
