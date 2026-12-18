@@ -1,6 +1,9 @@
 package com.fpvdroid.app
 
+import android.content.Context
 import android.media.AudioAttributes
+import android.media.AudioFocusRequest
+import android.media.AudioManager
 import android.media.AudioFormat
 import android.media.AudioTrack
 import android.os.Process
@@ -11,12 +14,17 @@ import kotlin.math.max
  * It owns one worker thread; it never runs audio writes on the UI or radio DSP thread.
  */
 class AudioPlayback(
+    context: Context,
     private val engine: Engine,
     private val log: (String) -> Unit = {},
 ) {
     @Volatile private var running = false
     @Volatile private var volume = 1f
     @Volatile private var track: AudioTrack? = null
+    @Volatile private var hasAudioFocus = true
+    @Volatile private var ducked = false
+    private val audioManager = context.getSystemService(AudioManager::class.java)
+    private var focusRequest: AudioFocusRequest? = null
     private var worker: Thread? = null
 
     @Synchronized
@@ -35,25 +43,51 @@ class AudioPlayback(
 
     fun setVolume(value: Float) {
         volume = value.coerceIn(0f, 1f)
-        track?.setVolume(volume)
+        track?.setVolume(if (ducked) volume * 0.2f else volume)
     }
 
     private fun run() {
         var output: AudioTrack? = null
         try {
             Process.setThreadPriority(Process.THREAD_PRIORITY_AUDIO)
+            val attributes = AudioAttributes.Builder()
+                .setUsage(AudioAttributes.USAGE_GAME)
+                .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                .build()
+            val request = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
+                .setAudioAttributes(attributes)
+                .setOnAudioFocusChangeListener { change ->
+                    when (change) {
+                        AudioManager.AUDIOFOCUS_GAIN -> {
+                            ducked = false
+                            hasAudioFocus = true
+                            track?.setVolume(volume)
+                        }
+                        AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> {
+                            ducked = true
+                            track?.setVolume(volume * 0.2f)
+                        }
+                        AudioManager.AUDIOFOCUS_LOSS_TRANSIENT, AudioManager.AUDIOFOCUS_LOSS -> {
+                            hasAudioFocus = false
+                            track?.pause()
+                            track?.flush()
+                        }
+                    }
+                }
+                .build()
+            focusRequest = request
+            if (audioManager.requestAudioFocus(request) != AudioManager.AUDIOFOCUS_REQUEST_GRANTED) {
+                log("audio playback could not obtain audio focus")
+                running = false
+                return
+            }
             val minimum = AudioTrack.getMinBufferSize(
                 SAMPLE_RATE, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT,
             )
             check(minimum > 0) { "AudioTrack minimum buffer query failed: $minimum" }
             val bufferBytes = max(minimum * 2, PCM_BLOCK_SAMPLES * 2 * 4)
             output = AudioTrack.Builder()
-                .setAudioAttributes(
-                    AudioAttributes.Builder()
-                        .setUsage(AudioAttributes.USAGE_GAME)
-                        .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
-                        .build(),
-                )
+                .setAudioAttributes(attributes)
                 .setAudioFormat(
                     AudioFormat.Builder()
                         .setSampleRate(SAMPLE_RATE)
@@ -66,12 +100,12 @@ class AudioPlayback(
                 .setTransferMode(AudioTrack.MODE_STREAM)
                 .build()
             track = output
-            output.setVolume(volume)
+            output.setVolume(if (ducked) volume * 0.2f else volume)
             var playing = false
             val pcm = ShortArray(PCM_BLOCK_SAMPLES)
             while (running) {
                 val count = engine.readAudio(pcm)
-                if (count < 0) {
+                if (count < 0 || !hasAudioFocus) {
                     if (playing) {
                         output.pause()
                         output.flush()
@@ -113,6 +147,8 @@ class AudioPlayback(
                 try { output.flush() } catch (_: Throwable) {}
                 try { output.stop() } catch (_: Throwable) {}
                 output.release()
+            }
+            focusRequest?.let { try { audioManager.abandonAudioFocusRequest(it) } catch (_: Throwable) {} }
             }
         }
     }
