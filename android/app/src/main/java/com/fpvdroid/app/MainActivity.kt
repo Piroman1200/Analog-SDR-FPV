@@ -1011,7 +1011,10 @@ class MainActivity : Activity(), MenuView.Listener, UsbLink.Events {
             if (mode == Mode.WATCH && locked) pictureDelay()?.let {
                 append("\n").append(it)
             }
-            st.fusion?.takeIf { it.active }?.let { f ->
+            st.fusion?.let { f ->
+                if (!f.active) {
+                    if (f.error.isNotEmpty()) append("\nFusion unavailable: ${f.error}")
+                } else {
                 append("\nFusion: ${f.clockState}")
                 if (f.qualitySamples > 0L) {
                     append(" · quality A ${if (f.sourceQualityAValid) "%.0f".format(f.sourceQualityA * 100) else "N/A"} / B ${if (f.sourceQualityBValid) "%.0f".format(f.sourceQualityB * 100) else "N/A"}")
@@ -1032,6 +1035,7 @@ class MainActivity : Activity(), MenuView.Listener, UsbLink.Events {
                     append(" · registration ${"%.0f".format(f.registrationConfidence * 100)}%")
                 } else {
                     append(" · registration acquiring")
+                }
                 }
             }
             st.antennas?.let { a ->

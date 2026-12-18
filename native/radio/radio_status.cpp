@@ -111,6 +111,7 @@ std::string Radio::status_json() {
   }
   const auto &fd = _fusion_status.diagnostics;
   o << ",\"fusion\":{\"active\":" << (_fusion_status.active ? "true" : "false")
+    << ",\"error\":" << jstr(_fusion_status.error)
     << ",\"clock_state\":" << jstr(fusion_clock_state)
     << ",\"window_a_pixels\":" << fd.window_a_pixels
     << ",\"window_b_pixels\":" << fd.window_b_pixels

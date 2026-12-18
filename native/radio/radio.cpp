@@ -1,4 +1,5 @@
 #include "radio.h"
+#include "fusion_work_batch.h"
 
 #include <algorithm>
 #include <chrono>
@@ -512,6 +513,7 @@ bool Radio::dead() const {
 }
 
 void Radio::open(int fd) {
+  _fusion_init_failed.store(false, std::memory_order_release);
   close();
   auto log = std::make_shared<Logger>();
   auto rx = std::make_unique<wsdr::Receiver>(log);
@@ -573,6 +575,7 @@ void Radio::open(int fd) {
 
 void Radio::close() {
   _stop = true;
+  kick_fusion_worker();
   _qcv.notify_all();
   if (_rx) _rx->stop();
   // A receiver stop ends capture but preserves already staged bytes for the diagnostics worker to export.
@@ -1117,101 +1120,235 @@ void Radio::note_faults(const wsdr::RxStatus &st) {
 // A new carrier or rate: a new decoder. No weights or noise estimates from the last one either, and the paths'
 // time offset is measured again (it is a number of samples, so it depends on the rate).
 void Radio::new_front_end(const Bank &b) {
-  DecoderOpts o;
-  _helps.fill(o);
-  // Publish a fresh accumulator before constructing the decoder callback. A callback queued by
-  // an older front end can only update the accumulator it captured, never this generation's stats.
-  auto quality_stats = std::make_shared<StaticNoiseStats>();
-  std::atomic_store_explicit(&_static_noise_stats, quality_stats, std::memory_order_release);
-  if (++_decoder_instance_generation == 0) ++_decoder_instance_generation;
-  _line_identity = {static_cast<uint64_t>(b.gen), _decoder_instance_generation, true};
-  if (fusion_paths()) {
-    // Retire the previous watch before replacing its context; queued work may still hold it.
-    if (_fusion_context) _fusion_context->deactivate();
-    // The A/B antenna lanes share one RF tune but are decoded independently. Each FrontEnd owns
-    // its own sync/flywheel/decoder; only completed RGB rows cross into the fusion queues.
-    _fusion_context = std::make_shared<FusionDecodeContext>(_gate.sink());
-    _fusion_context->runtime.set_diagnostics_enabled(_diagnostic_active.load(std::memory_order_acquire));
-    const auto context = _fusion_context;
-    const FrameSink unused_frames = [](const Frame &) {};
-    _fe = std::make_shared<FrontEnd>(b.fs, b.shift_hz, unused_frames, o, _picture.load(),
-        [this, quality_stats, context](const CompletedLine &line) {
-          const bool capture = _line_capture_enabled.load(std::memory_order_acquire) &&
-                               static_cast<bool>(_line_sink) && !fusion_paths();
-          const int64_t callback_ns = capture ? steady_now_ns() : 0;
-          const bool time_line = _diagnostic_active.load(std::memory_order_acquire);
-          if (time_line) _diagnostic_timing_producers.fetch_add(1, std::memory_order_seq_cst);
-          if (time_line && _diagnostic_active.load(std::memory_order_acquire)) {
-            const auto stage_start = std::chrono::steady_clock::now();
-            observe_video_line(line, quality_stats);
-            const double arrival = std::chrono::duration<double>(
-                std::chrono::steady_clock::now().time_since_epoch()).count();
-            context->runtime.push_a(line, arrival);
-            if (capture) {
-              CompletedLine traced = line;
-              traced.pipeline_timing.line_callback_ns = callback_ns;
-              _line_sink(traced);
-            }
-            const uint64_t elapsed_ns = static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(
-                std::chrono::steady_clock::now() - stage_start).count());
-            _diagnostic_decoder_line_a.record(elapsed_ns, diagnostic_cpu_core());
-          } else {
-            observe_video_line(line, quality_stats);
-            const double arrival = std::chrono::duration<double>(
-                std::chrono::steady_clock::now().time_since_epoch()).count();
-            context->runtime.push_a(line, arrival);
-            if (capture) {
-              CompletedLine traced = line;
-              traced.pipeline_timing.line_callback_ns = callback_ns;
-              _line_sink(traced);
-            }
-          }
-          if (time_line) _diagnostic_timing_producers.fetch_sub(1, std::memory_order_seq_cst);
-        }, _line_identity);
-    if (++_decoder_instance_generation == 0) ++_decoder_instance_generation;
-    _line_identity_b = {static_cast<uint64_t>(b.gen), _decoder_instance_generation, true};
-    _fe_b = std::make_shared<FrontEnd>(b.fs, b.shift_hz, unused_frames, o, _picture.load(),
-        [this, context](const CompletedLine &line) {
-          const bool time_line = _diagnostic_active.load(std::memory_order_acquire);
-          if (time_line) _diagnostic_timing_producers.fetch_add(1, std::memory_order_seq_cst);
-          if (time_line && _diagnostic_active.load(std::memory_order_acquire)) {
-            const auto stage_start = std::chrono::steady_clock::now();
-            const double arrival = std::chrono::duration<double>(
-                std::chrono::steady_clock::now().time_since_epoch()).count();
-            context->runtime.push_b(line, arrival);
-            const uint64_t elapsed_ns = static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(
-                std::chrono::steady_clock::now() - stage_start).count());
-            _diagnostic_decoder_line_b.record(elapsed_ns, diagnostic_cpu_core());
-          } else {
-            const double arrival = std::chrono::duration<double>(
-                std::chrono::steady_clock::now().time_since_epoch()).count();
-            context->runtime.push_b(line, arrival);
-          }
-          if (time_line) _diagnostic_timing_producers.fetch_sub(1, std::memory_order_seq_cst);
-        }, _line_identity_b);
-  } else {
-    if (_fusion_context) _fusion_context->deactivate();
-    _fusion_context.reset();
-    _fe_b.reset();
-    _line_identity_b = {};
-    _fe = std::make_shared<FrontEnd>(b.fs, b.shift_hz, _gate.sink(), o, _picture.load(),
-        [this, quality_stats](const CompletedLine &line) {
-          const bool capture = _line_capture_enabled.load(std::memory_order_acquire) && static_cast<bool>(_line_sink);
-          const int64_t callback_ns = capture ? steady_now_ns() : 0;
-          observe_video_line(line, quality_stats);
-          if (capture) {
-            CompletedLine traced = line;
-            traced.pipeline_timing.line_callback_ns = callback_ns;
-            _line_sink(traced);
-          }
-        }, _line_identity);
-  }
-  _fe_fs = b.fs;
-  _fe_shift = b.shift_hz;
-  _combiner.reset(b.fs);
-  _repair.new_stream();
-}
+  // A Fusion startup failure may keep a legacy single decoder only when it is still configured
+  // for this exact input. Preserve the state its callback captured before publishing new state.
+  const auto previous_quality_stats =
+      std::atomic_load_explicit(&_static_noise_stats, std::memory_order_acquire);
+  const LineSinkIdentity previous_line_identity = _line_identity;
 
+  // Recovery must not be able to throw back into the DSP worker. In particular, assigning the
+  // diagnostic string may allocate while handling std::bad_alloc; failure to report the reason
+  // is preferable to terminating the receiver thread.
+  const auto recover_topology_failure = [&](const char *reason, bool fusion_failure,
+                                             bool discard_frontend) noexcept {
+    try {
+      if (_fusion_context) _fusion_context->deactivate();
+      _fusion_context.reset();
+      _fe_b.reset();
+      _line_identity_b = {};
+      if (discard_frontend) _fe.reset();
+
+      if (fusion_failure) {
+        _fusion_init_failed.store(true, std::memory_order_release);
+        _bank_diversity = Diversity::Best;
+        _combiner.reset(b.fs, true);
+        std::lock_guard<std::mutex> status_lock(_m);
+        _comb_status.mode = Diversity::Best;
+        _fusion_status = FusionStatus{};
+        _fusion_status.error = reason ? reason : "unknown exception";
+      }
+    } catch (...) {
+      // This is a last-resort boundary: no recovery operation may escape this helper.
+    }
+  };
+
+  try {
+    DecoderOpts o;
+    _helps.fill(o);
+    // Publish a fresh accumulator before constructing the decoder callback. A callback queued by
+    // an older front end can only update the accumulator it captured, never this generation's stats.
+    auto quality_stats = std::make_shared<StaticNoiseStats>();
+    std::atomic_store_explicit(&_static_noise_stats, quality_stats, std::memory_order_release);
+    if (++_decoder_instance_generation == 0) ++_decoder_instance_generation;
+    _line_identity = {static_cast<uint64_t>(b.gen), _decoder_instance_generation, true};
+
+    const bool had_fusion_topology = static_cast<bool>(_fe_b);
+    bool use_fusion = fusion_paths();
+    bool fusion_start_failed = false;
+    if (use_fusion) {
+      // Retire the previous watch before replacing its context; queued work may still hold it.
+      if (_fusion_context) _fusion_context->deactivate();
+      // The A/B antenna lanes share one RF tune but are decoded independently. Each FrontEnd owns
+      // its own sync/flywheel/decoder; only completed RGB rows cross into the fusion queues.
+      try {
+        auto context = std::make_shared<FusionDecodeContext>(_gate.sink());
+        context->runtime.set_diagnostics_enabled(_diagnostic_active.load(std::memory_order_acquire));
+        const FrameSink unused_frames = [](const Frame &) {};
+        auto next_fe_a = std::make_shared<FrontEnd>(b.fs, b.shift_hz, unused_frames, o, _picture.load(),
+          [this, quality_stats, context](const CompletedLine &line) {
+            const bool capture = _line_capture_enabled.load(std::memory_order_acquire) &&
+                                 static_cast<bool>(_line_sink) && !fusion_paths();
+            const int64_t callback_ns = capture ? steady_now_ns() : 0;
+            const bool time_line = _diagnostic_active.load(std::memory_order_acquire);
+            if (time_line) _diagnostic_timing_producers.fetch_add(1, std::memory_order_seq_cst);
+            if (time_line && _diagnostic_active.load(std::memory_order_acquire)) {
+              const auto stage_start = std::chrono::steady_clock::now();
+              observe_video_line(line, quality_stats);
+              const double arrival = std::chrono::duration<double>(
+                  std::chrono::steady_clock::now().time_since_epoch()).count();
+              if (context->runtime.push_a(line, arrival)) kick_fusion_worker();
+              if (capture) {
+                CompletedLine traced = line;
+                traced.pipeline_timing.line_callback_ns = callback_ns;
+                _line_sink(traced);
+              }
+              const uint64_t elapsed_ns = static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(
+                  std::chrono::steady_clock::now() - stage_start).count());
+              _diagnostic_decoder_line_a.record(elapsed_ns, diagnostic_cpu_core());
+            } else {
+              observe_video_line(line, quality_stats);
+              const double arrival = std::chrono::duration<double>(
+                  std::chrono::steady_clock::now().time_since_epoch()).count();
+              if (context->runtime.push_a(line, arrival)) kick_fusion_worker();
+              if (capture) {
+                CompletedLine traced = line;
+                traced.pipeline_timing.line_callback_ns = callback_ns;
+                _line_sink(traced);
+              }
+            }
+            if (time_line) _diagnostic_timing_producers.fetch_sub(1, std::memory_order_seq_cst);
+          }, _line_identity);
+
+        if (++_decoder_instance_generation == 0) ++_decoder_instance_generation;
+        const LineSinkIdentity next_identity_b{static_cast<uint64_t>(b.gen), _decoder_instance_generation, true};
+        auto next_fe_b = std::make_shared<FrontEnd>(b.fs, b.shift_hz, unused_frames, o, _picture.load(),
+          [this, context](const CompletedLine &line) {
+            const bool time_line = _diagnostic_active.load(std::memory_order_acquire);
+            if (time_line) _diagnostic_timing_producers.fetch_add(1, std::memory_order_seq_cst);
+            if (time_line && _diagnostic_active.load(std::memory_order_acquire)) {
+              const auto stage_start = std::chrono::steady_clock::now();
+              const double arrival = std::chrono::duration<double>(
+                  std::chrono::steady_clock::now().time_since_epoch()).count();
+              if (context->runtime.push_b(line, arrival)) kick_fusion_worker();
+              const uint64_t elapsed_ns = static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(
+                  std::chrono::steady_clock::now() - stage_start).count());
+              _diagnostic_decoder_line_b.record(elapsed_ns, diagnostic_cpu_core());
+            } else {
+              const double arrival = std::chrono::duration<double>(
+                  std::chrono::steady_clock::now().time_since_epoch()).count();
+              if (context->runtime.push_b(line, arrival)) kick_fusion_worker();
+            }
+            if (time_line) _diagnostic_timing_producers.fetch_sub(1, std::memory_order_seq_cst);
+          }, next_identity_b);
+
+        _line_identity_b = next_identity_b;
+        _fusion_context = std::move(context);
+        _fe = std::move(next_fe_a);
+        _fe_b = std::move(next_fe_b);
+        {
+          std::lock_guard<std::mutex> status_lock(_m);
+          _fusion_status.error.clear();
+        }
+      } catch (const std::bad_alloc &) {
+        fusion_start_failed = true;
+        use_fusion = false;
+        const bool retain_legacy_frontend =
+            !had_fusion_topology && _fe && _fe_fs == b.fs && _fe_shift == b.shift_hz;
+        recover_topology_failure("bad_alloc", true, !retain_legacy_frontend);
+        if (retain_legacy_frontend) {
+          std::atomic_store_explicit(&_static_noise_stats, previous_quality_stats, std::memory_order_release);
+          _line_identity = previous_line_identity;
+        }
+        KP_LOGE("radio: Fusion startup allocation failed; using explicit Best fallback");
+      } catch (const std::exception &error) {
+        fusion_start_failed = true;
+        use_fusion = false;
+        const bool retain_legacy_frontend =
+            !had_fusion_topology && _fe && _fe_fs == b.fs && _fe_shift == b.shift_hz;
+        recover_topology_failure(error.what(), true, !retain_legacy_frontend);
+        if (retain_legacy_frontend) {
+          std::atomic_store_explicit(&_static_noise_stats, previous_quality_stats, std::memory_order_release);
+          _line_identity = previous_line_identity;
+        }
+        KP_LOGE("radio: Fusion startup failed; using explicit Best fallback: %s", error.what());
+      } catch (...) {
+        fusion_start_failed = true;
+        use_fusion = false;
+        const bool retain_legacy_frontend =
+            !had_fusion_topology && _fe && _fe_fs == b.fs && _fe_shift == b.shift_hz;
+        recover_topology_failure("unknown exception", true, !retain_legacy_frontend);
+        if (retain_legacy_frontend) {
+          std::atomic_store_explicit(&_static_noise_stats, previous_quality_stats, std::memory_order_release);
+          _line_identity = previous_line_identity;
+        }
+        KP_LOGE("radio: Fusion startup failed with an unknown exception; using explicit Best fallback");
+      }
+    }
+
+    if (!use_fusion) {
+      if (!fusion_start_failed) {
+        if (_fusion_context) _fusion_context->deactivate();
+        _fusion_context.reset();
+        _fe_b.reset();
+        _line_identity_b = {};
+      }
+
+      // If the previous legacy decoder is still valid, Fusion recovery retained it and restored
+      // the stats/identity it captured. Otherwise construct a fresh single-decoder fallback.
+      if (!fusion_start_failed || !_fe) {
+        try {
+          _fe = std::make_shared<FrontEnd>(b.fs, b.shift_hz, _gate.sink(), o, _picture.load(),
+            [this, quality_stats](const CompletedLine &line) {
+              const bool capture = _line_capture_enabled.load(std::memory_order_acquire) &&
+                                   static_cast<bool>(_line_sink);
+              const int64_t callback_ns = capture ? steady_now_ns() : 0;
+              observe_video_line(line, quality_stats);
+              if (capture) {
+                CompletedLine traced = line;
+                traced.pipeline_timing.line_callback_ns = callback_ns;
+                _line_sink(traced);
+              }
+            }, _line_identity);
+        } catch (const std::exception &error) {
+          _fe.reset();
+          KP_LOGE("radio: single-decoder construction failed: %s", error.what());
+          if (fusion_start_failed) {
+            try {
+              std::lock_guard<std::mutex> status_lock(_m);
+              _fusion_status.error = std::string("Fusion fallback failed: ") + error.what();
+            } catch (...) {
+              // Preserve the original Fusion startup error if reporting this secondary failure allocates.
+            }
+          }
+        } catch (...) {
+          _fe.reset();
+          KP_LOGE("radio: single-decoder construction failed with an unknown exception");
+          if (fusion_start_failed) {
+            try {
+              std::lock_guard<std::mutex> status_lock(_m);
+              _fusion_status.error = "Fusion fallback failed: unknown exception";
+            } catch (...) {
+              // Preserve the original Fusion startup error if reporting this secondary failure allocates.
+            }
+          }
+        }
+      }
+    }
+
+    // Never mark an old decoder as current after construction failed. handle_watch() will retry
+    // on the next bank because it checks !_fe before using decoder state.
+    if (!_fe) return;
+    _fe_fs = b.fs;
+    _fe_shift = b.shift_hz;
+    _combiner.reset(b.fs);
+    _repair.new_stream();
+  } catch (const std::bad_alloc &) {
+    const bool fusion_requested = fusion_paths() ||
+        _diversity.load(std::memory_order_acquire) == Diversity::Fusion;
+    recover_topology_failure("bad_alloc", fusion_requested, true);
+    KP_LOGE("radio: decoder topology allocation failed (bad_alloc); receiver worker kept alive");
+  } catch (const std::exception &error) {
+    const bool fusion_requested = fusion_paths() ||
+        _diversity.load(std::memory_order_acquire) == Diversity::Fusion;
+    recover_topology_failure(error.what(), fusion_requested, true);
+    KP_LOGE("radio: decoder topology construction failed; receiver worker kept alive: %s", error.what());
+  } catch (...) {
+    const bool fusion_requested = fusion_paths() ||
+        _diversity.load(std::memory_order_acquire) == Diversity::Fusion;
+    recover_topology_failure("unknown exception", fusion_requested, true);
+    KP_LOGE("radio: decoder topology construction failed with unknown exception; receiver worker kept alive");
+  }
+}
 void Radio::observe_video_line(const CompletedLine &line, const std::shared_ptr<StaticNoiseStats> &stats) {
   if (!line.pixels || line.width < 3 || !line.samples_valid || !line.hsync_locked || line.holdover) return;
   const float noise = decoded_line_static_noise(std::span<const uint32_t>(line.pixels,
@@ -1326,6 +1463,7 @@ void Radio::handle_watch(Bank &b) {
   const bool topology_changed = fusion_paths() != static_cast<bool>(_fe_b);
   if (!_fe || topology_changed || b.fs != _fe_fs || b.shift_hz != _fe_shift) new_front_end(b);
   else if (b.gen != _watch_gen) give_up = stream_restarted(b, t);
+  if (!_fe) return;  // A decoder allocation failure is reported; never dereference a missing front end.
   if (_fe && _line_identity.valid && _line_identity.input_stream_generation != b.gen)
     _line_identity.input_stream_generation = b.gen;
   if (_fe_b && _line_identity_b.valid && _line_identity_b.input_stream_generation != b.gen)
@@ -1410,6 +1548,8 @@ void Radio::take_diversity(double fs) {
   // Unknown capacity must use the conservative single-core policy, not silently enable Fusion.
   const unsigned processors = reported_processors == 0 ? 1 : reported_processors;
   Diversity d = requested;
+  if (d == Diversity::Fusion && _fusion_init_failed.load(std::memory_order_acquire))
+    d = Diversity::Best;
   // Leave the DSP/USB path headroom: two cores support only one decoded lane,
   // three support the legacy pre-demodulator combiner, and four are the minimum
   // for two decoders plus the independent fusion worker.
@@ -1637,6 +1777,7 @@ void Radio::decode_loop(unsigned path) {
           [](FusionWork &lost, FusionWork &next) {
             if (lost.context == next.context) next.gap |= lost.gap;
           });
+      kick_fusion_worker();
     } else if (!antenna_b && !blk.fusion_context && current_fusion) {
       // The A lane is back on the legacy path. Ask the fusion worker to discard
       // the previous assembler before any subsequent single-source output.
@@ -1644,6 +1785,7 @@ void Radio::decode_loop(unsigned path) {
           FusionWork{nullptr, false},
           [](FusionWork &pending, FusionWork &next) { return !pending.context && !next.context; },
           [](FusionWork &, FusionWork &) {});
+      kick_fusion_worker();
       current_fusion.reset();
     }
     const int64_t t = now_ms();
@@ -1659,6 +1801,13 @@ void Radio::decode_loop(unsigned path) {
     busy += std::chrono::duration<double>(std::chrono::steady_clock::now() - ta).count();
     publish_load(t);
   }
+}
+
+void Radio::kick_fusion_worker() noexcept {
+  // A semaphore token represents pending work; an atomic flag coalesces the common case. Decoder callbacks do
+  // not take the fusion work-queue mutex or perform fusion work themselves.
+  if (!_fusion_wakeup_pending.exchange(true, std::memory_order_acq_rel))
+    _fusion_wakeup.release();
 }
 
 void Radio::fusion_loop() {
@@ -1700,29 +1849,40 @@ void Radio::fusion_loop() {
       }
     }
     diagnostic_was_active = diagnostic_active_now;
+    // Row callbacks signal this coalesced semaphore without taking the ThreadQueue mutex.
+    // The short timed wait also bounds single-source fallback deadline overshoot and lets
+    // shutdown make progress even when no further decoder rows arrive.
+    _fusion_wakeup.try_acquire_for(current && current->active.load(std::memory_order_acquire)
+        ? std::chrono::milliseconds(2) : std::chrono::milliseconds(200));
+    _fusion_wakeup_pending.store(false, std::memory_order_release);
+
     FusionWork work;
-    if (!_fusionq.pop(work, 200, _stop)) {
-      // As with the decoder lanes, inactivity is a zero-load sample, not a reason to
-      // retain the previous interval's CPU usage indefinitely.
-      publish_load(now_ms());
-      continue;
-    }
-    const auto ta = std::chrono::steady_clock::now();
-    if (work.context != current) {
-      if (current) current->assembler.reset();
-      current = work.context;
-      if (current) {
-        const bool capture_active = _diagnostic_active.load(std::memory_order_acquire);
-        current->runtime.set_diagnostics_enabled(capture_active);
-        current->assembler.set_diagnostics_enabled(capture_active);
+    bool work_gap = false;
+    while (_fusionq.pop(work, 0, _stop)) {
+      const bool context_changed = work.context != current;
+      if (context_changed) {
+        if (current) current->assembler.reset();
+        current = work.context;
+        if (current) {
+          const bool capture_active = _diagnostic_active.load(std::memory_order_acquire);
+          current->runtime.set_diagnostics_enabled(capture_active);
+          current->assembler.set_diagnostics_enabled(capture_active);
+        }
       }
+      // A discontinuity is scoped to the context that reported it. Do not carry
+      // an old generation's gap across a later context transition in this batch.
+      work_gap = fusion_work_gap_after_item(work_gap, context_changed, work.gap);
     }
+    // Process the current runtime even on a timeout: a lone row becomes eligible for
+    // deterministic fallback after max_pair_wait_seconds without needing another block.
+    const auto ta = std::chrono::steady_clock::now();
     if (current && current->active.load(std::memory_order_acquire)) {
-      if (work.gap) _gate.gap(now_ms());
-      const double now_s = std::chrono::duration<double>(
-          std::chrono::steady_clock::now().time_since_epoch()).count();
+      if (work_gap) _gate.gap(now_ms());
       current->assembler.set_diagnostics_enabled(_diagnostic_active.load(std::memory_order_acquire));
-      for (int rows = 0; rows < 16; ++rows) {
+      int rows = 0;
+      for (; rows < 32; ++rows) {
+        const double now_s = std::chrono::duration<double>(
+            std::chrono::steady_clock::now().time_since_epoch()).count();
         fusion::FusionRuntimeResult result{};
         current->runtime.set_diagnostics_enabled(_diagnostic_active.load(std::memory_order_acquire));
         const bool time_fusion = _diagnostic_active.load(std::memory_order_acquire);
@@ -1757,11 +1917,18 @@ void Radio::fusion_loop() {
         }
         if (time_output) _diagnostic_timing_producers.fetch_sub(1, std::memory_order_seq_cst);
       }
+      // If the bounded drain consumed its full budget while either lane still has work,
+      // schedule another pass rather than waiting for an unrelated future decoder block.
+      if (rows == 32 && (current->runtime.queue_depth_a() > 0 ||
+          current->runtime.queue_depth_b() > 0))
+        kick_fusion_worker();
+      const double status_now_s = std::chrono::duration<double>(
+          std::chrono::steady_clock::now().time_since_epoch()).count();
       const int64_t t = now_ms();
       if (t - _fusion_status_t_ms >= 250) {
         FusionStatus snapshot;
         snapshot.active = true;
-        snapshot.clock_state = current->runtime.clock_lock_status(now_s).state;
+        snapshot.clock_state = current->runtime.clock_lock_status(status_now_s).state;
         snapshot.diagnostics = current->runtime.diagnostics();
         if (_diagnostic_active.load(std::memory_order_acquire)) {
           snapshot.queue_depth_a = current->runtime.queue_depth_a();
@@ -1782,9 +1949,14 @@ void Radio::fusion_loop() {
         }
         _fusion_status_t_ms = t;
       }
-    } else {
+    } else if (current) {
       std::lock_guard<std::mutex> l(_m);
+      const std::string startup_error = _fusion_status.error;
       _fusion_status = FusionStatus{};
+      _fusion_status.error = startup_error;
+    } else {
+      publish_load(now_ms());
+      continue;
     }
     busy += std::chrono::duration<double>(std::chrono::steady_clock::now() - ta).count();
     publish_load(now_ms());

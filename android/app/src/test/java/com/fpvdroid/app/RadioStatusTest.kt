@@ -175,6 +175,13 @@ class RadioStatusTest {
     }
 
     @Test
+    fun inactiveFusionStartupFailureIsVisibleToTheUser() {
+        val fusion = RadioStatus.parse("""{"fusion":{"active":false,"error":"bad_alloc"}}""").fusion!!
+        assertEquals(false, fusion.active)
+        assertEquals("bad_alloc", fusion.error)
+    }
+
+    @Test
     fun absentFusionDiagnosticsRemainOptional() {
         assertEquals(null, RadioStatus.parse("""{"mode":"watch"}""").fusion)
     }
