@@ -149,6 +149,36 @@ class DiagnosticsCaptureTest {
         val snapshot = capture.finish(50_000L)!!
         assertEquals(5_100L, snapshot.endElapsedRealtimeNs)
     }
+
+    @Test
+    fun oversizedRawSampleIsRejectedBeforeJsonParsingAndCounted() {
+        val capture = DiagnosticsCapture(durationNanos = null, maxTelemetryBytes = 1024 * 1024)
+        assertTrue(capture.begin(1L))
+
+        // 70 KiB exceeds the 1 MiB budget's conservative 1/16 input allowance.
+        val oversized = "x".repeat(70 * 1024)
+        assertFalse(capture.record(2L, oversized, "{}", "{}"))
+
+        val snapshot = capture.finish(3L)!!
+        assertEquals(0, snapshot.sampleCount)
+        assertEquals(1L, snapshot.droppedSamples)
+        assertTrue(snapshot.telemetryJsonl.isEmpty())
+    }
+
+    @Test
+    fun oversizedFailureMessageIsRejectedBeforeSerializationAndCounted() {
+        val capture = DiagnosticsCapture(durationNanos = null, maxTelemetryBytes = 1024 * 1024)
+        assertTrue(capture.begin(1L))
+
+        val failure = IllegalStateException("x".repeat(70 * 1024))
+        assertFalse(capture.recordFailure(2L, failure))
+
+        val snapshot = capture.finish(3L)!!
+        assertEquals(0, snapshot.sampleCount)
+        assertEquals(1L, snapshot.droppedSamples)
+        assertTrue(snapshot.telemetryJsonl.isEmpty())
+    }
+
 }
 
 
@@ -344,35 +374,6 @@ class DiagnosticZipArchiveTest {
             if (!type.isInstance(failure)) throw failure
         }
     }
-    @Test
-    fun oversizedRawSampleIsRejectedBeforeJsonParsingAndCounted() {
-        val capture = DiagnosticsCapture(durationNanos = null, maxTelemetryBytes = 1024 * 1024)
-        assertTrue(capture.begin(1L))
-
-        // 70 KiB exceeds the 1 MiB budget's conservative 1/16 input allowance.
-        val oversized = "x".repeat(70 * 1024)
-        assertFalse(capture.record(2L, oversized, "{}", "{}"))
-
-        val snapshot = capture.finish(3L)!!
-        assertEquals(0, snapshot.sampleCount)
-        assertEquals(1L, snapshot.droppedSamples)
-        assertTrue(snapshot.telemetryJsonl.isEmpty())
-    }
-
-    @Test
-    fun oversizedFailureMessageIsRejectedBeforeSerializationAndCounted() {
-        val capture = DiagnosticsCapture(durationNanos = null, maxTelemetryBytes = 1024 * 1024)
-        assertTrue(capture.begin(1L))
-
-        val failure = IllegalStateException("x".repeat(70 * 1024))
-        assertFalse(capture.recordFailure(2L, failure))
-
-        val snapshot = capture.finish(3L)!!
-        assertEquals(0, snapshot.sampleCount)
-        assertEquals(1L, snapshot.droppedSamples)
-        assertTrue(snapshot.telemetryJsonl.isEmpty())
-    }
-
     @Test
     fun productionTelemetryBudgetReservesSpaceForFinalSummaryWithinFortyMiB() {
         assertEquals(40 * 1024 * 1024, DiagnosticsCapture.MAX_TELEMETRY_BYTES)
