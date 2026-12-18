@@ -417,8 +417,12 @@ class DiagnosticsSessionLifecycleTest {
             diagnosticStart = { "unexpected fallback" },
             diagnosticStartForMode = { mode -> assertEquals(1, mode); "ok" },
             diagnosticState = {
+                // DiagnosticsSession queries native state once immediately after starting the
+                // capture to align Android and native clocks. Keep the receiver active for that
+                // initial query and two worker polls so telemetry is sampled before the simulated
+                // input-stall termination is reported.
                 when (stateCalls.incrementAndGet()) {
-                    1, 2 -> """{"active":true,"elapsed_ns":0,"stop_reason":"running"}"""
+                    1, 2, 3 -> """{"active":true,"elapsed_ns":0,"stop_reason":"running"}"""
                     else -> """{"active":false,"elapsed_ns":125_000_000,"stop_reason":"input_stalled"}"""
                 }
             },
