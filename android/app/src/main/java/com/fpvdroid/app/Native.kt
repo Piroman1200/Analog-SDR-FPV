@@ -46,7 +46,7 @@ interface Engine {
     fun setAudioSubcarrierHz(frequencyHz: Double) {}
     fun setAudioDeviationHz(deviationHz: Double) {}
     fun setAudioDeemphasisUs(microseconds: Double) {}
-    /** Drain up to output.size mono 48 kHz PCM samples; zero means no samples are ready. */
+    /** Drain mono 48 kHz PCM; zero means active-stream underrun, negative means no analog audio stream. */
     fun readAudio(output: ShortArray): Int = 0
     /**
      * HDZero's OSD: the goggles' font (BTFL_000.bmp as [android.graphics.Bitmap.getPixels] gives it, [w] x [h]), which
