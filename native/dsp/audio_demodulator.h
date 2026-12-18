@@ -10,6 +10,8 @@
 #include <cstddef>
 #include <cstdint>
 #include <span>
+#include <utility>
+#include <vector>
 
 namespace kp {
 
@@ -55,6 +57,52 @@ class AudioPcmQueue {
   alignas(64) std::atomic<uint32_t> _head{0};
   alignas(64) std::atomic<uint32_t> _tail{0};
   std::atomic<uint64_t> _dropped{0};
+};
+
+
+struct AudioDemodBlock {
+  std::vector<float> samples;
+  uint64_t audio_epoch = 0;
+  uint64_t source_epoch = 0;
+  int source = 0;
+};
+
+// One SPSC queue per decoder lane. Moving the existing demod buffer avoids a second 20 MS/s copy.
+class AudioDemodBlockQueue {
+ public:
+  static constexpr std::size_t kCapacity = 8;
+
+  bool push(std::vector<float> &samples, uint64_t audio_epoch,
+            uint64_t source_epoch, int source) noexcept {
+    const uint32_t head = _head.load(std::memory_order_relaxed);
+    const uint32_t tail = _tail.load(std::memory_order_acquire);
+    if (head - tail >= kCapacity) return false;
+    auto &slot = _blocks[head % kCapacity];
+    slot.samples = std::move(samples);
+    slot.audio_epoch = audio_epoch;
+    slot.source_epoch = source_epoch;
+    slot.source = source;
+    _head.store(head + 1, std::memory_order_release);
+    return true;
+  }
+
+  bool pop(AudioDemodBlock &output) noexcept {
+    const uint32_t tail = _tail.load(std::memory_order_relaxed);
+    const uint32_t head = _head.load(std::memory_order_acquire);
+    if (tail == head) return false;
+    auto &slot = _blocks[tail % kCapacity];
+    output.samples = std::move(slot.samples);
+    output.audio_epoch = slot.audio_epoch;
+    output.source_epoch = slot.source_epoch;
+    output.source = slot.source;
+    _tail.store(tail + 1, std::memory_order_release);
+    return true;
+  }
+
+ private:
+  std::array<AudioDemodBlock, kCapacity> _blocks{};
+  alignas(64) std::atomic<uint32_t> _head{0};
+  alignas(64) std::atomic<uint32_t> _tail{0};
 };
 
 class AudioDemodulator {
