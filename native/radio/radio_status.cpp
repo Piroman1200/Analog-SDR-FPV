@@ -67,6 +67,12 @@ std::string Radio::status_json() {
     << ",\"picture\":{\"comb\":" << (picture.comb ? "true" : "false")
     << ",\"smooth_lines\":" << (picture.smooth_lines ? "true" : "false")
     << ",\"strips\":" << (picture.strips ? "true" : "false") << "}";
+  o << ",\"audio\":{\"enabled\":" << (_audio_enabled.load(std::memory_order_acquire) ? "true" : "false")
+    << ",\"streaming\":" << (_audio_streaming.load(std::memory_order_acquire) ? "true" : "false")
+    << ",\"subcarrier_hz\":" << num(_audio_subcarrier_hz.load(std::memory_order_acquire))
+    << ",\"pcm_dropped_samples\":" << audio_dropped_samples()
+    << ",\"input_dropped_blocks\":" << audio_dropped_blocks()
+    << ",\"underruns\":" << audio_underruns() << "}";
   if (_mode == Mode::Scan) o << ",\"scan_step\":" << _step.load() << ",\"scan_steps\":" << _plan_n.load();
   // what the watch says of itself, in the same keys whichever system it decodes
   if (_mode == Mode::Watch && _watch_kind == Kind::Hdz) {
