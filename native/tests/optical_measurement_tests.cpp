@@ -52,7 +52,10 @@ Run run(const Scene &sc) {
       s.flags = 2 | 4 | 16 | 32 | 64;
       s.source_line_time_s = now;
       s.row_completion_time_s = now + 50e-6;
-      const double flicker = sc.flicker * std::sin(2.0 * 3.141592653589793 * 20.0 * now);
+      const double flicker = sc.flicker * std::sin(2.0 * 3.141592653589793 * 12.0 * now);
+      // Correlated field noise survives the estimator's spatial bin/row averaging, so this
+      // fixture measures the intended temporal plateau instability rather than averaging it away.
+      const double fieldNoise = sc.noise * std::sin(static_cast<double>(field) * 1.731);
       for (int b = 0; b < 32; ++b) {
         const bool inside = sc.target && r >= 60 && r < 220 && b >= 8 && b < 24;
         const bool secondPatch = sc.split_target && inside && b >= 16;
@@ -67,7 +70,7 @@ Run run(const Scene &sc) {
         const double target_level = white ? sc.light : sc.dark;
         const double previous_level = transitionIndex > 0 && ((transitionIndex - 2) & 1) == 0 ? sc.light : sc.dark;
         const double v = (inside ? previous_level + (target_level - previous_level) * ramp : sc.dark) +
-                         sc.noise * n(rng) + sc.drift * std::sin(now) + (inside ? flicker : 0.0);
+                         fieldNoise + sc.drift * std::sin(now) + (inside ? flicker : 0.0);
         s.luma[static_cast<size_t>(b)] = static_cast<uint8_t>(std::clamp(v, 0.0, 255.0));
       }
       m->push_line(s);
@@ -121,15 +124,16 @@ bool characterizes_transitions() {
   Scene noisy;
   noisy.dark = 100;
   noisy.light = 108;
-  noisy.noise = 5.0; // enough per-field variation to exceed the measured 6:1 SNR threshold
+  noisy.noise = 5.0; // correlated field noise remains visible after spatial aggregation
   const Run low = run(noisy);
   const bool low_ok = low.accepted && low.s.first_pixel.latest.valid &&
                       low.s.first_pixel.latest.low_snr;
   Scene flicker;
   flicker.dark = 40;
   flicker.light = 180;
-  // Large enough to pull a transition back below the 40% band, then across midpoint again.
-  flicker.flicker = 100; // crosses the 40% band repeatedly without saturating the target plateau
+  // A 12 Hz disturbance is sampled adequately by the 50 Hz PAL field cadence and
+  // repeatedly pulls the transition below the 40% band before crossing midpoint again.
+  flicker.flicker = 100;
   const Run flick = run(flicker);
   const bool flicker_ok = flick.accepted && flick.s.first_pixel.latest.valid &&
                           flick.s.first_pixel.latest.departure_ms > 0 &&
@@ -137,7 +141,7 @@ bool characterizes_transitions() {
   Scene unstable;
   unstable.dark = 40;
   unstable.light = 180;
-  unstable.noise = 180; // per-field noise remains visible after the spatial luma-bin aggregation
+  unstable.noise = 50; // common-mode field noise remains visible after spatial aggregation
   const Run noisyPlateau = run(unstable);
   const bool plateau_ok = noisyPlateau.accepted && noisyPlateau.s.first_pixel.latest.valid &&
                           noisyPlateau.s.first_pixel.latest.unstable_plateau;
