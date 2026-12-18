@@ -52,7 +52,7 @@ Run run(const Scene &sc) {
       s.flags = 2 | 4 | 16 | 32 | 64;
       s.source_line_time_s = now;
       s.row_completion_time_s = now + 50e-6;
-      const double flicker = sc.flicker * std::sin(2.0 * 3.141592653589793 * 10.0 * now);
+      const double flicker = sc.flicker * std::sin(2.0 * 3.141592653589793 * 20.0 * now);
       for (int b = 0; b < 32; ++b) {
         const bool inside = sc.target && r >= 60 && r < 220 && b >= 8 && b < 24;
         const bool secondPatch = sc.split_target && inside && b >= 16;
@@ -129,7 +129,7 @@ bool characterizes_transitions() {
   flicker.dark = 40;
   flicker.light = 180;
   // Large enough to pull a transition back below the 40% band, then across midpoint again.
-  flicker.flicker = 60; // crosses the midpoint repeatedly without clipping the target plateau
+  flicker.flicker = 100; // crosses the 40% band repeatedly without saturating the target plateau
   const Run flick = run(flicker);
   const bool flicker_ok = flick.accepted && flick.s.first_pixel.latest.valid &&
                           flick.s.first_pixel.latest.departure_ms > 0 &&
