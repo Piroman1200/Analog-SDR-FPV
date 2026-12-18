@@ -132,6 +132,7 @@ public:
   // grid point nearest the pilot (at most 2.5 MHz from it). Off by default.
   bool set_offset_tuning(bool on);
   void set_line_capture_enabled(bool on) { _line_capture_enabled.store(on, std::memory_order_relaxed); }
+  bool optical_line_capture_supported() const { return kp::optical_line_capture_supported(_diversity.load(std::memory_order_acquire)); }
   // The hardware centre off-centre tuning picks for a pilot at hz, streaming at fs.
   static double offset_centre(double hz, double fs);
   // Antenna handling. Off/Combine/Best retain the legacy pre-demodulator path. Fusion independently decodes
@@ -242,6 +243,7 @@ private:
     double fs, centre_hz, shift_hz;
     double t_sampled;  // when its last sample was taken (steady clock, s): it came in, less the adapter's shipping
     double gain_db;    // the gain the chip took it at (wifi-sdr's stamp, BankMeta::gain_db; < 0: not known)
+    PipelineTiming pipeline_timing{};
     // It is of the stream tuned to hz at `rate`: not one from before the retune, or the change of rate.
     bool tuned_to(double hz, double rate) const { return std::fabs(centre_hz + shift_hz - hz) <= 1e3 && fs == rate; }
   };
@@ -278,8 +280,8 @@ private:
   bool snr_due(int64_t t_ms) const;
   void measure_snr(const std::vector<cf> &iq, double fs, double shift_hz, int64_t t_ms);
   void note_combiner(double fs, int64_t t_ms);
-  void demod_for_decoder(bool gap, double t_sampled);
-  void demod_for_fusion_decoders(bool gap, double t_sampled);
+  void demod_for_decoder(bool gap, const Bank &bank);
+  void demod_for_fusion_decoders(bool gap, const Bank &bank);
 
   // the steps of a scan or a sweep (_steps), each a retune
   void start_steps(std::vector<double> plan);

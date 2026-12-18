@@ -1,8 +1,13 @@
 #include "optical_line_capture.h"
+#include "decode_queue.h"
+#include "diversity.h"
 
 #include <array>
+#include <atomic>
+#include <chrono>
 #include <cstdint>
 #include <iostream>
+#include <utility>
 
 namespace {
 bool check(bool ok, const char *what) {
@@ -25,6 +30,22 @@ kp::CompletedLine line(std::array<uint32_t, 64> &pixels) {
   out.source_line_time_valid = true;
   out.row_completion_time_estimate = 1.27;
   out.row_completion_time_valid = true;
+  out.pipeline_timing.bank_sequence = 0x12345678;
+  out.pipeline_timing.bank_generation = 17;
+  out.pipeline_timing.bank_sample_count = 65536;
+  out.pipeline_timing.sample_rate_hz = 40000000;
+  out.pipeline_timing.adapter_end_us = 250.5;
+  out.pipeline_timing.bank_sample_time_estimate_ns = 749500;
+  out.pipeline_timing.bank_callback_ns = 1000000;
+  out.pipeline_timing.bank_enqueue_ns = 1100000;
+  out.pipeline_timing.dsp_dequeue_ns = 1300000;
+  out.pipeline_timing.demod_start_ns = 1400000;
+  out.pipeline_timing.demod_complete_ns = 1800000;
+  out.pipeline_timing.decode_enqueue_ns = 1810000;
+  out.pipeline_timing.decode_dequeue_ns = 1900000;
+  out.pipeline_timing.decode_start_ns = 1910000;
+  out.pipeline_timing.line_callback_ns = 2000000;
+  out.line_grid_sample = 2500.5;
   out.samples_valid = true;
   out.hsync_locked = true;
   return out;
@@ -45,8 +66,60 @@ bool captures_luma_and_metadata() {
   if (!check((sample.flags & 0x66u) == 0x66u, "identity, sync and timestamp validity flags are preserved")) return false;
   if (!check(sample.source_line_time_s == 1.25 && sample.row_completion_time_s == 1.27,
              "source and completion timestamps remain distinct")) return false;
+  const auto &timing = sample.pipeline_timing;
+  if (!check(timing.bank_sequence == 0x12345678 && timing.bank_generation == 17 &&
+             timing.bank_sample_count == 65536 && timing.sample_rate_hz == 40000000 &&
+             timing.adapter_end_us == 250.5 && timing.bank_sample_time_estimate_ns == 749500,
+             "the emitting bank identity, sample count, rate and raw/derived adapter times are preserved")) return false;
+  if (!check(timing.bank_callback_ns == 1000000 && timing.bank_enqueue_ns == 1100000 &&
+             timing.dsp_dequeue_ns == 1300000 && timing.demod_start_ns == 1400000 &&
+             timing.demod_complete_ns == 1800000 && timing.decode_enqueue_ns == 1810000 &&
+             timing.decode_dequeue_ns == 1900000 && timing.decode_start_ns == 1910000 &&
+             timing.line_callback_ns == 2000000,
+             "each host pipeline boundary is copied without changing its clock values")) return false;
+  if (!check(sample.line_grid_sample == 2500.5, "the decoder sample-grid coordinate is preserved")) return false;
+  if (!check(timing.bank_callback_ns < timing.bank_enqueue_ns &&
+             timing.bank_enqueue_ns < timing.dsp_dequeue_ns &&
+             timing.dsp_dequeue_ns < timing.demod_start_ns &&
+             timing.demod_start_ns < timing.demod_complete_ns &&
+             timing.demod_complete_ns < timing.decode_enqueue_ns &&
+             timing.decode_enqueue_ns < timing.decode_dequeue_ns &&
+             timing.decode_dequeue_ns < timing.decode_start_ns &&
+             timing.decode_start_ns < timing.line_callback_ns,
+             "host pipeline events remain ordered in their shared monotonic clock domain")) return false;
   return check(sample.luma[0] < 8 && sample.luma[8] > 245 && sample.luma[31] < 8,
                "thirty-two horizontal luma bins preserve a narrow bright central patch");
+}
+bool decode_queue_stamps_actual_enqueue_and_respects_opt_in() {
+  kp::DecodeQueue queue;
+  std::atomic<bool> stop{false};
+  auto traced = queue.blank();
+  const int64_t callback_ns = std::chrono::duration_cast<std::chrono::nanoseconds>(
+      std::chrono::steady_clock::now().time_since_epoch()).count();
+  traced.pipeline_timing.bank_sequence = 42;
+  traced.pipeline_timing.bank_generation = 3;
+  traced.pipeline_timing.bank_callback_ns = callback_ns;
+  queue.push(std::move(traced));
+
+  kp::DemodBlock decoded;
+  if (!check(queue.pop(decoded, 0, stop), "traced decode block is dequeued")) return false;
+  if (!check(decoded.pipeline_timing.bank_sequence == 42 &&
+             decoded.pipeline_timing.bank_generation == 3,
+             "bank identity survives decode queue insertion")) return false;
+  if (!check(decoded.pipeline_timing.decode_enqueue_ns >= callback_ns &&
+             decoded.pipeline_timing.decode_enqueue_ns > 0,
+             "decode enqueue timestamp is taken at actual queue insertion")) return false;
+  queue.recycle(std::move(decoded));
+
+  auto untraced = queue.blank();
+  untraced.pipeline_timing.bank_sequence = 43;
+  queue.push(std::move(untraced));
+  if (!check(queue.pop(decoded, 0, stop), "untraced decode block is dequeued")) return false;
+  if (!check(decoded.pipeline_timing.bank_sequence == 43 &&
+             decoded.pipeline_timing.decode_enqueue_ns == 0,
+             "untraced blocks retain identity without collecting timing")) return false;
+  queue.recycle(std::move(decoded));
+  return true;
 }
 bool bounded_overflow_and_invalid_rows() {
   kp::OpticalLineCapture capture;
@@ -142,6 +215,12 @@ bool sustained_pal_ntsc_rate_drain_has_headroom() {
   return sustained_rate_drain_has_headroom(kPalLinesPerSecond) &&
          sustained_rate_drain_has_headroom(kNtscLinesPerSecond);
 }
+bool fusion_mode_is_not_reported_as_optical_capture() {
+  return check(kp::optical_line_capture_supported(kp::Diversity::Off), "Off supports single-raster optical capture") &&
+         check(kp::optical_line_capture_supported(kp::Diversity::Combine), "Combine supports single-raster optical capture") &&
+         check(kp::optical_line_capture_supported(kp::Diversity::Best), "Best supports single-raster optical capture") &&
+         check(!kp::optical_line_capture_supported(kp::Diversity::Fusion), "Fusion cannot report A-path capture as fused latency");
+}
 bool disabled_capture_is_inert() {
   kp::OpticalLineCapture capture;
   std::array<uint32_t, 64> pixels{};
@@ -156,9 +235,9 @@ bool disabled_capture_is_inert() {
 }
 }
 int main() {
-  if (!captures_luma_and_metadata() || !bounded_overflow_and_invalid_rows() ||
-      !every_completed_line_is_preserved() || !sustained_pal_ntsc_rate_drain_has_headroom() ||
-      !disabled_capture_is_inert()) return 1;
+  if (!captures_luma_and_metadata() || !decode_queue_stamps_actual_enqueue_and_respects_opt_in() ||
+      !bounded_overflow_and_invalid_rows() || !every_completed_line_is_preserved() ||
+      !sustained_pal_ntsc_rate_drain_has_headroom() || !fusion_mode_is_not_reported_as_optical_capture() || !disabled_capture_is_inert()) return 1;
   std::cout << "Optical line capture tests passed\n";
   return 0;
 }

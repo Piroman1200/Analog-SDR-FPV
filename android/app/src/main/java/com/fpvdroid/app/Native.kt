@@ -106,8 +106,8 @@ interface Engine {
     fun setOpticalCapture(enabled: Boolean) {}
     /** Drain compact decoded-line and target frame-commit telemetry. */
     fun opticalLines(maxRows: Int = 64): String = "{}"
-    /** Record a target transition after Android reports its hardware-renderer frame commit. */
-    fun recordOpticalFrameCommit(white: Boolean, frameTimeNs: Long, presentationTimeNs: Long, presentFence: Boolean) {}
+    /** Record target-state request, vsync and presentation timestamps with the selected provider. */
+    fun recordOpticalFrameCommit(white: Boolean, requestTimeNs: Long, frameTimeNs: Long, presentationTimeNs: Long, presentFence: Boolean) {}
     /** Start a bounded measurement; the responsive picture area is found from the data itself. */
     fun startOpticalMeasurement(): Boolean = false
     /** Finish the current run and return separate first-changed-row and full-ROI-per-field statistics as JSON. */
@@ -199,7 +199,7 @@ object Native : Engine {
     external override fun status(): String
     external override fun setOpticalCapture(enabled: Boolean)
     external override fun opticalLines(maxRows: Int): String
-    external override fun recordOpticalFrameCommit(white: Boolean, frameTimeNs: Long, presentationTimeNs: Long, presentFence: Boolean)
+    external override fun recordOpticalFrameCommit(white: Boolean, requestTimeNs: Long, frameTimeNs: Long, presentationTimeNs: Long, presentFence: Boolean)
     external override fun startOpticalMeasurement(): Boolean
     external override fun finishOpticalMeasurement(): String
     external override fun abortOpticalMeasurement()

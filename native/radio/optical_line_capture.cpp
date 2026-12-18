@@ -32,6 +32,8 @@ bool OpticalLineCapture::push(const CompletedLine &line) {
       (line.row_completion_time_valid ? 64u : 0u));
   sample.source_line_time_s = line.source_line_time_valid ? line.source_line_time_estimate : 0.0;
   sample.row_completion_time_s = line.row_completion_time_valid ? line.row_completion_time_estimate : 0.0;
+  sample.line_grid_sample = line.line_grid_sample;
+  sample.pipeline_timing = line.pipeline_timing;
 
   // Frame pixels are byte-ordered RGBX. Thirty-two horizontal luma bins preserve enough spatial
   // detail for coarse ROI classification while keeping the diagnostic record compact.

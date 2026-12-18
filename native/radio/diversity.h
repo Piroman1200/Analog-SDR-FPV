@@ -8,6 +8,10 @@ namespace kp {
 // combining.
 enum class Diversity { Off, Combine, Best, Fusion };
 
+// Optical line capture observes the single decoded raster. Fusion publishes a different, assembled raster,
+// so reporting A-path optical latency as Fusion latency would be misleading.
+inline bool optical_line_capture_supported(Diversity d) { return d != Diversity::Fusion; }
+
 inline const char *diversity_name(Diversity d) {
   switch (d) {
     case Diversity::Combine: return "combine";

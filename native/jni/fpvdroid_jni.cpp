@@ -66,8 +66,9 @@ OpticalMeasurementStats g_optical_stats_baseline{};
 // Serializes JNI-side queue consumers and clear operations; decoder push remains the sole producer.
 std::mutex g_optical_line_poll_mutex;
 struct OpticalFrameCommit {
-  int64_t presentation_time_ns = 0;  // sampled from native steady_clock in the Android frame-commit callback
-  int64_t frame_time_ns = 0;   // Choreographer's vsync/frame timeline timestamp
+  int64_t request_time_ns = 0;       // target state selected/requested on the host
+  int64_t frame_time_ns = 0;         // Choreographer's next-vsync timestamp
+  int64_t presentation_time_ns = 0;  // SurfaceFlinger present fence or HWUI commit proxy
   bool white = false;
   bool present_fence = false;
 };
@@ -460,9 +461,9 @@ JNIEXPORT void JNICALL Java_com_fpvdroid_app_Native_setOpticalCapture(JNIEnv *, 
 // Both are monotonic timestamps in the decoder's CLOCK_MONOTONIC domain, but are never mixed
 // within one measurement because their systematic offsets are not interchangeable.
 JNIEXPORT void JNICALL Java_com_fpvdroid_app_Native_recordOpticalFrameCommit(
-    JNIEnv *, jclass, jboolean white, jlong frame_time_ns, jlong presentation_time_ns,
-    jboolean present_fence) {
-  if (frame_time_ns <= 0 || presentation_time_ns <= 0) return;
+    JNIEnv *, jclass, jboolean white, jlong request_time_ns, jlong frame_time_ns,
+    jlong presentation_time_ns, jboolean present_fence) {
+  if (request_time_ns <= 0 || frame_time_ns <= 0 || presentation_time_ns <= 0) return;
   const bool is_present_fence = present_fence == JNI_TRUE;
   {
     std::lock_guard<std::mutex> measurement_lock(g_optical_measurement_mutex);
@@ -479,8 +480,8 @@ JNIEXPORT void JNICALL Java_com_fpvdroid_app_Native_recordOpticalFrameCommit(
     return;
   }
   g_optical_frame_commits[g_optical_frame_commit_tail] = {
-      static_cast<int64_t>(presentation_time_ns), static_cast<int64_t>(frame_time_ns),
-      white == JNI_TRUE, is_present_fence};
+      static_cast<int64_t>(request_time_ns), static_cast<int64_t>(frame_time_ns),
+      static_cast<int64_t>(presentation_time_ns), white == JNI_TRUE, is_present_fence};
   g_optical_frame_commit_tail = (g_optical_frame_commit_tail + 1) % kOpticalFrameCommitCapacity;
   ++g_optical_frame_commit_count;
 }
@@ -522,6 +523,22 @@ JNIEXPORT jstring JNICALL Java_com_fpvdroid_app_Native_opticalLines(JNIEnv *env,
            ",\"flags\":" + std::to_string(sample.flags) +
            ",\"sourceLineTimeS\":" + std::to_string(sample.source_line_time_s) +
            ",\"rowCompletionTimeS\":" + std::to_string(sample.row_completion_time_s) +
+           ",\"lineGridSample\":" + std::to_string(sample.line_grid_sample) +
+           ",\"pipeline\":{\"bankSequence\":" + std::to_string(sample.pipeline_timing.bank_sequence) +
+           ",\"bankGeneration\":" + std::to_string(sample.pipeline_timing.bank_generation) +
+           ",\"bankSampleCount\":" + std::to_string(sample.pipeline_timing.bank_sample_count) +
+           ",\"sampleRateHz\":" + std::to_string(sample.pipeline_timing.sample_rate_hz) +
+           ",\"adapterEndUs\":" + std::to_string(sample.pipeline_timing.adapter_end_us) +
+           ",\"bankSampleTimeEstimateNs\":" + std::to_string(sample.pipeline_timing.bank_sample_time_estimate_ns) +
+           ",\"bankCallbackNs\":" + std::to_string(sample.pipeline_timing.bank_callback_ns) +
+           ",\"bankEnqueueNs\":" + std::to_string(sample.pipeline_timing.bank_enqueue_ns) +
+           ",\"dspDequeueNs\":" + std::to_string(sample.pipeline_timing.dsp_dequeue_ns) +
+           ",\"demodStartNs\":" + std::to_string(sample.pipeline_timing.demod_start_ns) +
+           ",\"demodCompleteNs\":" + std::to_string(sample.pipeline_timing.demod_complete_ns) +
+           ",\"decodeEnqueueNs\":" + std::to_string(sample.pipeline_timing.decode_enqueue_ns) +
+           ",\"decodeDequeueNs\":" + std::to_string(sample.pipeline_timing.decode_dequeue_ns) +
+           ",\"decodeStartNs\":" + std::to_string(sample.pipeline_timing.decode_start_ns) +
+           ",\"lineCallbackNs\":" + std::to_string(sample.pipeline_timing.line_callback_ns) + "}" +
            ",\"luma\":[";
     for (size_t i = 0; i < sample.luma.size(); ++i) {
       if (i) out += ",";
@@ -547,8 +564,17 @@ JNIEXPORT jstring JNICALL Java_com_fpvdroid_app_Native_opticalLines(JNIEnv *env,
     if (i) out += ",";
     out += "{\"white\":";
     out += event.white ? "true" : "false";
-    out += ",\"frameTimeNs\":" + std::to_string(event.frame_time_ns) +
+    out += ",\"requestTimeNs\":" + std::to_string(event.request_time_ns) +
+           ",\"frameTimeNs\":" + std::to_string(event.frame_time_ns) +
            ",\"presentationTimeNs\":" + std::to_string(event.presentation_time_ns) +
+           ",\"requestToVsyncMs\":" +
+               (event.frame_time_ns >= event.request_time_ns
+                    ? std::to_string(static_cast<double>(event.frame_time_ns - event.request_time_ns) * 1e-6)
+                    : "null") +
+           ",\"vsyncToPresentMs\":" +
+               (event.presentation_time_ns >= event.frame_time_ns
+                    ? std::to_string(static_cast<double>(event.presentation_time_ns - event.frame_time_ns) * 1e-6)
+                    : "null") +
            ",\"presentFence\":";
     out += event.present_fence ? "true}" : "false}";
   }
@@ -558,6 +584,11 @@ JNIEXPORT jstring JNICALL Java_com_fpvdroid_app_Native_opticalLines(JNIEnv *env,
 
 
 JNIEXPORT jboolean JNICALL Java_com_fpvdroid_app_Native_startOpticalMeasurement(JNIEnv *, jclass) {
+  // Fusion's A decoder is not the assembled output. Refuse the run rather than label A-path latency as Fusion.
+  if (g_radio && !g_radio->optical_line_capture_supported()) {
+    KP_LOGW("optical: measurement unavailable in Fusion mode (capture is not the fused raster)");
+    return JNI_FALSE;
+  }
   std::lock_guard<std::mutex> measurement_lock(g_optical_measurement_mutex);
   {
     std::lock_guard<std::mutex> poll_lock(g_optical_line_poll_mutex);
@@ -610,6 +641,19 @@ JNIEXPORT jstring JNICALL Java_com_fpvdroid_app_Native_finishOpticalMeasurement(
     value += ",\"observations\":" + std::to_string(latest.samples);
     value += ",\"agreement\":" + std::to_string(latest.agreement);
     value += ",\"peakMargin\":" + std::to_string(latest.peak_margin);
+    value += ",\"baselineMad\":" + std::to_string(latest.baseline_mad);
+    value += ",\"plateauMad\":" + std::to_string(latest.plateau_mad);
+    value += ",\"contrast\":" + std::to_string(latest.contrast);
+    value += ",\"departureMs\":" + std::to_string(latest.departure_ms);
+    value += ",\"settledMs\":" + std::to_string(latest.settled_ms);
+    value += ",\"lowSnr\":";
+    value += latest.low_snr ? "true" : "false";
+    value += ",\"unstablePlateau\":";
+    value += latest.unstable_plateau ? "true" : "false";
+    value += ",\"multipleCrossings\":";
+    value += latest.multiple_crossings ? "true" : "false";
+    value += ",\"slowRamp\":";
+    value += latest.slow_ramp ? "true" : "false";
     value += ",\"ambiguous\":";
     value += latest.ambiguous ? "true}" : "false}";
     return value;
@@ -619,6 +663,7 @@ JNIEXPORT jstring JNICALL Java_com_fpvdroid_app_Native_finishOpticalMeasurement(
   out += ",\"completedRuns\":" + std::to_string(summary.completed_runs);
   out += ",\"firstChangedRow\":" + metric_json(summary.first_pixel);
   out += ",\"fullFrame\":" + metric_json(summary.full_frame);
+  out += ",\"pairedAverage\":" + metric_json(summary.paired_average);
   const auto &total_stats = g_optical_measurement->stats();
   OpticalMeasurementStats stats;
   stats.lines_in = total_stats.lines_in - g_optical_stats_baseline.lines_in;
