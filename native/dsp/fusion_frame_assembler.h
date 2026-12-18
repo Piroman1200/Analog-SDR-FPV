@@ -87,7 +87,12 @@ class FusionFieldAssembler {
 
     const int height = result.pal ? 576 : 484;
     const int field_rows = height / 2;
-    if (result.picture_row >= field_rows) { reject(1); return false; }
+    if (result.picture_row >= field_rows || _next_row < 0 ||
+        _next_row > field_rows || (_active && _next_row >= field_rows) ||
+        _part_y < 0 || _part_y > height) {
+      reject(1);
+      return false;
+    }
 
     // Output-field identity uses shared stream generation and decoded field coordinates.
     // Decoder-local field_sequence/decoder_generation may change on an A/B fallback switch.
@@ -123,7 +128,6 @@ class FusionFieldAssembler {
       _active = true;
       _require_row_zero = false;
       if (result.picture_row > 0) {
-        const std::size_t row_pixels = static_cast<std::size_t>(_width);
         for (int missing = 0; missing < result.picture_row; ++missing) {
           if (!copy_input_row(static_cast<std::size_t>(missing), pixels, _width)) {
             reject(1);
