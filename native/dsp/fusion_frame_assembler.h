@@ -87,9 +87,11 @@ class FusionFieldAssembler {
 
     const int height = result.pal ? 576 : 484;
     const int field_rows = height / 2;
-    if (result.picture_row >= field_rows || _next_row < 0 ||
-        _next_row > field_rows || (_active && _next_row >= field_rows) ||
-        _part_y < 0 || _part_y > height) {
+    // Inactive state retains the previous field's final row/height until a new
+    // identity is installed below (PAL -> NTSC is therefore allowed here).
+    if (result.picture_row >= field_rows ||
+        (_active && (_next_row <= 0 || _next_row >= field_rows)) ||
+        _part_y < 0 || _part_y > 576) {
       reject(1);
       return false;
     }
