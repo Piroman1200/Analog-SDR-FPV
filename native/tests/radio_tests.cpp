@@ -26,6 +26,7 @@
 #include "decoder_helps.h"
 #include "fallback_policy.h"
 #include "frame_gate.h"
+#include "fusion_work_batch.h"
 #include "gain_control.h"
 #include "hdz_gain.h"
 #include "log.h"
@@ -1550,6 +1551,30 @@ static void diagnostic_metrics_emit_embeddable_json() {
   CHECK(queue_json.find("\\\"") == std::string::npos);
 }
 
+static void fusion_work_gap_is_scoped_to_its_context() {
+  // A gap from the old context must not leak into a later context event that
+  // explicitly carries no gap.
+  bool pending = false;
+  pending = fusion_work_gap_after_item(pending, false, true);
+  CHECK(pending);
+  pending = fusion_work_gap_after_item(pending, true, false);
+  CHECK(!pending);
+
+  // Gaps from multiple items in one context accumulate.
+  pending = fusion_work_gap_after_item(false, false, true);
+  pending = fusion_work_gap_after_item(pending, false, false);
+  CHECK(pending);
+
+  // A gap attached to the new context is retained, including when that
+  // context transition follows an older pending gap.
+  pending = fusion_work_gap_after_item(pending, true, true);
+  CHECK(pending);
+
+  // Any subsequent context transition clears the previous context's gap.
+  pending = fusion_work_gap_after_item(pending, true, false);
+  CHECK(!pending);
+}
+
 int main(int argc, char **argv) {
   if (argc > 1 && std::strcmp(argv[1], "--time") == 0) {
     time_combiner();
@@ -1605,6 +1630,7 @@ int main(int argc, char **argv) {
   gate_hides_the_strips_of_hidden_frames();
   gate_serializes_concurrent_output_workers();
   fusion_work_notifications_coalesce_without_crossing_generations();
+  fusion_work_gap_is_scoped_to_its_context();
   queue_in_order();
   queue_full_loses_the_oldest_and_keeps_its_gap();
   queue_drop_callback_identifies_the_lost_decoder_path();
