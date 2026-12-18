@@ -542,6 +542,7 @@ void Radio::open(int fd) {
     _paths = caps.paths;
     _open = true;
     _mode = Mode::Idle;
+  _audio_streaming.store(false, std::memory_order_release);
     _mode_epoch++;
     _hdz_lost = 0;
     _req_hz = s.freq;
@@ -576,6 +577,7 @@ void Radio::open(int fd) {
 }
 
 void Radio::close() {
+  _audio_streaming.store(false, std::memory_order_release);
   _stop = true;
   kick_fusion_worker();
   _audio_wakeup.release();
@@ -846,6 +848,7 @@ void Radio::scan(double prefer_hz, Kind prefer_kind) {
   _resume_hz = prefer_hz > 0 ? prefer_hz : _mode == Mode::Watch ? _watch_hz : 0;
   _resume_kind = prefer_hz > 0 ? prefer_kind : _watch_kind;
   _mode = Mode::Scan;
+  _audio_streaming.store(false, std::memory_order_release);
   _mode_epoch++;
   _audio_epoch.fetch_add(1, std::memory_order_acq_rel);
   kick_audio_worker();
@@ -860,6 +863,7 @@ void Radio::watch(double hz, Kind kind) {
   if (!_open) return;
   _watch_hz = hz;
   _watch_kind = kind;
+  _audio_streaming.store(kind == Kind::Analog, std::memory_order_release);
   _mode = Mode::Watch;
   _mode_epoch++;
   _audio_epoch.fetch_add(1, std::memory_order_acq_rel);
@@ -870,6 +874,7 @@ void Radio::stream_test(int rate_sel, double seconds) {
   std::lock_guard<std::mutex> l(_m);
   if (!_open) return;
   _mode = Mode::Test;
+  _audio_streaming.store(false, std::memory_order_release);
   _mode_epoch++;
   _audio_epoch.fetch_add(1, std::memory_order_acq_rel);
   kick_audio_worker();
@@ -882,6 +887,7 @@ void Radio::sweep(double lo_hz, double hi_hz) {
   if (!_open) return;
   _sweep.start(lo_hz, hi_hz);
   _mode = Mode::Sweep;
+  _audio_streaming.store(false, std::memory_order_release);
   _mode_epoch++;
   _audio_epoch.fetch_add(1, std::memory_order_acq_rel);
   kick_audio_worker();
