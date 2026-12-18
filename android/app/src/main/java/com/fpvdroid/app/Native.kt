@@ -105,7 +105,7 @@ interface Engine {
     fun setOpticalCapture(enabled: Boolean) {}
     /** Drain compact decoded-line and target frame-commit telemetry. */
     fun opticalLines(maxRows: Int = 64): String = "{}"
-    /** Record a target transition after Android reports its hardware-renderer frame commit. */
+    /** Record target-state request, vsync and presentation timestamps with the selected provider. */
     fun recordOpticalFrameCommit(white: Boolean, requestTimeNs: Long, frameTimeNs: Long, presentationTimeNs: Long, presentFence: Boolean) {}
     /** Start a bounded measurement; the responsive picture area is found from the data itself. */
     fun startOpticalMeasurement(): Boolean = false
