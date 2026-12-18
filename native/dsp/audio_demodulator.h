@@ -130,7 +130,7 @@ class AudioDemodulator {
       _previous_carrier = filtered;
 
       // Remove residual subcarrier tuning error (the VTX oscillator need not be exactly on nominal).
-      constexpr double kDcAlpha = 1.0 - std::exp(-2.0 * kPi * 20.0 / kIntermediateRate);
+      const double kDcAlpha = 1.0 - std::exp(-2.0 * kPi * 20.0 / kIntermediateRate);
       _dc_estimate += kDcAlpha * (audio - _dc_estimate);
       audio -= _dc_estimate;
       audio = _audio_lowpass_b.process(_audio_lowpass_a.process(audio));
