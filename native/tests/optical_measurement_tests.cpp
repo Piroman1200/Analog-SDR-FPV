@@ -11,7 +11,7 @@
 namespace {
 struct Scene {
   double dark = 16, light = 235, noise = 0, drift = 0;
-  bool target = true, restart = false;
+  bool target = true, restart = false, stale_opposite = false;
   double field_s = 0.02, line_s = 64e-6, delay_s = 0.150;
   double ramp_s = 0, flicker = 0;
   double second_delay_s = 0;
@@ -28,7 +28,9 @@ Run run(const Scene &sc) {
   std::vector<double> at;
   double t = 10;
   for (int i = 0; i < 64; ++i) {
-    t += 0.145 + static_cast<double>(rng() % 200) / 1000;
+    t += sc.stale_opposite
+             ? static_cast<double>(8 + 2 * (rng() % 6)) * sc.field_s
+             : 0.145 + static_cast<double>(rng() % 200) / 1000;
     at.push_back(t);
     m->record_presented(t, (i & 1) == 0);
   }
@@ -38,6 +40,9 @@ Run run(const Scene &sc) {
     for (int r = 0; r < sc.rows; ++r) {
       const double now = f + r * sc.line_s;
       while (next < at.size() && at[next] + sc.delay_s <= now) ++next;
+      const size_t staleTransitionIndex = sc.stale_opposite && (field & 1)
+          ? static_cast<size_t>(std::upper_bound(at.begin(), at.end(), now - sc.delay_s - 2 * sc.field_s) - at.begin())
+          : next;
       kp::OpticalLineSample s;
       s.input_stream_generation = sc.restart && now > at[32] ? 2 : 1;
       s.decoder_instance_generation = sc.decoder_restart && now > at[32] ? 2 : 1;
@@ -54,7 +59,7 @@ Run run(const Scene &sc) {
         const double delay = secondPatch ? sc.second_delay_s : sc.delay_s;
         const size_t transitionIndex = secondPatch
             ? static_cast<size_t>(std::upper_bound(at.begin(), at.end(), now - delay) - at.begin())
-            : next;
+            : staleTransitionIndex;
         const bool white = transitionIndex && ((transitionIndex - 1) & 1) == 0;
         const double transitionElapsed = transitionIndex
             ? now - (at[transitionIndex - 1] + delay) : 1.0;
@@ -158,6 +163,17 @@ bool rejects_ambiguous_transition_correlation() {
   return ok;
 }
 
+bool rejects_stale_opposite_field() {
+  Scene sc;
+  sc.stale_opposite = true;
+  sc.delay_s = 0.160;  // align transitions to one field parity so every following opposite field is stale
+  const Run r = run(sc);
+  const bool ok = r.s.first_pixel.latest.valid && !r.s.full_frame.latest.valid;
+  std::cout << (ok ? "ok   " : "FAIL ") << "opposite parity present but still pre-transition: first "
+            << r.s.first_pixel.latest.valid << ", full " << r.s.full_frame.latest.valid << '\n';
+  return ok;
+}
+
 bool rejects_invalid_raster_metadata() {
   kp::OpticalMeasurement m;
   kp::OpticalLineSample s;
@@ -238,6 +254,7 @@ int main() {
   }
   ok = rejects("no target", {80, 80, 5, 0, false}) && ok;
   ok = rejects("source restart", {16, 235, 0, 0, true, true}) && ok;
+  ok = rejects_stale_opposite_field() && ok;
   Scene decoderRestart;
   decoderRestart.decoder_restart = true;
   ok = rejects("decoder restart", decoderRestart) && ok;
