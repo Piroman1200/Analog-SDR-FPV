@@ -979,7 +979,7 @@ void FrontEnd::set_audio_subcarrier(double frequency_hz, bool enabled) noexcept 
   float minimum_width_mhz = 0.0f;
   if (enabled && std::isfinite(frequency_hz)) {
     // Keep 0.5 MHz of guard on either side of the configured subcarrier within the 20 MS/s discriminator Nyquist band.
-    minimum_width_mhz = std::clamp(static_cast<float>(2.0 * frequency_hz / 1e6 + 1.0), 0.0f, 19.0f);
+    minimum_width_mhz = std::clamp(static_cast<float>(2.0 * frequency_hz / 1e6 + 3.0), 0.0f, 19.0f);
   }
   _audio_min_filter_width_mhz.store(minimum_width_mhz, std::memory_order_release);
 }
