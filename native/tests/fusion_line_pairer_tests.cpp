@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cstdint>
 #include <iostream>
+#include <thread>
 namespace {
 bool check(bool v,const char *s){if(!v)std::cerr<<"FAIL: "<<s<<'\n';return v;}
 template <size_t N>
@@ -139,6 +140,49 @@ bool test_runtime_queue_capacity_absorbs_worker_scheduling_bursts() {
   }
   return check(queue_a.size() == 0 && queue_b.size() == 0,
                "consumer drains both complete delayed bursts");
+}
+
+bool test_runtime_queue_spsc_concurrent_producer_consumer() {
+  using Queue = kp::FusionLineQueue<kp::fusion::FusionLineRuntime::kQueueCapacity>;
+  constexpr int kRows = 20000;
+  Queue queue;
+  std::array<uint32_t, 720> pixels{};
+  std::atomic<bool> producer_done{false};
+  std::atomic<bool> consumer_ok{true};
+
+  std::thread producer([&] {
+    for (int i = 0; i < kRows; ++i) {
+      const double t = 20.0 + i * 0.000064;
+      auto row = line(pixels, t, i, 0, false, false, 1, 1);
+      while (!queue.push(row, t + 0.0002)) std::this_thread::yield();
+    }
+    producer_done.store(true, std::memory_order_release);
+  });
+
+  std::thread consumer([&] {
+    int expected_row = 0;
+    while (expected_row < kRows) {
+      const auto *front = queue.front();
+      if (!front) {
+        if (producer_done.load(std::memory_order_acquire) && queue.size() == 0) break;
+        std::this_thread::yield();
+        continue;
+      }
+      if (front->picture_row != expected_row) {
+        consumer_ok.store(false, std::memory_order_relaxed);
+        break;
+      }
+      queue.pop();
+      ++expected_row;
+    }
+    if (expected_row != kRows) consumer_ok.store(false, std::memory_order_relaxed);
+  });
+
+  producer.join();
+  consumer.join();
+  return check(consumer_ok.load(std::memory_order_relaxed) && queue.size() == 0 &&
+               queue.overflow_count() == 0,
+               "concurrent SPSC producer/consumer transfers every row exactly once in order");
 }
 
 bool test_generation_change_flushes_both_queues(){
@@ -281,6 +325,7 @@ int main(){
     !test_video_standard_and_width_mismatches_are_rejected()||
     !test_standard_parity_vswitch_and_generation_are_not_crossmatched()||
     !test_queue_is_bounded_and_validates_input()||!test_runtime_queue_capacity_absorbs_worker_scheduling_bursts()||
+    !test_runtime_queue_spsc_concurrent_producer_consumer()||
     !test_generation_change_flushes_both_queues()||
     !test_generation_change_is_signalled_when_new_row_overflows()||
     !test_invalid_first_row_still_signals_generation_change()||
