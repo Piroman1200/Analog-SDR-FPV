@@ -85,7 +85,7 @@ class AudioPlayback(
             )
             check(minimum > 0) { "AudioTrack minimum buffer query failed: $minimum" }
             val bufferBytes = max(minimum * 2, PCM_BLOCK_SAMPLES * 2 * 4)
-            output = AudioTrack.Builder()
+            val audioTrack = AudioTrack.Builder()
                 .setAudioAttributes(attributes)
                 .setAudioFormat(
                     AudioFormat.Builder()
@@ -98,8 +98,9 @@ class AudioPlayback(
                 .setPerformanceMode(AudioTrack.PERFORMANCE_MODE_LOW_LATENCY)
                 .setTransferMode(AudioTrack.MODE_STREAM)
                 .build()
-            track = output
-            output.setVolume(if (ducked) volume * 0.2f else volume)
+            output = audioTrack
+            track = audioTrack
+            audioTrack.setVolume(if (ducked) volume * 0.2f else volume)
             var playing = false
             var lastSample = 0
             var lastNonSilentMs = 0L
@@ -114,13 +115,13 @@ class AudioPlayback(
                     }
                     var fadeOffset = 0
                     while (running && hasAudioFocus && fadeOffset < fade.size) {
-                        val written = output.write(fade, fadeOffset, fade.size - fadeOffset, AudioTrack.WRITE_BLOCKING)
+                        val written = audioTrack.write(fade, fadeOffset, fade.size - fadeOffset, AudioTrack.WRITE_BLOCKING)
                         if (written <= 0) break
                         fadeOffset += written
                     }
                 }
-                try { output.pause() } catch (_: Throwable) {}
-                try { output.flush() } catch (_: Throwable) {}
+                try { audioTrack.pause() } catch (_: Throwable) {}
+                try { audioTrack.flush() } catch (_: Throwable) {}
                 playing = false
                 lastSample = 0
             }
@@ -175,12 +176,12 @@ class AudioPlayback(
                     continue
                 }
                 if (!playing) {
-                    output.play()
+                    audioTrack.play()
                     playing = true
                 }
                 var offset = 0
                 while (running && hasAudioFocus && offset < count) {
-                    val written = output.write(pcm, offset, count - offset, AudioTrack.WRITE_BLOCKING)
+                    val written = audioTrack.write(pcm, offset, count - offset, AudioTrack.WRITE_BLOCKING)
                     check(written > 0) { "AudioTrack.write failed: $written" }
                     offset += written
                 }
