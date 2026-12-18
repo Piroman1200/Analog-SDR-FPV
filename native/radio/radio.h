@@ -455,6 +455,7 @@ private:
   uint64_t _diagnostic_sample_count = 0;
   uint64_t _diagnostic_sample_gaps = 0;
   int64_t _diagnostic_first_sample_ns = 0, _diagnostic_last_sample_ns = 0, _diagnostic_last_sample_period_ns = 0;
+  DiagnosticSampleTimeline _diagnostic_sample_timeline;
   std::atomic<uint32_t> _diagnostic_producers{0};
   std::atomic<uint32_t> _diagnostic_timing_producers{0};
   DiagnosticStageTiming _diagnostic_dsp_demod;
