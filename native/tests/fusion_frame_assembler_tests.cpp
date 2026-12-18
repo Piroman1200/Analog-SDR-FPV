@@ -7,6 +7,7 @@
 #include <iostream>
 #include <limits>
 #include <span>
+#include <stdexcept>
 #include <vector>
 
 namespace {
@@ -597,6 +598,61 @@ bool rejects_width_and_row_boundaries_before_copy() {
                "all malformed boundaries are rejected before changing assembler row state");
 }
 
+
+bool sink_exceptions_are_contained_at_the_fusion_worker_boundary() {
+  kp::fusion::FusionFieldAssembler assembler;
+  assembler.prepare(4);
+  std::array<uint32_t, 4> pixels{0xff123456u, 0xff123456u, 0xff123456u, 0xff123456u};
+  int calls = 0;
+  kp::FrameSink sink = [&](const kp::Frame &) {
+    ++calls;
+    throw std::runtime_error("synthetic renderer failure");
+  };
+  for (int i = 0; i < 32; ++i) {
+    const bool accepted = assembler.push(row(i), std::span<const uint32_t>(pixels), sink);
+    if (i < 31 && !check(accepted, "rows before publication remain accepted")) return false;
+    if (i == 31 && !check(!accepted, "renderer exception is converted into a rejected row")) return false;
+  }
+  return check(calls == 1 && assembler.next_row() == 0 &&
+               assembler.diagnostics().rejected_rows == 1 &&
+               assembler.diagnostics().waiting_for_row_zero,
+               "a throwing FrameSink cannot unwind through or terminate the Fusion worker");
+}
+
+bool changing_row_widths_between_fields_reuses_only_valid_ranges() {
+  kp::fusion::FusionFieldAssembler assembler;
+  assembler.prepare(720);
+  std::array<uint32_t, 720> pixels{};
+  int calls = 0;
+  bool valid = true;
+  kp::FrameSink sink = [&](const kp::Frame &frame) {
+    ++calls;
+    valid = valid && frame.width > 0 && frame.width <= 720 &&
+            frame.height > 0 && frame.height <= 576 &&
+            frame.y0 >= 0 && frame.y1 <= frame.height;
+  };
+  for (int i = 0; i < 288; ++i) {
+    auto input = row(i, true);
+    input.width = 720;
+    if (!check(assembler.push(input, std::span<const uint32_t>(pixels), sink, false),
+               "complete maximum-width PAL field")) return false;
+  }
+  for (int i = 0; i < 242; ++i) {
+    auto input = row(i, false, 8);
+    input.width = 352;
+    if (!check(assembler.push(input, std::span<const uint32_t>(pixels.data(), 352), sink, false),
+               "complete narrower NTSC field after PAL")) return false;
+  }
+  for (int i = 0; i < 288; ++i) {
+    auto input = row(i, true, 9);
+    input.width = 720;
+    if (!check(assembler.push(input, std::span<const uint32_t>(pixels), sink, false),
+               "complete maximum-width PAL field after narrow NTSC")) return false;
+  }
+  return check(valid && calls == 3 && assembler.diagnostics().completed_fields == 3,
+               "PAL/NTSC width changes cannot produce stale or out-of-range row destinations");
+}
+
 }  // namespace
 
 int main() {
@@ -618,7 +674,9 @@ int main() {
       !pal_max_width_rows_copy_full_2880_byte_rows() ||
       !pal_max_width_smooth_deinterlace_stays_inside_preallocated_frame() ||
       !reset_reuse_and_standard_switch_keep_all_row_ranges_bounded() ||
-      !rejects_width_and_row_boundaries_before_copy()) return 1;
+      !rejects_width_and_row_boundaries_before_copy() ||
+      !sink_exceptions_are_contained_at_the_fusion_worker_boundary() ||
+      !changing_row_widths_between_fields_reuses_only_valid_ranges()) return 1;
   std::cout << "Fusion frame assembler tests passed\n";
   return 0;
 }
