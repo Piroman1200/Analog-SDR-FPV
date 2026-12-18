@@ -8,7 +8,7 @@ Implementation is in progress on this PR. Native DSP, bounded handoff queues, An
 
 The current `FrontEnd::demod()` emits the RF FM discriminator output at **20 MS/s** for both 20 and 40 MS/s capture modes. The adaptive `ChannelFilter` runs before that discriminator. Its normal video-only width is 7–13 MHz total, so its edge can fall inside a 6.5 MHz sound-subcarrier sideband. Simply tapping the existing discriminator output would therefore lose audio whenever that narrow filter is active.
 
-While audio is enabled, each analog `FrontEnd` now asks the adaptive channel filter to keep at least `2 × subcarrier + 1 MHz` total bandwidth (a 0.5 MHz guard on either side, capped at 19 MHz). With audio disabled, the original video-only filter policy is unchanged. The wider filter is a deliberate video-noise-rejection trade-off that must be measured on device.
+While audio is enabled, each analog `FrontEnd` now asks the adaptive channel filter to keep at least `2 × subcarrier + 3 MHz` total bandwidth (a 1.5 MHz guard on either side, capped at 19 MHz). With audio disabled, the original video-only filter policy is unchanged. The wider filter is a deliberate video-noise-rejection trade-off that must be measured on device.
 
 The decoder hands the existing discriminator vector to a separate audio worker by moving its buffer after video decode; there is no second SDR capture and no second 20 MS/s sample copy. Per-lane input queues and the PCM output queue are fixed-capacity. The audio worker sleeps on a semaphore when there is no audio work.
 
