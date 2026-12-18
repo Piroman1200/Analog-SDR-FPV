@@ -602,9 +602,7 @@ void Radio::close() {
   _fusionq.wake();
   if (_fusion_worker.joinable()) _fusion_worker.join();
   // The DSP producer is stopped now; invalidate and empty any audio queued for the previous watch.
-  const uint64_t audio_epoch = _audio_epoch.fetch_add(1, std::memory_order_acq_rel) + 1;
-  _audio_pcm.clear_from_producer();
-  _audio_queue_epoch.store(audio_epoch, std::memory_order_release);
+  _audio_epoch.fetch_add(1, std::memory_order_acq_rel);
   _audio_seen_epoch = ~0ull;
   _audio_last_source = -1;
   _audio_last_pcm = 0;
@@ -1617,12 +1615,10 @@ void Radio::process_audio(const std::vector<float> &discriminator, int source) {
   const uint64_t epoch = _audio_epoch.load(std::memory_order_acquire);
   const double subcarrier_hz = _audio_subcarrier_hz.load(std::memory_order_acquire);
   if (epoch != _audio_seen_epoch) {
-    _audio_pcm.clear_from_producer();
     _audio_demod.reset(subcarrier_hz);
     _audio_seen_epoch = epoch;
     _audio_last_source = -1;
     _audio_last_pcm = 0;
-    _audio_queue_epoch.store(epoch, std::memory_order_release);
   }
   if (source != _audio_last_source) {
     // Append a short fade after already-queued samples before changing receiver phase/state.
@@ -1632,7 +1628,7 @@ void Radio::process_audio(const std::vector<float> &discriminator, int source) {
         fade[i] = static_cast<int16_t>(static_cast<int32_t>(_audio_last_pcm) *
                                       static_cast<int32_t>(fade.size() - i - 1) /
                                       static_cast<int32_t>(fade.size()));
-      _audio_pcm.push(fade);
+      _audio_pcm.push(fade, epoch);
     }
     _audio_demod.reset(subcarrier_hz);
     _audio_last_source = source;
@@ -1640,7 +1636,7 @@ void Radio::process_audio(const std::vector<float> &discriminator, int source) {
   }
   std::array<int16_t, 256> pcm{};
   const std::size_t count = _audio_demod.process(discriminator, pcm);
-  _audio_pcm.push(std::span<const int16_t>(pcm.data(), count));
+  _audio_pcm.push(std::span<const int16_t>(pcm.data(), count), epoch);
   if (count != 0) _audio_last_pcm = pcm[count - 1];
 }
 
