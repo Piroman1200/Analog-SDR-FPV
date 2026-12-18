@@ -1,11 +1,11 @@
-// Independent two-path IQ replay through separate FrontEnds and the FUS-008 runtime.
-// The paths carry the same transmitter picture but have distinct RF delay/noise/fade and
-// independent receiver-local timestamp rates. This is a deterministic synthetic test, not
-// a claim about physical RTL8812BU path skew.
+// Synthetic and recorded two-path IQ replay through separate FrontEnds and the FUS-008 runtime.
+// Synthetic paths model independent receiver-local timestamp rates; the checked-in capture
+// exercises the actual packed RTL8812BU A/B sample words and sequence-normalized sample clock.
 #include <algorithm>
 #include <array>
 #include <cmath>
 #include <complex>
+#include <cstddef>
 #include <cstdint>
 #include <cstdio>
 #include <bit>
@@ -469,7 +469,7 @@ bool replay_diagnostic_capture() {
                           frame_sink, true, true)) ++assembler_push_rejections;
     }
     previous_sequence = sequence;
-      ++replayed;
+    ++replayed;
   }
 
   const auto &assembly = assembler.diagnostics();
