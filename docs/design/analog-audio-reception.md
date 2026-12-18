@@ -2,7 +2,7 @@
 
 ## Status
 
-Implementation is in progress on this PR. Native DSP, bounded handoff queues, Android AudioTrack playback, settings and synthetic regression tests have been added. CI and real-device validation are still pending; the initial VTX subcarrier/deviation/de-emphasis assumptions are not yet hardware-verified.
+Software implementation is present on this PR. The native CMake/CTest suite, PAL/NTSC synthetic IQ replay, ASan/UBSan suite, Android unit tests/debug APK, LGPL runtime substitution, source bundle and compiler-resolved license checks passed on baseline head `66004d1b406de0c0ce3b36b33e4bd5543c3c0982`. A subsequent Android audio-focus recovery change is on the current head and requires a fresh exact-head CI run. Real-device and VTX validation remain pending; the initial subcarrier/deviation/de-emphasis assumptions are not hardware-verified.
 
 ### Verified signal path and important filter constraint
 
@@ -17,7 +17,7 @@ The decoder hands the existing discriminator vector to a separate audio worker b
 - Audio DSP: configurable sound-subcarrier downconversion, 4th-order low-pass filtering with deviation-dependent bandwidth, decimation by 32 to 625 kS/s, subcarrier FM discrimination, DC removal, audio low-pass filtering, configurable de-emphasis and 48 kHz mono PCM resampling.
 - Candidate defaults: 6.5 MHz subcarrier, 75 kHz deviation and 75 μs de-emphasis. These are starting assumptions, not a claim of universal FPV compatibility. Signal settings expose subcarrier (4.5–9 MHz), deviation (25–100 kHz) and de-emphasis (off/50/75 μs).
 - Detection gate: constant-envelope subcarrier quality check; video-only/noise input is driven to silence.
-- Android playback: foreground-only AudioTrack worker, mono 48 kHz PCM, mute/enable and volume settings, Android audio-focus request/ducking and transient-loss pause/resume.
+- Android playback: foreground-only AudioTrack worker, mono 48 kHz PCM, mute/enable and volume settings, Android audio-focus request/ducking, transient-loss pause/resume and recovery after permanent focus loss by retrying on the next non-silent PCM block.
 - Off: A-only discriminator stream. Best: the existing Best-selected IQ path. Combine: the existing coherent pre-demodulator IQ combiner (measured path delay, complex phase alignment and SNR weighting) combines the composite video/audio signal before one discriminator. This avoids an independent, potentially misaligned post-demod audio mixer.
 - Fusion: use the actual one-second A/B pixel contribution totals. The higher contributor must remain ahead for 100 ms before switching; ties/unavailable counts retain the previous source. Source changes discard stale blocks and use a short fade/reset.
 - Status JSON reports audio input/PCM queue depths, dropped blocks/samples, underruns and audio-worker load.
