@@ -125,7 +125,6 @@ class FusionFieldAssembler {
       if (result.picture_row > 0) {
         const std::size_t row_pixels = static_cast<std::size_t>(_width);
         for (int missing = 0; missing < result.picture_row; ++missing) {
-          const std::size_t destination = static_cast<std::size_t>(missing) * row_pixels;
           if (!copy_input_row(static_cast<std::size_t>(missing), pixels, _width)) {
             reject(1);
             return false;
@@ -162,8 +161,6 @@ class FusionFieldAssembler {
       if (_diagnostics_enabled) _diagnostics.last_gap_previous_output = static_cast<int>(_last_output);
       if (_diagnostics_enabled) _diagnostics.last_gap_current_output = static_cast<int>(result.output);
 
-      const std::size_t previous = static_cast<std::size_t>(_next_row - 1) *
-                                   static_cast<std::size_t>(_width);
       const double previous_time = _row_times[static_cast<std::size_t>(_next_row - 1)];
       for (int missing = 0; missing < gap; ++missing) {
         const int row_index = _next_row + missing;
