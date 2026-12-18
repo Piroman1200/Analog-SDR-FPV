@@ -512,6 +512,7 @@ bool Radio::dead() const {
 }
 
 void Radio::open(int fd) {
+  _fusion_init_failed.store(false, std::memory_order_release);
   close();
   auto log = std::make_shared<Logger>();
   auto rx = std::make_unique<wsdr::Receiver>(log);
@@ -1117,6 +1118,7 @@ void Radio::note_faults(const wsdr::RxStatus &st) {
 // A new carrier or rate: a new decoder. No weights or noise estimates from the last one either, and the paths'
 // time offset is measured again (it is a number of samples, so it depends on the rate).
 void Radio::new_front_end(const Bank &b) {
+  try {
   DecoderOpts o;
   _helps.fill(o);
   // Publish a fresh accumulator before constructing the decoder callback. A callback queued by
@@ -1125,16 +1127,19 @@ void Radio::new_front_end(const Bank &b) {
   std::atomic_store_explicit(&_static_noise_stats, quality_stats, std::memory_order_release);
   if (++_decoder_instance_generation == 0) ++_decoder_instance_generation;
   _line_identity = {static_cast<uint64_t>(b.gen), _decoder_instance_generation, true};
-  if (fusion_paths()) {
+  const bool had_fusion_topology = static_cast<bool>(_fe_b);
+  bool use_fusion = fusion_paths();
+  bool fusion_start_failed = false;
+  if (use_fusion) {
     // Retire the previous watch before replacing its context; queued work may still hold it.
     if (_fusion_context) _fusion_context->deactivate();
     // The A/B antenna lanes share one RF tune but are decoded independently. Each FrontEnd owns
     // its own sync/flywheel/decoder; only completed RGB rows cross into the fusion queues.
-    _fusion_context = std::make_shared<FusionDecodeContext>(_gate.sink());
-    _fusion_context->runtime.set_diagnostics_enabled(_diagnostic_active.load(std::memory_order_acquire));
-    const auto context = _fusion_context;
-    const FrameSink unused_frames = [](const Frame &) {};
-    _fe = std::make_shared<FrontEnd>(b.fs, b.shift_hz, unused_frames, o, _picture.load(),
+    try {
+      auto context = std::make_shared<FusionDecodeContext>(_gate.sink());
+      context->runtime.set_diagnostics_enabled(_diagnostic_active.load(std::memory_order_acquire));
+      const FrameSink unused_frames = [](const Frame &) {};
+      auto next_fe_a = std::make_shared<FrontEnd>(b.fs, b.shift_hz, unused_frames, o, _picture.load(),
         [this, quality_stats, context](const CompletedLine &line) {
           const bool capture = _line_capture_enabled.load(std::memory_order_acquire) &&
                                static_cast<bool>(_line_sink) && !fusion_paths();
@@ -1168,9 +1173,9 @@ void Radio::new_front_end(const Bank &b) {
           }
           if (time_line) _diagnostic_timing_producers.fetch_sub(1, std::memory_order_seq_cst);
         }, _line_identity);
-    if (++_decoder_instance_generation == 0) ++_decoder_instance_generation;
-    _line_identity_b = {static_cast<uint64_t>(b.gen), _decoder_instance_generation, true};
-    _fe_b = std::make_shared<FrontEnd>(b.fs, b.shift_hz, unused_frames, o, _picture.load(),
+      if (++_decoder_instance_generation == 0) ++_decoder_instance_generation;
+      const LineSinkIdentity next_identity_b{static_cast<uint64_t>(b.gen), _decoder_instance_generation, true};
+      auto next_fe_b = std::make_shared<FrontEnd>(b.fs, b.shift_hz, unused_frames, o, _picture.load(),
         [this, context](const CompletedLine &line) {
           const bool time_line = _diagnostic_active.load(std::memory_order_acquire);
           if (time_line) _diagnostic_timing_producers.fetch_add(1, std::memory_order_seq_cst);
@@ -1188,12 +1193,64 @@ void Radio::new_front_end(const Bank &b) {
             context->runtime.push_b(line, arrival);
           }
           if (time_line) _diagnostic_timing_producers.fetch_sub(1, std::memory_order_seq_cst);
-        }, _line_identity_b);
-  } else {
+        }, next_identity_b);
+      _line_identity_b = next_identity_b;
+      _fusion_context = std::move(context);
+      _fe = std::move(next_fe_a);
+      _fe_b = std::move(next_fe_b);
+      {
+        std::lock_guard<std::mutex> status_lock(_m);
+        _fusion_status.error.clear();
+      }
+    } catch (const std::bad_alloc &) {
+      fusion_start_failed = true;
+      use_fusion = false;
+      _fusion_init_failed.store(true, std::memory_order_release);
+      _bank_diversity = Diversity::Best;
+      _combiner.reset(b.fs, true);
+      KP_LOGE("radio: Fusion startup allocation failed; using explicit Best fallback");
+      {
+        std::lock_guard<std::mutex> status_lock(_m);
+        _comb_status.mode = Diversity::Best;
+        _fusion_status = FusionStatus{};
+        _fusion_status.error = "bad_alloc";
+      }
+    } catch (const std::exception &error) {
+      fusion_start_failed = true;
+      use_fusion = false;
+      _fusion_init_failed.store(true, std::memory_order_release);
+      _bank_diversity = Diversity::Best;
+      _combiner.reset(b.fs, true);
+      KP_LOGE("radio: Fusion startup failed; using explicit Best fallback: %s", error.what());
+      {
+        std::lock_guard<std::mutex> status_lock(_m);
+        _comb_status.mode = Diversity::Best;
+        _fusion_status = FusionStatus{};
+        _fusion_status.error = error.what();
+      }
+    } catch (...) {
+      fusion_start_failed = true;
+      use_fusion = false;
+      _fusion_init_failed.store(true, std::memory_order_release);
+      _bank_diversity = Diversity::Best;
+      _combiner.reset(b.fs, true);
+      KP_LOGE("radio: Fusion startup failed with an unknown exception; using explicit Best fallback");
+      {
+        std::lock_guard<std::mutex> status_lock(_m);
+        _comb_status.mode = Diversity::Best;
+        _fusion_status = FusionStatus{};
+        _fusion_status.error = "unknown exception";
+      }
+    }
+  }
+  if (!use_fusion) {
     if (_fusion_context) _fusion_context->deactivate();
     _fusion_context.reset();
     _fe_b.reset();
     _line_identity_b = {};
+    if (fusion_start_failed && had_fusion_topology) _fe.reset();
+    if (!(fusion_start_failed && _fe)) {
+      try {
     _fe = std::make_shared<FrontEnd>(b.fs, b.shift_hz, _gate.sink(), o, _picture.load(),
         [this, quality_stats](const CompletedLine &line) {
           const bool capture = _line_capture_enabled.load(std::memory_order_acquire) && static_cast<bool>(_line_sink);
@@ -1205,11 +1262,76 @@ void Radio::new_front_end(const Bank &b) {
             _line_sink(traced);
           }
         }, _line_identity);
+      } catch (const std::exception &error) {
+        KP_LOGE("radio: single-decoder fallback construction failed: %s", error.what());
+        std::lock_guard<std::mutex> status_lock(_m);
+        _fusion_status.error = std::string("fallback failed: ") + error.what();
+      } catch (...) {
+        KP_LOGE("radio: single-decoder fallback construction failed with an unknown exception");
+        std::lock_guard<std::mutex> status_lock(_m);
+        _fusion_status.error = "fallback failed: unknown exception";
+      }
+    }
   }
   _fe_fs = b.fs;
   _fe_shift = b.shift_hz;
   _combiner.reset(b.fs);
   _repair.new_stream();
+  } catch (const std::bad_alloc &) {
+    const bool fusion_requested = _diversity.load(std::memory_order_acquire) == Diversity::Fusion;
+    const bool had_fusion_topology = static_cast<bool>(_fe_b);
+    if (_fusion_context) _fusion_context->deactivate();
+    _fusion_context.reset();
+    _fe_b.reset();
+    _line_identity_b = {};
+    if (had_fusion_topology) _fe.reset();
+    if (fusion_requested) {
+      _fusion_init_failed.store(true, std::memory_order_release);
+      _bank_diversity = Diversity::Best;
+      _combiner.reset(b.fs, true);
+      std::lock_guard<std::mutex> status_lock(_m);
+      _comb_status.mode = Diversity::Best;
+      _fusion_status = FusionStatus{};
+      _fusion_status.error = "bad_alloc";
+    }
+    KP_LOGE("radio: decoder topology allocation failed (bad_alloc); receiver worker kept alive");
+  } catch (const std::exception &error) {
+    const bool fusion_requested = _diversity.load(std::memory_order_acquire) == Diversity::Fusion;
+    const bool had_fusion_topology = static_cast<bool>(_fe_b);
+    if (_fusion_context) _fusion_context->deactivate();
+    _fusion_context.reset();
+    _fe_b.reset();
+    _line_identity_b = {};
+    if (had_fusion_topology) _fe.reset();
+    if (fusion_requested) {
+      _fusion_init_failed.store(true, std::memory_order_release);
+      _bank_diversity = Diversity::Best;
+      _combiner.reset(b.fs, true);
+      std::lock_guard<std::mutex> status_lock(_m);
+      _comb_status.mode = Diversity::Best;
+      _fusion_status = FusionStatus{};
+      _fusion_status.error = error.what();
+    }
+    KP_LOGE("radio: decoder topology construction failed; receiver worker kept alive: %s", error.what());
+  } catch (...) {
+    const bool fusion_requested = _diversity.load(std::memory_order_acquire) == Diversity::Fusion;
+    const bool had_fusion_topology = static_cast<bool>(_fe_b);
+    if (_fusion_context) _fusion_context->deactivate();
+    _fusion_context.reset();
+    _fe_b.reset();
+    _line_identity_b = {};
+    if (had_fusion_topology) _fe.reset();
+    if (fusion_requested) {
+      _fusion_init_failed.store(true, std::memory_order_release);
+      _bank_diversity = Diversity::Best;
+      _combiner.reset(b.fs, true);
+      std::lock_guard<std::mutex> status_lock(_m);
+      _comb_status.mode = Diversity::Best;
+      _fusion_status = FusionStatus{};
+      _fusion_status.error = "unknown exception";
+    }
+    KP_LOGE("radio: decoder topology construction failed with unknown exception; receiver worker kept alive");
+  }
 }
 
 void Radio::observe_video_line(const CompletedLine &line, const std::shared_ptr<StaticNoiseStats> &stats) {
@@ -1326,6 +1448,7 @@ void Radio::handle_watch(Bank &b) {
   const bool topology_changed = fusion_paths() != static_cast<bool>(_fe_b);
   if (!_fe || topology_changed || b.fs != _fe_fs || b.shift_hz != _fe_shift) new_front_end(b);
   else if (b.gen != _watch_gen) give_up = stream_restarted(b, t);
+  if (!_fe) return;  // A decoder allocation failure is reported; never dereference a missing front end.
   if (_fe && _line_identity.valid && _line_identity.input_stream_generation != b.gen)
     _line_identity.input_stream_generation = b.gen;
   if (_fe_b && _line_identity_b.valid && _line_identity_b.input_stream_generation != b.gen)
@@ -1410,6 +1533,8 @@ void Radio::take_diversity(double fs) {
   // Unknown capacity must use the conservative single-core policy, not silently enable Fusion.
   const unsigned processors = reported_processors == 0 ? 1 : reported_processors;
   Diversity d = requested;
+  if (d == Diversity::Fusion && _fusion_init_failed.load(std::memory_order_acquire))
+    d = Diversity::Best;
   // Leave the DSP/USB path headroom: two cores support only one decoded lane,
   // three support the legacy pre-demodulator combiner, and four are the minimum
   // for two decoders plus the independent fusion worker.
@@ -1784,7 +1909,9 @@ void Radio::fusion_loop() {
       }
     } else {
       std::lock_guard<std::mutex> l(_m);
+      const std::string startup_error = _fusion_status.error;
       _fusion_status = FusionStatus{};
+      _fusion_status.error = startup_error;
     }
     busy += std::chrono::duration<double>(std::chrono::steady_clock::now() - ta).count();
     publish_load(now_ms());

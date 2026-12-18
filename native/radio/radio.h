@@ -138,7 +138,10 @@ public:
   // Antenna handling. Off/Combine/Best retain the legacy pre-demodulator path. Fusion independently decodes
   // the two same-frequency antenna observations and combines completed rows; it is not a second RF tuner.
   // Takes effect on the next bank, without retuning. Off by default.
-  void set_diversity(Diversity d) { _diversity = d; }
+  void set_diversity(Diversity d) {
+    const Diversity previous = _diversity.exchange(d, std::memory_order_acq_rel);
+    if (previous != d) _fusion_init_failed.store(false, std::memory_order_release);
+  }
   // HDZero's OSD, drawn into its pictures (osd_draw.h): the font (0xAARRGGBB pixels, w x h; false: too small), and
   // whether it is drawn (on by default; without a font it is not). Any thread, at once.
   bool set_osd_font(const uint32_t *argb, int w, int h) { return _hdz_settings.osd.set_font(argb, w, h); }
@@ -162,6 +165,7 @@ public:
   };
   struct FusionStatus {
     bool active = false;
+    std::string error;
     FusionClockLockState clock_state = FusionClockLockState::Unlocked;
     size_t queue_depth_a = 0, queue_depth_b = 0;
     uint64_t overflow_a = 0, overflow_b = 0;
@@ -454,6 +458,8 @@ private:
   BlindSpotRepair _repair;
   // two-antenna video
   std::atomic<Diversity> _diversity{Diversity::Off};
+  // Avoid retrying a failed Fusion topology allocation on every incoming bank.
+  std::atomic<bool> _fusion_init_failed{false};
   Diversity _bank_diversity = Diversity::Off;  // _diversity as the bank in hand took it (take_diversity)
   bool both_paths() const { return _bank_diversity == Diversity::Combine || _bank_diversity == Diversity::Best; }  // combiner path B
   bool fusion_paths() const { return _bank_diversity == Diversity::Fusion; }  // independent same-frequency decoders
