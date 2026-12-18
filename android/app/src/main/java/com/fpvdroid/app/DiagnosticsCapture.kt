@@ -24,6 +24,7 @@ enum class DiagnosticCaptureMode(val nativeId: Int, val label: String, val durat
 
 internal class DiagnosticsCapture(
     private val durationNanos: Long? = DURATION_NANOS,
+    private val maxTelemetryBytes: Int = MAX_TELEMETRY_BYTES,
 ) {
     data class Snapshot(
         val startElapsedRealtimeNs: Long,
@@ -44,9 +45,12 @@ internal class DiagnosticsCapture(
     private var endNanos: Long? = null
     private var lastTimestampNanos = Long.MIN_VALUE
     private var droppedSamples = 0L
+    private var telemetryBytes = 0
+    private var telemetryLimitReached = false
 
     init {
         require(durationNanos == null || durationNanos > 0)
+        require(maxTelemetryBytes > 0)
     }
 
     @Synchronized
@@ -58,6 +62,8 @@ internal class DiagnosticsCapture(
         telemetry.setLength(0)
         sampleCount = 0
         droppedSamples = 0
+        telemetryBytes = 0
+        telemetryLimitReached = false
         lastTimestampNanos = buttonPressedElapsedRealtimeNanos
         startWallClockMillis = wallClockMillis
         startNanos = buttonPressedElapsedRealtimeNanos
@@ -71,17 +77,25 @@ internal class DiagnosticsCapture(
         val end = endNanos
         if (elapsedRealtimeNanos < start || (end != null && elapsedRealtimeNanos > end) ||
             elapsedRealtimeNanos < lastTimestampNanos) return false
-        val status = parseTelemetryObject(statusJson)
-        val latency = parseTelemetryObject(latencyJson)
+        if (telemetryLimitReached) {
+            droppedSamples++
+            return false
+        }
+        val line = JSONObject()
+            .put("elapsed_realtime_ns", elapsedRealtimeNanos)
+            .put("status", parseTelemetryObject(statusJson))
+            .put("latency", parseTelemetryObject(latencyJson))
+            .put("environment", parseTelemetryObject(environmentJson))
+            .toString() + "\\n"
+        val lineBytes = line.toByteArray(Charsets.UTF_8).size
+        if (lineBytes > maxTelemetryBytes - telemetryBytes) {
+            telemetryLimitReached = true
+            droppedSamples++
+            return false
+        }
         lastTimestampNanos = elapsedRealtimeNanos
-        telemetry.append(
-            JSONObject()
-                .put("elapsed_realtime_ns", elapsedRealtimeNanos)
-                .put("status", status)
-                .put("latency", latency)
-                .put("environment", parseTelemetryObject(environmentJson))
-                .toString()
-        ).append('\n')
+        telemetry.append(line)
+        telemetryBytes += lineBytes
         sampleCount++
         return true
     }
@@ -92,14 +106,24 @@ internal class DiagnosticsCapture(
         val end = endNanos
         if (elapsedRealtimeNanos < start || (end != null && elapsedRealtimeNanos > end) ||
             elapsedRealtimeNanos < lastTimestampNanos) return false
+        if (telemetryLimitReached) {
+            droppedSamples++
+            return false
+        }
+        val line = JSONObject()
+            .put("elapsed_realtime_ns", elapsedRealtimeNanos)
+            .put("event", "telemetry_sample_error")
+            .put("error", failure.toString())
+            .toString() + "\\n"
+        val lineBytes = line.toByteArray(Charsets.UTF_8).size
+        if (lineBytes > maxTelemetryBytes - telemetryBytes) {
+            telemetryLimitReached = true
+            droppedSamples++
+            return false
+        }
         lastTimestampNanos = elapsedRealtimeNanos
-        telemetry.append(
-            JSONObject()
-                .put("elapsed_realtime_ns", elapsedRealtimeNanos)
-                .put("event", "telemetry_sample_error")
-                .put("error", failure.toString())
-                .toString()
-        ).append('\n')
+        telemetry.append(line)
+        telemetryBytes += lineBytes
         sampleCount++
         return true
     }
@@ -136,6 +160,8 @@ internal class DiagnosticsCapture(
         endNanos = null
         telemetry.setLength(0)
         sampleCount = 0
+        telemetryBytes = 0
+        telemetryLimitReached = false
         return snapshot
     }
 
@@ -150,6 +176,7 @@ internal class DiagnosticsCapture(
 
     companion object {
         const val DURATION_NANOS = 5_000_000_000L
+        const val MAX_TELEMETRY_BYTES = 40 * 1024 * 1024
     }
 }
 
