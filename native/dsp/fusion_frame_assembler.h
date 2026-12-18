@@ -175,7 +175,7 @@ class FusionFieldAssembler {
       _timing_valid = false;
 
     const std::size_t row = static_cast<std::size_t>(result.picture_row);
-    std::copy_n(pixels, _width, _field_pixels.begin() + row * static_cast<std::size_t>(_width));
+    std::copy_n(pixels.data(), _width, _field_pixels.begin() + row * static_cast<std::size_t>(_width));
     _row_times[row] = result.source_time_seconds;
     _last_source_time = result.source_time_seconds;
     ++_next_row;
