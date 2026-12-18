@@ -15,7 +15,9 @@ namespace kp::fusion {
 
 enum class FusionRuntimeOutput { None, Fused, SingleA, SingleB, Held };
 
-inline constexpr std::size_t kFusionLineQueueCapacity = 32;
+// Absorb short Fusion-worker scheduling stalls without allowing unbounded buffering.
+// At PAL line cadence this provides roughly 8 ms of bounded queue headroom per lane.
+inline constexpr std::size_t kFusionLineQueueCapacity = 128;
 
 struct FusionRuntimeConfig {
   FusionLinePairer<kFusionLineQueueCapacity>::Config pairing{};
