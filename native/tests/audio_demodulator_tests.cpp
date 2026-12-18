@@ -96,10 +96,10 @@ bool pcm_queue_discards_samples_from_previous_watch_generations() {
   kp::AudioPcmQueue queue;
   const std::array<int16_t, 3> old_samples{1, 2, 3};
   const std::array<int16_t, 2> new_samples{10, 20};
-  queue.push(old_samples, 1);
-  queue.push(new_samples, 2);
+  queue.push(old_samples, 1, 4);
+  queue.push(new_samples, 2, 5);
   std::array<int16_t, 4> output{};
-  const std::size_t count = queue.read(output, 2);
+  const std::size_t count = queue.read(output, 2, 5);
   return check(count == 2 && output[0] == 10 && output[1] == 20,
                "stale audio is drained, not replayed after a channel/configuration change");
 }
@@ -107,9 +107,9 @@ bool pcm_queue_discards_samples_from_previous_watch_generations() {
 bool pcm_queue_is_bounded_and_reports_overflow() {
   kp::AudioPcmQueue queue;
   std::array<int16_t, kp::AudioPcmQueue::kCapacity + 32> input{};
-  queue.push(input, 7);
+  queue.push(input, 7, 9);
   std::array<int16_t, kp::AudioPcmQueue::kCapacity> output{};
-  const std::size_t read = queue.read(output, 7);
+  const std::size_t read = queue.read(output, 7, 9);
   return check(read == kp::AudioPcmQueue::kCapacity &&
                queue.dropped_samples() == 32,
                "bounded PCM queue drops newest overflow and reports exact count");
