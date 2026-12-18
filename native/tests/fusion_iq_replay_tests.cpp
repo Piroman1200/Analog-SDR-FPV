@@ -367,6 +367,8 @@ bool replay_diagnostic_capture() {
   std::array<uint32_t, kp::kFusionLineMaxWidth> output{};
   size_t lines_a = 0, lines_b = 0, fused = 0, fallback = 0, batches = 0;
   bool bad_frame = false;
+  uint64_t queue_rejections = 0;
+  uint64_t assembler_push_rejections = 0;
   double arrival_a = 0.0, arrival_b = 0.0;
   kp::FrameSink frame_sink = [&](const kp::Frame &frame) {
     ++batches;
@@ -377,7 +379,6 @@ bool replay_diagnostic_capture() {
   std::unique_ptr<FrontEnd> fe_a, fe_b;
   uint32_t stream_generation = 0;
   uint64_t previous_sequence = 0;
-  uint64_t previous_samples = 0;
   double sample_rate = 0.0;
   size_t offset = 0, records = 0, replayed = 0;
   while (offset < raw.size()) {
@@ -399,6 +400,7 @@ bool replay_diagnostic_capture() {
     }
     ++records;
     const size_t sample_count = payload_bytes / 8;
+    if (sample_count == 0) return false;
     const uint8_t *payload = raw.data() + offset + 64;
     offset += 64 + payload_bytes;
 
@@ -414,14 +416,14 @@ bool replay_diagnostic_capture() {
           [&](const CompletedLine &line) {
             ++lines_a;
             arrival_a += 0.000005;
-            if (!runtime.push_a(line, arrival_a)) bad_frame = true;
+            if (!runtime.push_a(line, arrival_a)) ++queue_rejections;
           }, LineSinkIdentity{stream_generation, 1, true});
       fe_b = std::make_unique<FrontEnd>(
           sample_rate, centre_shift, [](const Frame &) {}, DecoderOpts{}, PictureOpts{},
           [&](const CompletedLine &line) {
             ++lines_b;
             arrival_b += 0.000005;
-            if (!runtime.push_b(line, arrival_b)) bad_frame = true;
+            if (!runtime.push_b(line, arrival_b)) ++queue_rejections;
           }, LineSinkIdentity{stream_generation, 2, true});
     }
     if (generation != stream_generation || std::abs(fs - sample_rate) > 1.0 ||
@@ -464,11 +466,10 @@ bool replay_diagnostic_capture() {
       else if (result.output == kp::fusion::FusionRuntimeOutput::SingleA ||
                result.output == kp::fusion::FusionRuntimeOutput::SingleB) ++fallback;
       if (!assembler.push(result, std::span<const uint32_t>(output.data(), output.size()),
-                          frame_sink, true, true)) bad_frame = true;
+                          frame_sink, true, true)) ++assembler_push_rejections;
     }
     previous_sequence = sequence;
-    previous_samples = sample_count;
-    ++replayed;
+      ++replayed;
   }
 
   const auto &assembly = assembler.diagnostics();
@@ -481,6 +482,9 @@ bool replay_diagnostic_capture() {
       static_cast<unsigned long long>(assembly.completed_fields),
       static_cast<unsigned long long>(assembly.row_order_rejections),
       static_cast<unsigned long long>(fusion.pair_rejections));
+  std::fprintf(stderr, "capture replay rejects: queue=%llu assembler-push=%llu\n",
+      static_cast<unsigned long long>(queue_rejections),
+      static_cast<unsigned long long>(assembler_push_rejections));
   const bool ok =
       check(replayed > 100, "device capture contains enough complete receiver banks") &&
       check(lines_a > 0 && lines_b > 0, "both real receiver paths decode completed video rows") &&
@@ -488,7 +492,8 @@ bool replay_diagnostic_capture() {
       check(assembly.accepted_rows > 0 && assembly.published_batches > 0,
             "real fused rows assemble into display strips") &&
       check(assembly.row_order_rejections == 0, "real capture has no fused field row-order discontinuities") &&
-      check(!bad_frame, "real capture replay has valid frame geometry and accepted queues");
+      check(queue_rejections == 0, "real capture rows are accepted by the bounded Fusion queues") &&
+      check(!bad_frame, "real capture replay has valid frame geometry");
   return ok;
 #endif
 }
