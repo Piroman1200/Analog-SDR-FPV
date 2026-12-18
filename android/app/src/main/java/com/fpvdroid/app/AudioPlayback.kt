@@ -99,7 +99,7 @@ class AudioPlayback(
                 var offset = 0
                 while (running && offset < count) {
                     val written = output.write(pcm, offset, count - offset, AudioTrack.WRITE_BLOCKING)
-                    if (written <= 0) break
+                    check(written > 0) { "AudioTrack.write failed: $written" }
                     offset += written
                 }
             }
