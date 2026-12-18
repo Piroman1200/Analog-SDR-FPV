@@ -71,6 +71,54 @@ bool recovers_audio_tone_with_subcarrier_frequency_error() {
                "recover audio tone with correct scale despite subcarrier frequency offset");
 }
 
+bool clips_over_deviation_without_pcm_wraparound() {
+  constexpr std::size_t count = 1'000'000;
+  constexpr double audio_hz = 1000.0;
+  constexpr double modulation = 1.2;
+  constexpr double deviation_hz = kp::AudioDemodulator::kDefaultDeviationHz;
+  std::vector<float> input(count);
+  double phase = 0.0;
+  for (std::size_t i = 0; i < count; ++i) {
+    const double t = static_cast<double>(i) / kFs;
+    const double instantaneous = 6'500'000.0 + deviation_hz * modulation *
+                                 std::sin(2.0 * kPi * audio_hz * t);
+    phase = std::remainder(phase + 2.0 * kPi * instantaneous / kFs, 2.0 * kPi);
+    input[i] = static_cast<float>(0.25 * std::cos(phase));
+  }
+  kp::AudioDemodulator decoder;
+  std::vector<int16_t> pcm;
+  std::array<int16_t, 256> block{};
+  for (std::size_t at = 0; at < input.size();) {
+    const std::size_t n_input = std::min<std::size_t>(32768, input.size() - at);
+    const std::size_t n = decoder.process(std::span<const float>(input).subspan(at, n_input), block);
+    pcm.insert(pcm.end(), block.begin(), block.begin() + static_cast<std::ptrdiff_t>(n));
+    at += n_input;
+  }
+  int maximum = 0;
+  for (std::size_t i = 1200; i < pcm.size(); ++i)
+    maximum = std::max(maximum, std::abs(static_cast<int>(pcm[i])));
+  return check(maximum >= 32000 && maximum <= 32113,
+               "over-deviation audio clips cleanly instead of wrapping signed PCM");
+}
+
+bool audio_input_queue_is_bounded_and_returns_moved_buffers() {
+  kp::AudioDemodBlockQueue queue;
+  for (int i = 0; i < static_cast<int>(kp::AudioDemodBlockQueue::kCapacity); ++i) {
+    std::vector<float> samples(16, static_cast<float>(i + 1));
+    if (!check(queue.push(samples, 4, 7, 0) && samples.empty(),
+               "audio input queue takes ownership of a decoder buffer")) return false;
+  }
+  std::vector<float> overflow(16, 99.0f);
+  if (!check(!queue.push(overflow, 4, 7, 0) && !overflow.empty() &&
+             queue.dropped_blocks() == 1,
+             "full audio input queue drops without stealing the decoder buffer")) return false;
+  kp::AudioDemodBlock block;
+  return check(queue.pop(block) && block.samples.size() == 16 &&
+               block.samples.front() == 1.0f && block.audio_epoch == 4 &&
+               block.source_epoch == 7,
+               "audio worker receives the correct bounded decoder block");
+}
+
 bool rejects_noise_without_a_stable_sound_subcarrier() {
   constexpr std::size_t count = 1'000'000;
   std::vector<float> input(count);
@@ -118,9 +166,12 @@ bool pcm_queue_is_bounded_and_reports_overflow() {
 
 int main() {
   const bool a = recovers_audio_tone_with_subcarrier_frequency_error();
-  const bool b = rejects_noise_without_a_stable_sound_subcarrier();
-  const bool c = pcm_queue_is_bounded_and_reports_overflow();
-  const bool d = pcm_queue_discards_samples_from_previous_watch_generations();
-  std::printf("audio demod: %s\n", a && b && c && d ? "passed" : "failed");
-  return a && b && c && d ? 0 : 1;
+  const bool b = clips_over_deviation_without_pcm_wraparound();
+  const bool c = rejects_noise_without_a_stable_sound_subcarrier();
+  const bool d = pcm_queue_is_bounded_and_reports_overflow();
+  const bool e = pcm_queue_discards_samples_from_previous_watch_generations();
+  const bool f = audio_input_queue_is_bounded_and_returns_moved_buffers();
+  const bool ok = a && b && c && d && e && f;
+  std::printf("audio demod: %s\n", ok ? "passed" : "failed");
+  return ok ? 0 : 1;
 }
