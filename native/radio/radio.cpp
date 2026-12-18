@@ -1927,6 +1927,8 @@ void Radio::fusion_loop() {
   double busy = 0;
   int64_t t0 = now_ms();
   bool diagnostic_was_active = false;
+  int pending_audio_source = -1;
+  int64_t pending_audio_source_since_ms = 0;
   auto publish_load = [&](int64_t now) {
     if (now - t0 < 1000) return;
     if (cores.look()) _cores_back++;
@@ -1971,6 +1973,7 @@ void Radio::fusion_loop() {
     while (_fusionq.pop(work, 0, _stop)) {
       const bool context_changed = work.context != current;
       if (context_changed) {
+        pending_audio_source = -1;
         if (current) current->assembler.reset();
         current = work.context;
         if (current) {
@@ -2011,19 +2014,32 @@ void Radio::fusion_loop() {
         if (time_fusion) _diagnostic_timing_producers.fetch_sub(1, std::memory_order_seq_cst);
         if (result.output == fusion::FusionRuntimeOutput::None) break;
         if (result.output == fusion::FusionRuntimeOutput::SingleA) {
+          pending_audio_source = -1;
           update_fusion_audio_source(0);
         } else if (result.output == fusion::FusionRuntimeOutput::SingleB) {
+          pending_audio_source = -1;
           update_fusion_audio_source(1);
         } else if (result.output == fusion::FusionRuntimeOutput::Fused) {
-          // The runtime's rolling pixel totals reflect the selector's actual per-region
-          // decisions plus the unregistered A margins, not an RSSI/quality proxy.
+          // The one-second rolling pixel totals reflect actual per-region output decisions,
+          // including A's unregistered margins. Require a short stable majority before switching.
           const auto contribution = current->runtime.diagnostics();
-          const uint64_t total = contribution.window_a_pixels + contribution.window_b_pixels;
-          if (total != 0) {
-            const double a_percent = static_cast<double>(contribution.window_a_pixels) /
-                                     static_cast<double>(total);
-            if (a_percent >= 0.5) update_fusion_audio_source(0);
-            else update_fusion_audio_source(1);
+          const uint64_t a_pixels = contribution.window_a_pixels;
+          const uint64_t b_pixels = contribution.window_b_pixels;
+          if (a_pixels != b_pixels) {
+            const int candidate = a_pixels > b_pixels ? 0 : 1;
+            const int selected = _fusion_audio_source.load(std::memory_order_acquire);
+            if (candidate == selected) {
+              pending_audio_source = -1;
+            } else if (candidate != pending_audio_source) {
+              pending_audio_source = candidate;
+              pending_audio_source_since_ms = now_ms();
+            } else if (now_ms() - pending_audio_source_since_ms >= 100) {
+              update_fusion_audio_source(candidate);
+              pending_audio_source = -1;
+            }
+          } else {
+            // Equal or unavailable contribution: retain the previous valid receiver.
+            pending_audio_source = -1;
           }
         }
         const PictureOpts picture = _picture.load(std::memory_order_relaxed);
