@@ -314,6 +314,27 @@ JNIEXPORT void JNICALL Java_com_fpvdroid_app_Native_setDiversity(JNIEnv *, jclas
                            mode == 3 ? Diversity::Fusion : Diversity::Off);
 }
 
+JNIEXPORT void JNICALL Java_com_fpvdroid_app_Native_setAudioEnabled(JNIEnv *, jclass, jboolean enabled) {
+  if (g_radio) g_radio->set_audio_enabled(enabled == JNI_TRUE);
+}
+
+JNIEXPORT void JNICALL Java_com_fpvdroid_app_Native_setAudioSubcarrierHz(JNIEnv *, jclass, jdouble frequency_hz) {
+  if (g_radio) g_radio->set_audio_subcarrier_hz(frequency_hz);
+}
+
+// Pull a bounded block of mono 48 kHz PCM. The radio DSP thread is the sole producer.
+JNIEXPORT jint JNICALL Java_com_fpvdroid_app_Native_readAudio(JNIEnv *env, jclass, jshortArray output) {
+  if (!g_radio || !output) return 0;
+  const jsize capacity = env->GetArrayLength(output);
+  if (capacity <= 0) return 0;
+  jshort *samples = env->GetShortArrayElements(output, nullptr);
+  if (!samples) return 0;
+  const std::size_t count = g_radio->read_audio(reinterpret_cast<int16_t *>(samples),
+                                                static_cast<std::size_t>(capacity));
+  env->ReleaseShortArrayElements(output, samples, count > 0 ? 0 : JNI_ABORT);
+  return static_cast<jint>(count);
+}
+
 JNIEXPORT void JNICALL Java_com_fpvdroid_app_Native_setBlindSpotRepair(JNIEnv *, jclass, jboolean on) {
   if (g_radio) g_radio->set_blind_spot_repair(on);
 }
