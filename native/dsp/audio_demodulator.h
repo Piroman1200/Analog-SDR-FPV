@@ -146,6 +146,7 @@ class AudioDemodulator {
     _previous_audio = 0.0;
     _next_output_time = 1.0;
     _dc_estimate = 0.0;
+    _dc_alpha = 1.0 - std::exp(-2.0 * kPi * 20.0 / kIntermediateRate);
     _deemphasis = 0.0;
     _gate_sum = _gate_square_sum = 0.0;
     _gate_count = 0;
@@ -205,8 +206,7 @@ class AudioDemodulator {
       _previous_carrier = filtered;
 
       // Remove residual subcarrier tuning error (the VTX oscillator need not be exactly on nominal).
-      const double kDcAlpha = 1.0 - std::exp(-2.0 * kPi * 20.0 / kIntermediateRate);
-      _dc_estimate += kDcAlpha * (audio - _dc_estimate);
+      _dc_estimate += _dc_alpha * (audio - _dc_estimate);
       audio -= _dc_estimate;
       audio = _audio_lowpass_b.process(_audio_lowpass_a.process(audio));
 
@@ -293,11 +293,11 @@ class AudioDemodulator {
   bool _have_previous_carrier = false;
   uint64_t _audio_index = 0;
   double _previous_audio = 0.0, _next_output_time = 1.0;
-  double _dc_estimate = 0.0, _deemphasis = 0.0;
+  double _dc_estimate = 0.0, _dc_alpha = 0.0, _deemphasis = 0.0;
   double _gate_sum = 0.0, _gate_square_sum = 0.0;
   uint32_t _gate_count = 0;
   bool _gate_open = false;
-  double _gate_gain = 0.0, _gate_target = 0.0;
+  double _gate_gain = 0.0;
 };
 
 }  // namespace kp
