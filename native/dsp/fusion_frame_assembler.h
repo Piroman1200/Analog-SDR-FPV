@@ -188,7 +188,7 @@ class FusionFieldAssembler {
         (_smooth_lines && _field_parity == 1 ? 2 * _next_row - 1 : 2 * _next_row);
 
     if (_strips && (y1 - _part_y >= 2 * kStripRows || final_row)) {
-      render_lines(_part_y, y1, field_rows);
+      if (!render_lines(_part_y, y1, field_rows)) { reject(1); return false; }
       Frame frame{reinterpret_cast<const uint8_t *>(_pixels.data()), _width, _height, _part_y, y1,
                   line_times(_part_y, y1, field_rows)};
       sink(frame);
@@ -198,7 +198,7 @@ class FusionFieldAssembler {
 
     if (final_row) {
       if (!_strips) {
-        render_lines(0, _height, field_rows);
+        if (!render_lines(0, _height, field_rows)) { reject(1); return false; }
         Frame frame{reinterpret_cast<const uint8_t *>(_pixels.data()), _width, _height, 0, _height,
                     line_times(0, _height, field_rows)};
         sink(frame);
@@ -266,18 +266,19 @@ class FusionFieldAssembler {
     if (_diagnostics_enabled) _diagnostics.last_reject = reason;
     if (_diagnostics_enabled) _diagnostics.active_rows = _next_row;
   }
-  void render_lines(int y0, int y1, int field_rows) noexcept {
+  bool render_lines(int y0, int y1, int field_rows) noexcept {
     // Keep all row addressing within the preallocated PAL-sized backing stores.
     // These checks are intentionally allocation-free on the fusion hot path.
     if (!buffers_ready() || _width <= 0 || _width > _max_width ||
         field_rows <= 0 || field_rows > 288 || y0 < 0 || y1 < y0 ||
-        y1 > 2 * field_rows) return;
+        y1 > 2 * field_rows) return false;
     const auto *field = reinterpret_cast<const uint8_t *>(_field_pixels.data());
     auto *frame = reinterpret_cast<uint8_t *>(_pixels.data());
     if (_smooth_lines)
       _deinterlacer.smooth(field, _field_parity == 1, _width, field_rows, frame, y0, y1);
     else
       double_lines(field, _width, field_rows, frame, y0, y1);
+    return true;
   }
 
   LineTimes line_times(int y0, int y1, int field_rows) const noexcept {
