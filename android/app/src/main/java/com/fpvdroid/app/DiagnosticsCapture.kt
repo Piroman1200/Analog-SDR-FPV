@@ -217,7 +217,7 @@ internal object DiagnosticsSession {
                             "Insufficient free storage for a complete 24 MiB diagnostic capture"
                         else "Insufficient free storage for a complete five-second diagnostic capture")
                         finishWorker(executor)
-                        return@post
+                        return@execute
                     }
                 }
                 val startResult = diagnosticStartForMode?.invoke(mode.nativeId) ?: diagnosticStart()
@@ -234,7 +234,7 @@ internal object DiagnosticsSession {
                     log("diagnostics: raw capture start rejected ($startResult)")
                     notifyUser(message)
                     finishWorker(executor)
-                    return@post
+                    return@execute
                 }
                 val androidNowNs = elapsedRealtimeNanos()
                 val nativeStartState = runCatching { org.json.JSONObject(diagnosticState()) }.getOrNull()
@@ -246,13 +246,13 @@ internal object DiagnosticsSession {
                     diagnosticFinish("")
                     notifyUser("The receiver stopped before diagnostic capture could begin")
                     finishWorker(executor)
-                    return@post
+                    return@execute
                 }
                 if (!capture.begin(startNs, wallClockMillis = startWallClockMs)) {
                     diagnosticFinish("")
                     notifyUser("Could not start diagnostic capture")
                     finishWorker(executor)
-                    return@post
+                    return@execute
                 }
                 notifyUser(if (mode == DiagnosticCaptureMode.TWENTY_FOUR_MIB)
                     "Capturing diagnostics until 24 MiB of raw data is reached…"
