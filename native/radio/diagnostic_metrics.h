@@ -122,7 +122,7 @@ struct DiagnosticSampleTimeline {
       bool &same_generation_contiguous) const noexcept {
     same_generation_contiguous = false;
     if (!valid || next_generation != generation || next_sequence <= sequence ||
-        samples == 0 || !(sample_rate_hz > 0.0) ||
+        samples == 0 || next_samples == 0 || !(sample_rate_hz > 0.0) ||
         std::abs(next_sample_rate_hz - sample_rate_hz) >
             std::max(1.0, sample_rate_hz * 1e-9)) {
       return observed_first_sample_ns;
@@ -133,12 +133,13 @@ struct DiagnosticSampleTimeline {
         static_cast<long double>(sequence_delta) * static_cast<long double>(samples) *
         1'000'000'000.0L / static_cast<long double>(sample_rate_hz);
     if (elapsed_ns > static_cast<long double>(INT64_MAX) ||
-        elapsed_ns < 0.0L ||
-        first_sample_ns > INT64_MAX - static_cast<int64_t>(elapsed_ns)) {
+        elapsed_ns < 0.0L) {
       return observed_first_sample_ns;
     }
+    const int64_t elapsed_ns_rounded = static_cast<int64_t>(std::llround(elapsed_ns));
+    if (first_sample_ns > INT64_MAX - elapsed_ns_rounded) return observed_first_sample_ns;
     same_generation_contiguous = sequence_delta == 1;
-    return first_sample_ns + static_cast<int64_t>(std::llround(elapsed_ns));
+    return first_sample_ns + elapsed_ns_rounded;
   }
 
   void commit(uint32_t next_generation, uint64_t next_sequence,
