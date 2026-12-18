@@ -565,6 +565,7 @@ void Radio::open(int fd) {
   _gate.reset();
   _faults_seen = 0;
   _started = false;
+  _audio_wakeup_pending.store(false, std::memory_order_release);
   _audio_worker = std::thread([this] { audio_loop(); });
   _dsp = std::thread([this] { dsp_loop(); });
   _decoder = std::thread([this] { decode_loop(0); });
@@ -847,6 +848,7 @@ void Radio::scan(double prefer_hz, Kind prefer_kind) {
   _mode = Mode::Scan;
   _mode_epoch++;
   _audio_epoch.fetch_add(1, std::memory_order_acq_rel);
+  kick_audio_worker();
   // the status says "scan" from here on: its progress with it, not what the scan before left (the DSP thread
   // sets both again when it takes the scan up, and moves the step on only for the scan it is working on)
   _step = 0;
@@ -861,6 +863,7 @@ void Radio::watch(double hz, Kind kind) {
   _mode = Mode::Watch;
   _mode_epoch++;
   _audio_epoch.fetch_add(1, std::memory_order_acq_rel);
+  kick_audio_worker();
 }
 
 void Radio::stream_test(int rate_sel, double seconds) {
@@ -869,6 +872,7 @@ void Radio::stream_test(int rate_sel, double seconds) {
   _mode = Mode::Test;
   _mode_epoch++;
   _audio_epoch.fetch_add(1, std::memory_order_acq_rel);
+  kick_audio_worker();
   _req_rate = rate_sel;
   _test_end_ms = static_cast<int64_t>(seconds * 1000);
 }
@@ -880,6 +884,7 @@ void Radio::sweep(double lo_hz, double hi_hz) {
   _mode = Mode::Sweep;
   _mode_epoch++;
   _audio_epoch.fetch_add(1, std::memory_order_acq_rel);
+  kick_audio_worker();
 }
 
 void Radio::idle() {
@@ -888,6 +893,7 @@ void Radio::idle() {
   _mode = Mode::Idle;
   _mode_epoch++;
   _audio_epoch.fetch_add(1, std::memory_order_acq_rel);
+  kick_audio_worker();
 }
 
 bool Radio::set_watch_rate(int rate_sel) {
