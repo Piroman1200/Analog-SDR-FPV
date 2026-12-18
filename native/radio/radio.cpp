@@ -1674,9 +1674,12 @@ void Radio::process_audio(const std::vector<float> &discriminator, int source,
 void Radio::audio_loop() {
   boost_thread("audio");
   AudioDemodBlock block;
+  double busy_seconds = 0.0;
+  int64_t load_window_start_ms = now_ms();
   while (!_stop) {
     _audio_wakeup.try_acquire_for(std::chrono::milliseconds(100));
     _audio_wakeup_pending.store(false, std::memory_order_release);
+    const auto work_start = std::chrono::steady_clock::now();
     for (int path = 0; path < 2; ++path) {
       auto &input = path == 0 ? _audio_blocks_a : _audio_blocks_b;
       auto &pool = path == 0 ? _decq : _decq_b;
@@ -1691,6 +1694,14 @@ void Radio::audio_loop() {
         }
         pool.recycle(std::move(block.samples));
       }
+    }
+    busy_seconds += std::chrono::duration<double>(std::chrono::steady_clock::now() - work_start).count();
+    const int64_t now = now_ms();
+    if (now - load_window_start_ms >= 1000) {
+      _audio_load.store(busy_seconds / ((now - load_window_start_ms) / 1000.0),
+                        std::memory_order_relaxed);
+      busy_seconds = 0.0;
+      load_window_start_ms = now;
     }
   }
 }
