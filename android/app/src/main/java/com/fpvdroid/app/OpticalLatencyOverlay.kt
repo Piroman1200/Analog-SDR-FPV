@@ -423,7 +423,6 @@ internal class OpticalLatencyOverlay(
         }
         // Native sends one small record per unique emitting bank, not one JSON object per raster
         // row. The optical analyzer still receives every row directly from the native drain.
-        val banks = root.optJSONArray("banks")
         if (banks != null) {
             for (i in 0 until banks.length()) {
                 val pipeline = banks.optJSONObject(i) ?: continue
@@ -455,7 +454,6 @@ internal class OpticalLatencyOverlay(
                 )
             }
         }
-        val presentations = root.optJSONArray("presentations")
         if (presentations != null) {
             frameCommits += presentations.length()
             for (i in 0 until presentations.length()) {
@@ -468,8 +466,7 @@ internal class OpticalLatencyOverlay(
                 if (vsyncToPresentMs.size > 256) vsyncToPresentMs.removeAt(0)
             }
         }
-        presentationDrops = root.optLong("presentationDrops")
-        val dropped = root.optLong("dropped")
+        presentationDrops = currentPresentationDrops
         val stageNames = listOf("callback→enqueue", "bank queue", "demod service", "decode queue", "decoder→line callback")
         val stageSummary = stageNames.mapIndexedNotNull { index, name ->
             pipelineSamples.medianMs(index)?.let { "$name %.2f ms".format(java.util.Locale.US, it) }
