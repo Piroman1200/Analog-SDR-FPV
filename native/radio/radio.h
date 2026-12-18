@@ -169,6 +169,24 @@ public:
       kick_audio_worker();
     }
   }
+  void set_audio_deviation_hz(double deviation_hz) noexcept {
+    if (!std::isfinite(deviation_hz)) return;
+    const double value = std::clamp(deviation_hz, 25'000.0, 100'000.0);
+    const double previous = _audio_deviation_hz.exchange(value, std::memory_order_acq_rel);
+    if (previous != value) {
+      _audio_epoch.fetch_add(1, std::memory_order_acq_rel);
+      kick_audio_worker();
+    }
+  }
+  void set_audio_deemphasis_us(double microseconds) noexcept {
+    if (!std::isfinite(microseconds)) return;
+    const double value = std::clamp(microseconds, 0.0, 100.0);
+    const double previous = _audio_deemphasis_us.exchange(value, std::memory_order_acq_rel);
+    if (previous != value) {
+      _audio_epoch.fetch_add(1, std::memory_order_acq_rel);
+      kick_audio_worker();
+    }
+  }
   std::size_t read_audio(int16_t *output, std::size_t capacity) noexcept {
     if (!output || capacity == 0 || !_audio_enabled.load(std::memory_order_acquire) ||
         !_audio_streaming.load(std::memory_order_acquire)) return 0;
@@ -520,6 +538,8 @@ private:
   std::atomic<double> _audio_load{0.0};
   std::atomic<uint64_t> _audio_epoch{0}, _audio_source_epoch{0};
   std::atomic<double> _audio_subcarrier_hz{AudioDemodulator::kDefaultSubcarrierHz};
+  std::atomic<double> _audio_deviation_hz{AudioDemodulator::kDefaultDeviationHz};
+  std::atomic<double> _audio_deemphasis_us{75.0};
   std::atomic<int> _fusion_audio_source{0};  // 0=A, 1=B; selected from actual Fusion output contribution.
   uint64_t _audio_seen_epoch = ~0ull, _audio_seen_source_epoch = ~0ull;  // Audio-worker-owned generations.
   int _audio_last_source = -1;                // Audio-worker-owned source identity.
