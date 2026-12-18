@@ -159,6 +159,57 @@ bool rejects_noise_without_a_stable_sound_subcarrier() {
   return check(rms < 0.02, "video/noise-only input remains effectively silent");
 }
 
+bool audio_gate_closes_when_a_detected_carrier_is_replaced_by_broadband_noise() {
+  constexpr std::size_t segment = 500'000;  // 25 ms per segment.
+  constexpr double audio_hz = 1000.0;
+  constexpr double deviation_hz = kp::AudioDemodulator::kDefaultDeviationHz;
+  std::vector<float> input(segment * 2);
+  double phase = 0.0;
+  for (std::size_t i = 0; i < segment; ++i) {
+    const double t = static_cast<double>(i) / kFs;
+    const double instantaneous = 6'500'000.0 + deviation_hz * 0.25 *
+                                 std::sin(2.0 * kPi * audio_hz * t);
+    phase = std::remainder(phase + 2.0 * kPi * instantaneous / kFs, 2.0 * kPi);
+    input[i] = static_cast<float>(0.25 * std::cos(phase));
+  }
+  uint32_t state = 0x9e3779b9u;
+  for (std::size_t i = segment; i < input.size(); ++i) {
+    state ^= state << 13;
+    state ^= state >> 17;
+    state ^= state << 5;
+    input[i] = (static_cast<float>(state & 0xffffu) / 32768.0f - 1.0f) * 0.25f;
+  }
+
+  kp::AudioDemodulator decoder;
+  std::vector<int16_t> pcm;
+  std::array<int16_t, 256> block{};
+  for (std::size_t at = 0; at < input.size();) {
+    const std::size_t n_input = std::min<std::size_t>(32768, input.size() - at);
+    const std::size_t n = decoder.process(std::span<const float>(input).subspan(at, n_input), block);
+    pcm.insert(pcm.end(), block.begin(), block.begin() + static_cast<std::ptrdiff_t>(n));
+    at += n_input;
+  }
+  if (!check(pcm.size() >= 2200, "produce PCM across the carrier-to-noise transition")) return false;
+
+  double carrier_square_sum = 0.0;
+  for (std::size_t i = 400; i < 900; ++i) {
+    const double sample = static_cast<double>(pcm[i]) / 32767.0;
+    carrier_square_sum += sample * sample;
+  }
+  const double carrier_rms = std::sqrt(carrier_square_sum / 500.0);
+  if (!check(carrier_rms > 0.08, "open the gate for a stable FM sound subcarrier")) return false;
+
+  double noise_square_sum = 0.0;
+  const std::size_t noise_start = pcm.size() - 480;
+  for (std::size_t i = noise_start; i < pcm.size(); ++i) {
+    const double sample = static_cast<double>(pcm[i]) / 32767.0;
+    noise_square_sum += sample * sample;
+  }
+  const double noise_rms = std::sqrt(noise_square_sum / 480.0);
+  return check(noise_rms < 0.02,
+               "close the gate after the sound carrier disappears into strong broadband noise");
+}
+
 bool pcm_queue_discards_samples_from_previous_watch_generations() {
   kp::AudioPcmQueue queue;
   const std::array<int16_t, 3> old_samples{1, 2, 3};
@@ -191,7 +242,8 @@ int main() {
   const bool e = pcm_queue_discards_samples_from_previous_watch_generations();
   const bool f = audio_input_queue_is_bounded_and_returns_moved_buffers();
   const bool g = adaptive_channel_filter_preserves_the_configured_sound_subcarrier();
-  const bool ok = a && b && c && d && e && f && g;
+  const bool h = audio_gate_closes_when_a_detected_carrier_is_replaced_by_broadband_noise();
+  const bool ok = a && b && c && d && e && f && g && h;
   std::printf("audio demod: %s\n", ok ? "passed" : "failed");
   return ok ? 0 : 1;
 }
