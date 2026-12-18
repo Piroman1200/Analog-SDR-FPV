@@ -43,7 +43,7 @@ class AudioPlayback(
 
     fun setVolume(value: Float) {
         volume = value.coerceIn(0f, 1f)
-        track?.setVolume(if (ducked) volume * 0.2f else volume)
+        try { track?.setVolume(if (ducked) volume * 0.2f else volume) } catch (_: Throwable) {}
     }
 
     private fun run() {
@@ -61,16 +61,16 @@ class AudioPlayback(
                         AudioManager.AUDIOFOCUS_GAIN -> {
                             ducked = false
                             hasAudioFocus = true
-                            track?.setVolume(volume)
+                            try { track?.setVolume(volume) } catch (_: Throwable) {}
                         }
                         AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> {
                             ducked = true
-                            track?.setVolume(volume * 0.2f)
+                            try { track?.setVolume(volume * 0.2f) } catch (_: Throwable) {}
                         }
                         AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> {
                             hasAudioFocus = false
-                            track?.pause()
-                            track?.flush()
+                            try { track?.pause() } catch (_: Throwable) {}
+                            try { track?.flush() } catch (_: Throwable) {}
                         }
                         AudioManager.AUDIOFOCUS_LOSS -> {
                             hasAudioFocus = false
