@@ -1184,7 +1184,7 @@ void Radio::new_front_end(const Bank &b) {
               observe_video_line(line, quality_stats);
               const double arrival = std::chrono::duration<double>(
                   std::chrono::steady_clock::now().time_since_epoch()).count();
-              context->runtime.push_a(line, arrival);
+              if (context->runtime.push_a(line, arrival)) kick_fusion_worker();
               if (capture) {
                 CompletedLine traced = line;
                 traced.pipeline_timing.line_callback_ns = callback_ns;
@@ -1197,7 +1197,7 @@ void Radio::new_front_end(const Bank &b) {
               observe_video_line(line, quality_stats);
               const double arrival = std::chrono::duration<double>(
                   std::chrono::steady_clock::now().time_since_epoch()).count();
-              context->runtime.push_a(line, arrival);
+              if (context->runtime.push_a(line, arrival)) kick_fusion_worker();
               if (capture) {
                 CompletedLine traced = line;
                 traced.pipeline_timing.line_callback_ns = callback_ns;
@@ -1217,14 +1217,14 @@ void Radio::new_front_end(const Bank &b) {
               const auto stage_start = std::chrono::steady_clock::now();
               const double arrival = std::chrono::duration<double>(
                   std::chrono::steady_clock::now().time_since_epoch()).count();
-              context->runtime.push_b(line, arrival);
+              if (context->runtime.push_b(line, arrival)) kick_fusion_worker();
               const uint64_t elapsed_ns = static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(
                   std::chrono::steady_clock::now() - stage_start).count());
               _diagnostic_decoder_line_b.record(elapsed_ns, diagnostic_cpu_core());
             } else {
               const double arrival = std::chrono::duration<double>(
                   std::chrono::steady_clock::now().time_since_epoch()).count();
-              context->runtime.push_b(line, arrival);
+              if (context->runtime.push_b(line, arrival)) kick_fusion_worker();
             }
             if (time_line) _diagnostic_timing_producers.fetch_sub(1, std::memory_order_seq_cst);
           }, next_identity_b);
@@ -1775,6 +1775,7 @@ void Radio::decode_loop(unsigned path) {
           [](FusionWork &lost, FusionWork &next) {
             if (lost.context == next.context) next.gap |= lost.gap;
           });
+      kick_fusion_worker();
     } else if (!antenna_b && !blk.fusion_context && current_fusion) {
       // The A lane is back on the legacy path. Ask the fusion worker to discard
       // the previous assembler before any subsequent single-source output.
@@ -1782,6 +1783,7 @@ void Radio::decode_loop(unsigned path) {
           FusionWork{nullptr, false},
           [](FusionWork &pending, FusionWork &next) { return !pending.context && !next.context; },
           [](FusionWork &, FusionWork &) {});
+      kick_fusion_worker();
       current_fusion.reset();
     }
     const int64_t t = now_ms();
@@ -1797,6 +1799,13 @@ void Radio::decode_loop(unsigned path) {
     busy += std::chrono::duration<double>(std::chrono::steady_clock::now() - ta).count();
     publish_load(t);
   }
+}
+
+void Radio::kick_fusion_worker() noexcept {
+  // A single semaphore token represents any number of queued rows. Decoder callbacks do
+  // not take the fusion work-queue mutex or perform fusion work themselves.
+  if (!_fusion_wakeup_pending.exchange(true, std::memory_order_acq_rel))
+    _fusion_wakeup.release();
 }
 
 void Radio::fusion_loop() {
@@ -1838,29 +1847,40 @@ void Radio::fusion_loop() {
       }
     }
     diagnostic_was_active = diagnostic_active_now;
+    // Row callbacks signal this binary semaphore without taking the ThreadQueue mutex.
+    // The short timed wait also bounds single-source fallback deadline overshoot and lets
+    // shutdown make progress even when no further decoder rows arrive.
+    _fusion_wakeup.try_acquire_for(std::chrono::milliseconds(2));
+    _fusion_wakeup_pending.store(false, std::memory_order_release);
+
     FusionWork work;
-    if (!_fusionq.pop(work, 200, _stop)) {
-      // As with the decoder lanes, inactivity is a zero-load sample, not a reason to
-      // retain the previous interval's CPU usage indefinitely.
-      publish_load(now_ms());
-      continue;
-    }
-    const auto ta = std::chrono::steady_clock::now();
-    if (work.context != current) {
-      if (current) current->assembler.reset();
-      current = work.context;
-      if (current) {
-        const bool capture_active = _diagnostic_active.load(std::memory_order_acquire);
-        current->runtime.set_diagnostics_enabled(capture_active);
-        current->assembler.set_diagnostics_enabled(capture_active);
+    bool have_work = false;
+    bool work_gap = false;
+    while (_fusionq.pop(work, 0, _stop)) {
+      have_work = true;
+      if (work.context != current) {
+        if (current) current->assembler.reset();
+        current = work.context;
+        if (current) {
+          const bool capture_active = _diagnostic_active.load(std::memory_order_acquire);
+          current->runtime.set_diagnostics_enabled(capture_active);
+          current->assembler.set_diagnostics_enabled(capture_active);
+        }
+        work_gap = work.gap;
+      } else {
+        work_gap |= work.gap;
       }
     }
+    // Process the current runtime even on a timeout: a lone row becomes eligible for
+    // deterministic fallback after max_pair_wait_seconds without needing another block.
+    const auto ta = std::chrono::steady_clock::now();
     if (current && current->active.load(std::memory_order_acquire)) {
-      if (work.gap) _gate.gap(now_ms());
-      const double now_s = std::chrono::duration<double>(
-          std::chrono::steady_clock::now().time_since_epoch()).count();
+      if (work_gap) _gate.gap(now_ms());
       current->assembler.set_diagnostics_enabled(_diagnostic_active.load(std::memory_order_acquire));
-      for (int rows = 0; rows < 16; ++rows) {
+      int rows = 0;
+      for (; rows < 32; ++rows) {
+        const double now_s = std::chrono::duration<double>(
+            std::chrono::steady_clock::now().time_since_epoch()).count();
         fusion::FusionRuntimeResult result{};
         current->runtime.set_diagnostics_enabled(_diagnostic_active.load(std::memory_order_acquire));
         const bool time_fusion = _diagnostic_active.load(std::memory_order_acquire);
@@ -1895,6 +1915,11 @@ void Radio::fusion_loop() {
         }
         if (time_output) _diagnostic_timing_producers.fetch_sub(1, std::memory_order_seq_cst);
       }
+      // If the bounded drain consumed its full budget while both lanes still have work,
+      // schedule another pass rather than waiting for an unrelated future decoder block.
+      if (rows == 32 && current->runtime.queue_depth_a() > 0 &&
+          current->runtime.queue_depth_b() > 0)
+        kick_fusion_worker();
       const int64_t t = now_ms();
       if (t - _fusion_status_t_ms >= 250) {
         FusionStatus snapshot;
