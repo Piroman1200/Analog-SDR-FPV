@@ -308,7 +308,7 @@ std::string Radio::diagnostic_start(int mode) {
   // close() publishes _stop before taking this same mutex. Recheck after acquiring
   // it so a start that lost the close race cannot allocate a large staging buffer
   // or reactivate diagnostics on a receiver whose shutdown is already in progress.
-  if (_stop.load(std::memory_order_acquire)) return "receiver_closed";
+  if (!diagnostic_receiver_accepts_start(true, _stop.load(std::memory_order_acquire))) return "receiver_closed";
   const bool was_active = _diagnostic_active.exchange(false, std::memory_order_seq_cst);
   if (was_active) {
     const int64_t stopped_ns = std::chrono::duration_cast<std::chrono::nanoseconds>(
