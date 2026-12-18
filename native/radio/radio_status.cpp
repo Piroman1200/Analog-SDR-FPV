@@ -72,6 +72,9 @@ std::string Radio::status_json() {
     << ",\"subcarrier_hz\":" << num(_audio_subcarrier_hz.load(std::memory_order_acquire))
     << ",\"pcm_dropped_samples\":" << audio_dropped_samples()
     << ",\"input_dropped_blocks\":" << audio_dropped_blocks()
+    << ",\"input_queue_depth\":" << audio_input_queue_depth()
+    << ",\"pcm_queue_depth\":" << audio_pcm_queue_depth()
+    << ",\"worker_load\":" << num(audio_worker_load())
     << ",\"underruns\":" << audio_underruns() << "}";
   if (_mode == Mode::Scan) o << ",\"scan_step\":" << _step.load() << ",\"scan_steps\":" << _plan_n.load();
   // what the watch says of itself, in the same keys whichever system it decodes
