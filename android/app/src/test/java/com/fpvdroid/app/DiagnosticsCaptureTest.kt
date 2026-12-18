@@ -414,6 +414,7 @@ class DiagnosticsSessionLifecycleTest {
             pollIntervalMillis = 5L,
             publishArchive = { _, rawFile, rawSummary, _, _, _ -> assertEquals(72L, rawFile.length()); assertTrue(rawSummary.contains("sample_count")); publishes.incrementAndGet(); completed.countDown(); "test.zip" },
             elapsedRealtimeNanos = { testClock.getAndAdd(50_000_000L) },
+            storagePreflight = false,
             environmentSnapshotProvider = { "{}" },
         ))
 
