@@ -7,6 +7,7 @@ import android.media.AudioManager
 import android.media.AudioFormat
 import android.media.AudioTrack
 import android.os.Process
+import android.os.SystemClock
 import kotlin.math.max
 
 /**
@@ -21,7 +22,7 @@ class AudioPlayback(
     @Volatile private var running = false
     @Volatile private var volume = 1f
     @Volatile private var track: AudioTrack? = null
-    @Volatile private var hasAudioFocus = true
+    @Volatile private var hasAudioFocus = false
     @Volatile private var ducked = false
     private val audioManager = requireNotNull(context.getSystemService(AudioManager::class.java))
     private var focusRequest: AudioFocusRequest? = null
@@ -48,6 +49,7 @@ class AudioPlayback(
 
     private fun run() {
         var output: AudioTrack? = null
+        var focusRequested = false
         try {
             Process.setThreadPriority(Process.THREAD_PRIORITY_AUDIO)
             val attributes = AudioAttributes.Builder()
@@ -78,11 +80,6 @@ class AudioPlayback(
                 }
                 .build()
             focusRequest = request
-            if (audioManager.requestAudioFocus(request) != AudioManager.AUDIOFOCUS_REQUEST_GRANTED) {
-                log("audio playback could not obtain audio focus")
-                running = false
-                return
-            }
             val minimum = AudioTrack.getMinBufferSize(
                 SAMPLE_RATE, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT,
             )
@@ -104,28 +101,77 @@ class AudioPlayback(
             track = output
             output.setVolume(if (ducked) volume * 0.2f else volume)
             var playing = false
+            var lastSample = 0
+            var lastNonSilentMs = 0L
+            var silentSinceMs = 0L
             val pcm = ShortArray(PCM_BLOCK_SAMPLES)
+            fun fadeAndPause() {
+                if (!playing) return
+                if (hasAudioFocus && lastSample != 0) {
+                    val fade = ShortArray(240)
+                    for (i in fade.indices) {
+                        fade[i] = (lastSample * (fade.size - i - 1) / fade.size).toShort()
+                    }
+                    var fadeOffset = 0
+                    while (running && hasAudioFocus && fadeOffset < fade.size) {
+                        val written = output.write(fade, fadeOffset, fade.size - fadeOffset, AudioTrack.WRITE_BLOCKING)
+                        if (written <= 0) break
+                        fadeOffset += written
+                    }
+                }
+                try { output.pause() } catch (_: Throwable) {}
+                try { output.flush() } catch (_: Throwable) {}
+                playing = false
+                lastSample = 0
+            }
             while (running) {
                 val count = engine.readAudio(pcm)
-                if (count < 0 || !hasAudioFocus) {
-                    if (playing) {
-                        output.pause()
-                        output.flush()
-                        playing = false
+                val nowMs = SystemClock.elapsedRealtime()
+                if (count < 0) {
+                    fadeAndPause()
+                    if (focusRequested) {
+                        focusRequest?.let { audioManager.abandonAudioFocusRequest(it) }
+                        focusRequested = false
                     }
-                    try {
-                        Thread.sleep(10)
-                    } catch (_: InterruptedException) {
-                        if (!running) break
-                    }
+                    hasAudioFocus = false
+                    silentSinceMs = 0
+                    lastNonSilentMs = 0
+                    try { Thread.sleep(10) } catch (_: InterruptedException) { if (!running) break }
                     continue
                 }
-                if (count == 0) {
-                    try {
-                        Thread.sleep(2)
-                    } catch (_: InterruptedException) {
-                        if (!running) break
+                if (!hasAudioFocus && focusRequested) {
+                    fadeAndPause()
+                    try { Thread.sleep(10) } catch (_: InterruptedException) { if (!running) break }
+                    continue
+                }
+                val hasSignal = count > 0 && (0 until count).any { pcm[it].toInt() != 0 }
+                if (!hasSignal) {
+                    if (silentSinceMs == 0L) silentSinceMs = nowMs
+                    if (playing && nowMs - silentSinceMs >= 20) fadeAndPause()
+                    if (focusRequested && lastNonSilentMs != 0L && nowMs - lastNonSilentMs >= 1000) {
+                        fadeAndPause()
+                        focusRequest?.let { audioManager.abandonAudioFocusRequest(it) }
+                        focusRequested = false
+                        hasAudioFocus = false
                     }
+                    try { Thread.sleep(if (count < 0) 10 else 2) } catch (_: InterruptedException) { if (!running) break }
+                    continue
+                }
+
+                silentSinceMs = 0
+                lastNonSilentMs = nowMs
+                if (!focusRequested) {
+                    focusRequested = true
+                    if (audioManager.requestAudioFocus(request) != AudioManager.AUDIOFOCUS_REQUEST_GRANTED) {
+                        focusRequested = false
+                        hasAudioFocus = false
+                        try { Thread.sleep(100) } catch (_: InterruptedException) { if (!running) break }
+                        continue
+                    }
+                    hasAudioFocus = true
+                }
+                if (!hasAudioFocus) {
+                    try { Thread.sleep(10) } catch (_: InterruptedException) { if (!running) break }
                     continue
                 }
                 if (!playing) {
@@ -138,6 +184,7 @@ class AudioPlayback(
                     check(written > 0) { "AudioTrack.write failed: $written" }
                     offset += written
                 }
+                lastSample = pcm[count - 1].toInt()
             }
         } catch (error: Throwable) {
             if (running) log("audio playback stopped: ${error.message ?: error.javaClass.simpleName}")
@@ -150,7 +197,7 @@ class AudioPlayback(
                 try { output.stop() } catch (_: Throwable) {}
                 output.release()
             }
-            focusRequest?.let { try { audioManager.abandonAudioFocusRequest(it) } catch (_: Throwable) {} }
+            if (focusRequested) focusRequest?.let { try { audioManager.abandonAudioFocusRequest(it) } catch (_: Throwable) {} }
         }
     }
 
