@@ -86,7 +86,7 @@ internal class DiagnosticsCapture(
             .put("status", parseTelemetryObject(statusJson))
             .put("latency", parseTelemetryObject(latencyJson))
             .put("environment", parseTelemetryObject(environmentJson))
-            .toString() + "\\n"
+            .toString() + "\n"
         val lineBytes = line.toByteArray(Charsets.UTF_8).size
         if (lineBytes > maxTelemetryBytes - telemetryBytes) {
             telemetryLimitReached = true
@@ -114,7 +114,7 @@ internal class DiagnosticsCapture(
             .put("elapsed_realtime_ns", elapsedRealtimeNanos)
             .put("event", "telemetry_sample_error")
             .put("error", failure.toString())
-            .toString() + "\\n"
+            .toString() + "\n"
         val lineBytes = line.toByteArray(Charsets.UTF_8).size
         if (lineBytes > maxTelemetryBytes - telemetryBytes) {
             telemetryLimitReached = true
