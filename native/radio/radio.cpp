@@ -1647,6 +1647,8 @@ void Radio::process_audio(const std::vector<float> &discriminator, int source,
   const double subcarrier_hz = _audio_subcarrier_hz.load(std::memory_order_acquire);
   if (audio_epoch != _audio_seen_epoch) {
     _audio_demod.reset(subcarrier_hz);
+    _audio_demod.set_deviation_hz(_audio_deviation_hz.load(std::memory_order_acquire));
+    _audio_demod.set_deemphasis_us(_audio_deemphasis_us.load(std::memory_order_acquire));
     _audio_seen_epoch = audio_epoch;
     _audio_seen_source_epoch = ~0ull;
     _audio_last_source = -1;
@@ -1664,6 +1666,8 @@ void Radio::process_audio(const std::vector<float> &discriminator, int source,
       _audio_pcm.push(fade, audio_epoch, source_epoch);
     }
     _audio_demod.reset(subcarrier_hz);
+    _audio_demod.set_deviation_hz(_audio_deviation_hz.load(std::memory_order_acquire));
+    _audio_demod.set_deemphasis_us(_audio_deemphasis_us.load(std::memory_order_acquire));
     _audio_seen_source_epoch = source_epoch;
     _audio_last_source = source;
     _audio_last_pcm = 0;
