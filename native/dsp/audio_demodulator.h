@@ -18,36 +18,40 @@ class AudioPcmQueue {
   static constexpr std::size_t kCapacity = 16384;  // 341 ms at 48 kHz; fixed storage.
 
   // Single producer (radio DSP thread), single consumer (Android AudioTrack thread).
-  void push(std::span<const int16_t> samples) noexcept {
+  void push(std::span<const int16_t> samples, uint64_t epoch) noexcept {
     uint32_t head = _head.load(std::memory_order_relaxed);
     const uint32_t tail = _tail.load(std::memory_order_acquire);
     const uint32_t used = head - tail;
     const std::size_t free = used >= kCapacity ? 0 : kCapacity - used;
     const std::size_t count = std::min(samples.size(), free);
-    for (std::size_t i = 0; i < count; ++i) _samples[(head + static_cast<uint32_t>(i)) % kCapacity] = samples[i];
+    for (std::size_t i = 0; i < count; ++i)
+      _samples[(head + static_cast<uint32_t>(i)) % kCapacity] = Sample{samples[i], epoch};
     _head.store(head + static_cast<uint32_t>(count), std::memory_order_release);
     if (count != samples.size()) _dropped.fetch_add(samples.size() - count, std::memory_order_relaxed);
   }
 
-  std::size_t read(std::span<int16_t> output) noexcept {
-    const uint32_t tail = _tail.load(std::memory_order_relaxed);
+  // Old watch generations are drained but never played after a mode/configuration change.
+  std::size_t read(std::span<int16_t> output, uint64_t expected_epoch) noexcept {
+    uint32_t tail = _tail.load(std::memory_order_relaxed);
     const uint32_t head = _head.load(std::memory_order_acquire);
-    const std::size_t count = std::min<std::size_t>(output.size(), head - tail);
-    for (std::size_t i = 0; i < count; ++i) output[i] = _samples[(tail + static_cast<uint32_t>(i)) % kCapacity];
-    _tail.store(tail + static_cast<uint32_t>(count), std::memory_order_release);
-    return count;
-  }
-
-  // Called only by the producer at a processing-generation boundary.
-  void clear_from_producer() noexcept {
-    const uint32_t head = _head.load(std::memory_order_relaxed);
-    _tail.store(head, std::memory_order_release);
+    std::size_t written = 0;
+    while (tail != head && written < output.size()) {
+      const Sample sample = _samples[tail % kCapacity];
+      if (sample.epoch == expected_epoch) output[written++] = sample.value;
+      ++tail;
+    }
+    _tail.store(tail, std::memory_order_release);
+    return written;
   }
 
   uint64_t dropped_samples() const noexcept { return _dropped.load(std::memory_order_relaxed); }
 
  private:
-  std::array<int16_t, kCapacity> _samples{};
+  struct Sample {
+    int16_t value = 0;
+    uint64_t epoch = 0;
+  };
+  std::array<Sample, kCapacity> _samples{};
   alignas(64) std::atomic<uint32_t> _head{0};
   alignas(64) std::atomic<uint32_t> _tail{0};
   std::atomic<uint64_t> _dropped{0};
