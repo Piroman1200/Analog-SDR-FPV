@@ -14,8 +14,8 @@ The decoder hands the existing discriminator vector to a separate audio worker b
 
 ### Implemented in this PR
 
-- Audio DSP: configurable sound-subcarrier downconversion, 4th-order low-pass filtering, decimation by 32 to 625 kS/s, subcarrier FM discrimination, DC removal, audio low-pass filtering, 75 μs de-emphasis and 48 kHz mono PCM resampling.
-- Candidate defaults: 6.5 MHz subcarrier and 75 kHz deviation. These are starting assumptions, not a claim of universal FPV compatibility. The subcarrier frequency is adjustable in Signal settings.
+- Audio DSP: configurable sound-subcarrier downconversion, 4th-order low-pass filtering with deviation-dependent bandwidth, decimation by 32 to 625 kS/s, subcarrier FM discrimination, DC removal, audio low-pass filtering, configurable de-emphasis and 48 kHz mono PCM resampling.
+- Candidate defaults: 6.5 MHz subcarrier, 75 kHz deviation and 75 μs de-emphasis. These are starting assumptions, not a claim of universal FPV compatibility. Signal settings expose subcarrier (4.5–9 MHz), deviation (25–100 kHz) and de-emphasis (off/50/75 μs).
 - Detection gate: constant-envelope subcarrier quality check; video-only/noise input is driven to silence.
 - Android playback: foreground-only AudioTrack worker, mono 48 kHz PCM, mute/enable and volume settings.
 - Off: A-only discriminator stream. Best: the existing Best-selected IQ path. Combine: the existing coherent pre-demodulator IQ combiner (measured path delay, complex phase alignment and SNR weighting) combines the composite video/audio signal before one discriminator. This avoids an independent, potentially misaligned post-demod audio mixer.
