@@ -248,6 +248,11 @@ if(NOT ANDROID)
   target_compile_options(kp_demod_tests PRIVATE -O2 -Wall -Wextra)
   add_dependencies(kp_decoder_tests kp_demod_tests)
   add_test(NAME demod COMMAND kp_demod_tests)
+  # Optional analog FPV sound-subcarrier demodulation, silence gating and bounded PCM handoff.
+  add_executable(kp_audio_demod_tests tests/audio_demodulator_tests.cpp)
+  target_include_directories(kp_audio_demod_tests PRIVATE dsp)
+  target_compile_options(kp_audio_demod_tests PRIVATE -O2 -Wall -Wextra)
+  add_test(NAME audio_demod COMMAND kp_audio_demod_tests)
   # the Spectrum tab telling DJI, HDZero and other digital signals apart, from sweep steps of synthetic IQ
   add_executable(kp_digital_tests tests/digital_tests.cpp radio/sweep.cpp)
   target_include_directories(kp_digital_tests PRIVATE radio tools)
