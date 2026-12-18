@@ -332,11 +332,11 @@ JNIEXPORT void JNICALL Java_com_fpvdroid_app_Native_setAudioDeemphasisUs(JNIEnv 
 
 // Pull a bounded block of mono 48 kHz PCM. The radio DSP thread is the sole producer.
 JNIEXPORT jint JNICALL Java_com_fpvdroid_app_Native_readAudio(JNIEnv *env, jclass, jshortArray output) {
-  if (!g_radio || !output) return 0;
+  if (!g_radio || !output) return -1;
   const jsize capacity = env->GetArrayLength(output);
-  if (capacity <= 0) return 0;
+  if (capacity <= 0) return -1;
   jshort *samples = env->GetShortArrayElements(output, nullptr);
-  if (!samples) return 0;
+  if (!samples) return -1;
   const int count = g_radio->read_audio(reinterpret_cast<int16_t *>(samples),
                                         static_cast<std::size_t>(capacity));
   env->ReleaseShortArrayElements(output, samples, count > 0 ? 0 : JNI_ABORT);
