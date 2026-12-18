@@ -105,8 +105,8 @@ bool clips_over_deviation_without_pcm_wraparound() {
 bool adaptive_channel_filter_preserves_the_configured_sound_subcarrier() {
   kp::ChannelFilter filter(20'000'000.0, true);
   const kp::ChannelFilter::Sync sync{false, 10.0f, 0.0f, 1.5f, 1.5f, 1.0f};
-  filter.steer(sync, 0.1, 14.0f);  // 6.5 MHz subcarrier plus a 0.5 MHz guard band on either side.
-  if (!check(filter.width() >= 14.0f, "widen active channel filter beyond the 6.5 MHz audio carrier")) return false;
+  filter.steer(sync, 0.1, 16.0f);  // 6.5 MHz subcarrier plus a 1.5 MHz guard band on either side.
+  if (!check(filter.width() >= 16.0f, "widen active channel filter beyond the 6.5 MHz audio carrier")) return false;
   filter.steer(sync, 0.1, 0.0f);
   return check(filter.width() == 9.0f,
                "restore the original video-only filter width when audio is disabled");
