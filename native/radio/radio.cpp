@@ -1917,14 +1917,23 @@ void Radio::decode_loop(unsigned path) {
     }
     bool audio_queued = false;
     if (_audio_enabled.load(std::memory_order_acquire)) {
-      const int selected_source = _fusion_audio_source.load(std::memory_order_acquire);
+      // Snapshot the generation before the mode. If a mode change races this block, the
+      // second generation check rejects it instead of tagging an old Fusion/legacy block
+      // with the new epoch and allowing it to leak into the newly selected audio path.
       const uint64_t audio_epoch = _audio_epoch.load(std::memory_order_acquire);
       const uint64_t source_epoch = _audio_source_epoch.load(std::memory_order_acquire);
-      if (blk.fusion_context && blk.fusion_context->active.load(std::memory_order_acquire) &&
+      const Diversity diversity = _diversity.load(std::memory_order_acquire);
+      const int selected_source = _fusion_audio_source.load(std::memory_order_acquire);
+      const bool generation_current =
+          audio_epoch == _audio_epoch.load(std::memory_order_acquire) &&
+          source_epoch == _audio_source_epoch.load(std::memory_order_acquire);
+      if (generation_current && diversity == Diversity::Fusion &&
+          blk.fusion_context && blk.fusion_context->active.load(std::memory_order_acquire) &&
           selected_source == static_cast<int>(path)) {
         auto &audio_queue = antenna_b ? _audio_blocks_b : _audio_blocks_a;
         audio_queued = audio_queue.push(blk.d, audio_epoch, source_epoch, static_cast<int>(path));
-      } else if (!antenna_b && !blk.fusion_context) {
+      } else if (generation_current && diversity != Diversity::Fusion &&
+                 !antenna_b && !blk.fusion_context) {
         audio_queued = _audio_blocks_a.push(blk.d, audio_epoch, source_epoch, 0);
       }
     }
