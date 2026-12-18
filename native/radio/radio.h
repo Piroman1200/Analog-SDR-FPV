@@ -432,7 +432,7 @@ private:
   DecodeQueue _decq, _decq_b;
   ThreadQueue<FusionWork> _fusionq{128};
   // Coalesced lock-free wake from completed-row callbacks; the 2 ms timed wait also services fallback deadlines.
-  std::binary_semaphore _fusion_wakeup{0};
+  std::counting_semaphore<> _fusion_wakeup{0};
   std::atomic<bool> _fusion_wakeup_pending{false};
   std::atomic<double> _worker_load[3]{};
 
