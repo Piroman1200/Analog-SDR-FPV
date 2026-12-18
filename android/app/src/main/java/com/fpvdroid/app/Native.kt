@@ -47,7 +47,7 @@ interface Engine {
     fun setAudioDeviationHz(deviationHz: Double) {}
     fun setAudioDeemphasisUs(microseconds: Double) {}
     /** Drain mono 48 kHz PCM; zero means active-stream underrun, negative means no analog audio stream. */
-    fun readAudio(output: ShortArray): Int = 0
+    fun readAudio(output: ShortArray): Int = -1
     /**
      * HDZero's OSD: the goggles' font (BTFL_000.bmp as [android.graphics.Bitmap.getPixels] gives it, [w] x [h]), which
      * the radio draws the flight controller's characters with, into the picture (native/radio/osd_draw.h). False: it
