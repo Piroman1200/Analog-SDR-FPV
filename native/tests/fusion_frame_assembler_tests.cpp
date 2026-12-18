@@ -470,6 +470,43 @@ bool duplicate_and_backwards_rows_still_require_a_clean_boundary() {
 }
 
 
+
+bool pal_max_width_smooth_deinterlace_stays_inside_preallocated_frame() {
+  constexpr int width = 720;
+  constexpr int height = 576;
+  kp::fusion::FusionFieldAssembler assembler;
+  assembler.prepare(width);
+  std::vector<uint32_t> pixels(static_cast<size_t>(width));
+  int calls = 0;
+  bool valid = true;
+  kp::FrameSink sink = [&](const kp::Frame &frame) {
+    ++calls;
+    valid = valid && frame.width == width && frame.height == height &&
+            frame.y0 == 512 && frame.y1 == height;
+    const auto *out = reinterpret_cast<const uint32_t *>(frame.data);
+    // Inspect both ends of the final PAL strip and the final row. This exercises the
+    // 16-byte SIMD stores and the scalar edge paths at the maximum supported width.
+    valid = valid && out[static_cast<size_t>(frame.y0) * width] != 0 &&
+            out[static_cast<size_t>(height - 1) * width] != 0 &&
+            out[static_cast<size_t>(height) * width - 1] != 0;
+  };
+
+  for (int row_index = 0; row_index < 288; ++row_index) {
+    const uint32_t value = 0xff000000u |
+        (static_cast<uint32_t>((row_index * 37) & 0xff) << 16) |
+        (static_cast<uint32_t>((row_index * 19) & 0xff) << 8) |
+        static_cast<uint32_t>((row_index * 11) & 0xff);
+    std::fill(pixels.begin(), pixels.end(), value);
+    auto input = row(row_index, true);
+    input.width = width;
+    input.field_parity = 1;
+    if (!check(assembler.push(input, std::span<const uint32_t>(pixels), sink, true, true),
+               "accept maximum-width PAL row with smooth deinterlacing")) return false;
+  }
+  return check(calls == 9 && valid && assembler.diagnostics().completed_fields == 1,
+               "smooth PAL deinterlacing writes every strip through the final 720x576 pixel");
+}
+
 bool reset_reuse_and_standard_switch_keep_all_row_ranges_bounded() {
   constexpr int width = 720;
   kp::fusion::FusionFieldAssembler assembler;
@@ -572,6 +609,7 @@ int main() {
       !assembler_rejects_an_input_span_shorter_than_the_reported_width() ||
       !duplicate_and_backwards_rows_still_require_a_clean_boundary() ||
       !pal_max_width_rows_copy_full_2880_byte_rows() ||
+      !pal_max_width_smooth_deinterlace_stays_inside_preallocated_frame() ||
       !reset_reuse_and_standard_switch_keep_all_row_ranges_bounded() ||
       !rejects_width_and_row_boundaries_before_copy()) return 1;
   std::cout << "Fusion frame assembler tests passed\n";
