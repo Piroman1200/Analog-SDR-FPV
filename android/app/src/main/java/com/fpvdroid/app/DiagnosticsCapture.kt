@@ -81,6 +81,12 @@ internal class DiagnosticsCapture(
             droppedSamples++
             return false
         }
+        // Reject pathological inputs before JSONObject parsing/serialization can amplify
+        // their memory footprint. The fixed per-sample ceiling also bounds parser overhead
+        // independently of the remaining capture budget.
+        val inputChars = statusJson.length.toLong() + latencyJson.length.toLong() +
+            environmentJson.length.toLong()
+        if (rejectOversizedInput(inputChars)) return false
         val line = JSONObject()
             .put("elapsed_realtime_ns", elapsedRealtimeNanos)
             .put("status", parseTelemetryObject(statusJson))
@@ -110,6 +116,9 @@ internal class DiagnosticsCapture(
             droppedSamples++
             return false
         }
+        val failureChars = failure.javaClass.name.length.toLong() +
+            (failure.message?.length?.toLong() ?: 0L)
+        if (rejectOversizedInput(failureChars)) return false
         val line = JSONObject()
             .put("elapsed_realtime_ns", elapsedRealtimeNanos)
             .put("event", "telemetry_sample_error")
@@ -125,6 +134,23 @@ internal class DiagnosticsCapture(
         telemetry.append(line)
         telemetryBytes += lineBytes
         sampleCount++
+        return true
+    }
+
+    /**
+     * Bound raw input before parsing: JSONObject can expand strings and build an object tree
+     * substantially larger than the source JSON. Keep each sample's source below both a
+     * fixed ceiling and a conservative fraction of the remaining serialized-byte budget.
+     */
+    private fun rejectOversizedInput(inputChars: Long): Boolean {
+        val remainingBytes = (maxTelemetryBytes - telemetryBytes).coerceAtLeast(0)
+        val maxInputChars = minOf(
+            MAX_SAMPLE_INPUT_CHARS.toLong(),
+            remainingBytes.toLong() / INPUT_TO_OUTPUT_HEADROOM,
+        )
+        if (inputChars <= maxInputChars) return false
+        telemetryLimitReached = true
+        droppedSamples++
         return true
     }
 
@@ -181,6 +207,9 @@ internal class DiagnosticsCapture(
         const val TELEMETRY_SUMMARY_RESERVE_BYTES = 64 * 1024
         const val MAX_SAMPLE_TELEMETRY_BYTES =
             MAX_TELEMETRY_BYTES - TELEMETRY_SUMMARY_RESERVE_BYTES
+        // Raw JSON can expand during parsing/escaping; cap one sample at 256 KiB of input.
+        const val MAX_SAMPLE_INPUT_CHARS = 256 * 1024
+        private const val INPUT_TO_OUTPUT_HEADROOM = 16L
     }
 }
 
