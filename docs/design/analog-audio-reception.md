@@ -17,7 +17,7 @@ The decoder hands the existing discriminator vector to a separate audio worker b
 - Audio DSP: configurable sound-subcarrier downconversion, 4th-order low-pass filtering with deviation-dependent bandwidth, decimation by 32 to 625 kS/s, subcarrier FM discrimination, DC removal, audio low-pass filtering, configurable de-emphasis and 48 kHz mono PCM resampling.
 - Candidate defaults: 6.5 MHz subcarrier, 75 kHz deviation and 75 μs de-emphasis. These are starting assumptions, not a claim of universal FPV compatibility. Signal settings expose subcarrier (4.5–9 MHz), deviation (25–100 kHz) and de-emphasis (off/50/75 μs).
 - Detection gate: constant-envelope subcarrier quality check; video-only/noise input is driven to silence.
-- Android playback: foreground-only AudioTrack worker, mono 48 kHz PCM, mute/enable and volume settings.
+- Android playback: foreground-only AudioTrack worker, mono 48 kHz PCM, mute/enable and volume settings, Android audio-focus request/ducking and transient-loss pause/resume.
 - Off: A-only discriminator stream. Best: the existing Best-selected IQ path. Combine: the existing coherent pre-demodulator IQ combiner (measured path delay, complex phase alignment and SNR weighting) combines the composite video/audio signal before one discriminator. This avoids an independent, potentially misaligned post-demod audio mixer.
 - Fusion: use the actual one-second A/B pixel contribution totals. The higher contributor must remain ahead for 100 ms before switching; ties/unavailable counts retain the previous source. Source changes discard stale blocks and use a short fade/reset.
 - Status JSON reports audio input/PCM queue depths, dropped blocks/samples, underruns and audio-worker load.
@@ -27,7 +27,7 @@ The decoder hands the existing discriminator vector to a separate audio worker b
 
 - Verify subcarrier frequency, deviation and pre-emphasis/de-emphasis against at least one real audio-capable VTX or a verified capture. Until then, the 6.5 MHz / 75 kHz / 75 μs settings remain provisional.
 - Run the full native, ASan/UBSan, synthetic replay and Android build/test matrix on the exact PR head.
-- Add Android playback lifecycle/routing tests where feasible; verify audio focus and route changes.
+- Add Android tests for playback lifecycle/audio focus; verify route changes and AudioTrack dead-object recovery.
 - Measure audio-worker CPU, queue depth, audio latency and the effect of the wider channel filter on video lock/quality on representative devices.
 - Hardware acceptance with one audio-capable VTX and one video-only VTX, including PAL/NTSC where supported.
 
