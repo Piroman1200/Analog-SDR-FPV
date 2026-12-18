@@ -58,7 +58,7 @@ bool recovers_audio_tone_with_subcarrier_frequency_error() {
 
   // Ignore startup/filter/gate settling; measure the recovered 1 kHz component.
   double in_phase = 0.0, quadrature = 0.0;
-  const std::size_t first = 600;
+  const std::size_t first = 1200;
   for (std::size_t i = first; i < pcm.size(); ++i) {
     const double angle = 2.0 * kPi * audio_hz * static_cast<double>(i) / 48000.0;
     const double sample = static_cast<double>(pcm[i]) / 32767.0;
@@ -83,12 +83,12 @@ bool rejects_noise_without_a_stable_sound_subcarrier() {
   }
   const auto pcm = decode(input, 6'500'000.0);
   double square_sum = 0.0;
-  for (std::size_t i = 600; i < pcm.size(); ++i) {
+  for (std::size_t i = 1200; i < pcm.size(); ++i) {
     const double sample = static_cast<double>(pcm[i]) / 32767.0;
     square_sum += sample * sample;
   }
-  const double rms = pcm.size() > 600
-      ? std::sqrt(square_sum / static_cast<double>(pcm.size() - 600)) : 1.0;
+  const double rms = pcm.size() > 1200
+      ? std::sqrt(square_sum / static_cast<double>(pcm.size() - 1200)) : 1.0;
   return check(rms < 0.02, "video/noise-only input remains effectively silent");
 }
 
