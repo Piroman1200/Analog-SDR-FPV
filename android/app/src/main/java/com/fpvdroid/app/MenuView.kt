@@ -933,7 +933,7 @@ class MenuView(ctx: Context, private val s: Settings, private val on: Listener) 
         p.addView(divider(context))
         val exportModes = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
-            val fiveSeconds = PillButton(context, "5 seconds").apply {
+            val fiveSeconds = PillButton(context, "5 s").apply {
                 setOnClickListener { on.onDiagnosticsExport(DiagnosticCaptureMode.FIVE_SECONDS) }
             }
             val twentyFourMiB = PillButton(context, "24 MiB").apply {
