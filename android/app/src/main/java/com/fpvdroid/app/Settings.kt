@@ -97,6 +97,8 @@ class Settings(private val prefs: SharedPreferences) {
     // Optional analog VTX sound subcarrier. 6.5 MHz is common on FPV VTXs, but not universal.
     var audioEnabled by pref("audio_enabled", false)
     var audioSubcarrierMhz by pref("audio_subcarrier_mhz", 6.5)
+    var audioDeviationKhz by pref("audio_deviation_khz", 75f)
+    var audioDeemphasisUs by pref("audio_deemphasis_us", 75)
     var audioVolume by pref("audio_volume", 1f)
     // spectrum: whose channels it marks (Plans)
     var spectrumSystem by pref("spectrum_marks", ChannelSystem.ANALOG)
