@@ -119,8 +119,16 @@ bool test_runtime_queue_capacity_absorbs_worker_scheduling_bursts() {
   if (!check(!push(queue, overflow, 10.0 + 128 * 0.000064 + 0.0002) &&
               queue.overflow_count() == 1,
               "runtime queue remains bounded and accounts for overflow beyond 128 rows")) return false;
-  queue.clear_consumer();
-  return check(queue.size() == 0, "consumer releases the complete delayed burst");
+  // Drain through the same consumer-facing API used by Fusion, and verify FIFO
+  // integrity. clear_consumer() would only discard the burst and would not prove
+  // that the retained rows remain readable after the producer has filled the queue.
+  for (int i = 0; i < 128; ++i) {
+    const auto *front = queue.front();
+    if (!check(front != nullptr && front->picture_row == i,
+               "consumer reads every retained burst row in FIFO order")) return false;
+    queue.pop();
+  }
+  return check(queue.size() == 0, "consumer drains the complete delayed burst");
 }
 
 bool test_generation_change_flushes_both_queues(){
