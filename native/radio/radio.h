@@ -187,9 +187,10 @@ public:
       kick_audio_worker();
     }
   }
-  std::size_t read_audio(int16_t *output, std::size_t capacity) noexcept {
-    if (!output || capacity == 0 || !_audio_enabled.load(std::memory_order_acquire) ||
-        !_audio_streaming.load(std::memory_order_acquire)) return 0;
+  int read_audio(int16_t *output, std::size_t capacity) noexcept {
+    if (!output || capacity == 0) return 0;
+    if (!_audio_enabled.load(std::memory_order_acquire) ||
+        !_audio_streaming.load(std::memory_order_acquire)) return -1;
     const uint64_t epoch = _audio_epoch.load(std::memory_order_acquire);
     const uint64_t source_epoch = _audio_source_epoch.load(std::memory_order_acquire);
     const std::size_t count = _audio_pcm.read(std::span<int16_t>(output, capacity), epoch, source_epoch);
@@ -197,7 +198,7 @@ public:
     if (epoch != _audio_epoch.load(std::memory_order_acquire) ||
         source_epoch != _audio_source_epoch.load(std::memory_order_acquire)) return 0;
     if (count == 0) _audio_underruns.fetch_add(1, std::memory_order_relaxed);
-    return count;
+    return static_cast<int>(count);
   }
   uint64_t audio_dropped_samples() const noexcept { return _audio_pcm.dropped_samples(); }
   uint64_t audio_dropped_blocks() const noexcept {
