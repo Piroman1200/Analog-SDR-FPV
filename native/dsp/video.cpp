@@ -975,6 +975,15 @@ DecoderStats FrontEnd::stats() const {
 
 void FrontEnd::set_line_sink_identity(const LineSinkIdentity &identity) { _dec->set_line_sink_identity(identity); }
 
+void FrontEnd::set_audio_subcarrier(double frequency_hz, bool enabled) noexcept {
+  float minimum_width_mhz = 0.0f;
+  if (enabled && std::isfinite(frequency_hz)) {
+    // Keep 0.5 MHz of guard on either side of the configured subcarrier within the 20 MS/s discriminator Nyquist band.
+    minimum_width_mhz = std::clamp(static_cast<float>(2.0 * frequency_hz / 1e6 + 1.0), 0.0f, 19.0f);
+  }
+  _audio_min_filter_width_mhz.store(minimum_width_mhz, std::memory_order_release);
+}
+
 void FrontEnd::decode(const std::vector<float> &d, double t_end, const PipelineTiming &timing) {
   // Keep the legacy LineTimes timestamp unchanged; source-line time gets a separate FIR-delay correction.
   if (_chan) _dec->filtered_by(_chan->in_use());
@@ -987,7 +996,8 @@ void FrontEnd::decode(const std::vector<float> &d, double t_end, const PipelineT
     if (_chan) source_t_end -= 11.0 / _fs_out;     // 23-tap channel filter: 11 discriminator samples
   }
   _dec->push_block(d.data(), d.size(), t_end, source_t_end, timing);
-  if (_chan) _chan->steer(_dec->sync(), static_cast<double>(d.size()) / _fs_out);
+  if (_chan) _chan->steer(_dec->sync(), static_cast<double>(d.size()) / _fs_out,
+                          _audio_min_filter_width_mhz.load(std::memory_order_acquire));
 }
 
 void FrontEnd::feed(const cf *xs, size_t n) {
