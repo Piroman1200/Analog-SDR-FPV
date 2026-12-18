@@ -2,7 +2,35 @@
 
 ## Status
 
-Research/design proposal only. This PR does not claim that audio reception is implemented or hardware-validated. The next implementation pass must inspect the current RF/FM-demodulator and Android audio-output paths and prove that the required sound-subcarrier bandwidth survives the existing DSP decimation/filter chain.
+Implementation is in progress on this PR. Native DSP, bounded handoff queues, Android AudioTrack playback, settings and synthetic regression tests have been added. CI and real-device validation are still pending; the initial VTX subcarrier/deviation/de-emphasis assumptions are not yet hardware-verified.
+
+### Verified signal path and important filter constraint
+
+The current `FrontEnd::demod()` emits the RF FM discriminator output at **20 MS/s** for both 20 and 40 MS/s capture modes. The adaptive `ChannelFilter` runs before that discriminator. Its normal video-only width is 7–13 MHz total, so its edge can fall inside a 6.5 MHz sound-subcarrier sideband. Simply tapping the existing discriminator output would therefore lose audio whenever that narrow filter is active.
+
+While audio is enabled, each analog `FrontEnd` now asks the adaptive channel filter to keep at least `2 × subcarrier + 1 MHz` total bandwidth (a 0.5 MHz guard on either side, capped at 19 MHz). With audio disabled, the original video-only filter policy is unchanged. The wider filter is a deliberate video-noise-rejection trade-off that must be measured on device.
+
+The decoder hands the existing discriminator vector to a separate audio worker by moving its buffer after video decode; there is no second SDR capture and no second 20 MS/s sample copy. Per-lane input queues and the PCM output queue are fixed-capacity. The audio worker sleeps on a semaphore when there is no audio work.
+
+### Implemented in this PR
+
+- Audio DSP: configurable sound-subcarrier downconversion, 4th-order low-pass filtering, decimation by 32 to 625 kS/s, subcarrier FM discrimination, DC removal, audio low-pass filtering, 75 μs de-emphasis and 48 kHz mono PCM resampling.
+- Candidate defaults: 6.5 MHz subcarrier and 75 kHz deviation. These are starting assumptions, not a claim of universal FPV compatibility. The subcarrier frequency is adjustable in Signal settings.
+- Detection gate: constant-envelope subcarrier quality check; video-only/noise input is driven to silence.
+- Android playback: foreground-only AudioTrack worker, mono 48 kHz PCM, mute/enable and volume settings.
+- Off: A-only discriminator stream. Best: the existing Best-selected IQ path. Combine: the existing coherent pre-demodulator IQ combiner (measured path delay, complex phase alignment and SNR weighting) combines the composite video/audio signal before one discriminator. This avoids an independent, potentially misaligned post-demod audio mixer.
+- Fusion: use the actual one-second A/B pixel contribution totals. The higher contributor must remain ahead for 100 ms before switching; ties/unavailable counts retain the previous source. Source changes discard stale blocks and use a short fade/reset.
+- Status JSON reports audio input/PCM queue depths, dropped blocks/samples, underruns and audio-worker load.
+- Native synthetic tests cover 1 kHz FM-tone recovery with carrier offset, clipping, noise rejection, queue bounds, stale-generation discard and channel-filter bandwidth preservation.
+
+### Still required
+
+- Verify subcarrier frequency, deviation and pre-emphasis/de-emphasis against at least one real audio-capable VTX or a verified capture. Until then, the 6.5 MHz / 75 kHz / 75 μs settings remain provisional.
+- Run the full native, ASan/UBSan, synthetic replay and Android build/test matrix on the exact PR head.
+- Add Android playback lifecycle/routing tests where feasible; verify audio focus and route changes.
+- Measure audio-worker CPU, queue depth, audio latency and the effect of the wider channel filter on video lock/quality on representative devices.
+- Hardware acceptance with one audio-capable VTX and one video-only VTX, including PAL/NTSC where supported.
+
 
 ## Problem
 
@@ -78,19 +106,19 @@ The audio source-selection/mixing path must never block or reset video/Fusion pr
 
 ## Implementation checklist
 
-- [ ] Inspect and document the current IQ → channel filter → RF FM discriminator → video filter/decimator data path.
-- [ ] Verify whether the sound-subcarrier band is preserved at the proposed audio tap; add a deterministic captured/synthetic fixture with known audio modulation.
-- [ ] Establish supported subcarrier frequency/deviation/bandwidth from at least one real VTX or a verified reference capture. Keep frequency configurable internally until evidence supports a default.
-- [ ] Implement a bounded, optional audio DSP branch without extra USB reads or unbounded allocations.
-- [ ] Add subcarrier detection/quality gating so video-only VTXs produce silence rather than noise.
-- [ ] Add Android mono PCM playback with lifecycle-safe start/stop, mute, volume, underrun recovery and device-route changes.
-- [ ] Implement Off (A-only), Best (existing best-source policy), Combine (aligned/weighted A+B audio mix), and Fusion (audio from the A/B receiver with the higher video-fusion contribution percentage).
-- [ ] Add deterministic fallback when Fusion contribution percentages are unavailable/tied; make source changes click-safe.
-- [ ] Verify Combine alignment, gain normalization, clipping protection and bounded buffering under receiver clock/timing offsets.
-- [ ] Add native tests for tone recovery, frequency offset, noise/no-audio rejection, clipping, queue overflow and enable/disable lifecycle.
-- [ ] Add Android tests for playback lifecycle and audio focus/routing where feasible.
-- [ ] Measure incremental CPU, memory, queue depth and audio latency on representative devices; verify disabled-mode overhead is negligible.
-- [ ] Run the relevant native and Android build/test matrix on the exact PR head.
+- [x] Inspect and document the current IQ → channel filter → RF FM discriminator → video decoder path.
+- [x] Preserve the candidate sound-subcarrier band while audio is enabled; add synthetic audio and adaptive-filter regression tests.
+- [ ] Verify the actual sound-subcarrier frequency/deviation/bandwidth from at least one real VTX or verified reference capture. The current defaults remain provisional.
+- [x] Implement a bounded optional audio DSP branch without extra USB reads or a second high-rate sample copy.
+- [x] Add subcarrier detection/quality gating so video-only/noise input is driven to silence.
+- [x] Add Android mono AudioTrack playback, foreground lifecycle, enable/mute and volume.
+- [x] Implement Off (A-only), Best (existing Best-selected IQ), Combine (existing coherent IQ combiner applied to the full composite signal), and Fusion (higher A/B video-contribution source).
+- [x] Retain the previous Fusion source on ties/unavailable percentages; require a stable majority and use a fade/reset on source changes.
+- [ ] Validate Combine audio quality under real receiver timing/phase/level differences. The implementation reuses the existing IQ combiner rather than adding a second post-demod mixer.
+- [x] Add native tests for tone recovery, frequency offset, noise rejection, clipping, queue overflow, stale generations and filter bandwidth preservation.
+- [ ] Add Android tests for playback lifecycle and audio focus/device routing where feasible.
+- [ ] Measure incremental CPU, memory, queue depth, audio latency and video-filter impact on representative devices.
+- [ ] Run the relevant native, sanitizer, replay and Android build/test matrix on the exact PR head.
 - [ ] Hardware acceptance: verify at least one audio-capable VTX and one video-only VTX; test PAL and NTSC if supported by the hardware.
 
 ## Acceptance criteria
