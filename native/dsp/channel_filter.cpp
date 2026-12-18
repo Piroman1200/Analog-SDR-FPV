@@ -13,7 +13,7 @@ namespace kp {
 ChannelFilter::ChannelFilter(double fs, bool always_in)
     : _fs(fs), _always_in(always_in), _hist_r(kHistory, 0.f), _hist_q(kHistory, 0.f) {}
 
-void ChannelFilter::steer(const Sync &s, double seconds) {
+void ChannelFilter::steer(const Sync &s, double seconds, float minimum_width_mhz) {
   Shape want = _want.load(std::memory_order_relaxed);
   const float width = want.width;
   if (s.snr <= 0) {
@@ -57,8 +57,12 @@ void ChannelFilter::steer(const Sync &s, double seconds) {
   }
   // (no depth worth the name seen yet: as wide as for the transmitter that swings widest, which costs the others
   // some of the gain and breaks no picture)
-  const float w = _depth >= kMinDepth ? std::clamp(std::round(kDepths * _depth), kMinMhz, kMaxMhz) : kMaxMhz;
-  if (width <= 0 || std::fabs(w - width) >= 2) want.width = w;
+  float w = _depth >= kMinDepth ? std::clamp(std::round(kDepths * _depth), kMinMhz, kMaxMhz) : kMaxMhz;
+  // The audio subcarrier is outside the usual video-only channel width. Keep a Nyquist-safe guard band
+  // around it while audio is enabled; when disabled the original video filter width is unchanged.
+  const float audio_width = std::clamp(minimum_width_mhz, 0.0f, 19.0f);
+  w = std::max(w, audio_width);
+  if (width <= 0 || std::fabs(w - width) >= 2 || audio_width > width) want.width = w;
   if (width <= 0 || std::fabs(_at - want.centre) > 0.5f) want.centre = std::round(_at * 4) / 4;
   _want.store(want, std::memory_order_relaxed);
 }

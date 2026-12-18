@@ -542,6 +542,7 @@ void Radio::open(int fd) {
     _paths = caps.paths;
     _open = true;
     _mode = Mode::Idle;
+  _audio_streaming.store(false, std::memory_order_release);
     _mode_epoch++;
     _hdz_lost = 0;
     _req_hz = s.freq;
@@ -565,6 +566,8 @@ void Radio::open(int fd) {
   _gate.reset();
   _faults_seen = 0;
   _started = false;
+  _audio_wakeup_pending.store(false, std::memory_order_release);
+  _audio_worker = std::thread([this] { audio_loop(); });
   _dsp = std::thread([this] { dsp_loop(); });
   _decoder = std::thread([this] { decode_loop(0); });
   _decoder_b = std::thread([this] { decode_loop(1); });
@@ -574,8 +577,10 @@ void Radio::open(int fd) {
 }
 
 void Radio::close() {
+  _audio_streaming.store(false, std::memory_order_release);
   _stop = true;
   kick_fusion_worker();
+  _audio_wakeup.release();
   _qcv.notify_all();
   if (_rx) _rx->stop();
   // A receiver stop ends capture but preserves already staged bytes for the diagnostics worker to export.
@@ -601,6 +606,17 @@ void Radio::close() {
   if (_decoder_b.joinable()) _decoder_b.join();
   _fusionq.wake();
   if (_fusion_worker.joinable()) _fusion_worker.join();
+  if (_audio_worker.joinable()) _audio_worker.join();
+  // The audio worker may exit on stop with bounded input blocks still queued. Return their moved
+  // decoder buffers before the next open so a closed radio retains no stale audio backlog.
+  AudioDemodBlock pending_audio;
+  while (_audio_blocks_a.pop(pending_audio)) _decq.recycle(std::move(pending_audio.samples));
+  while (_audio_blocks_b.pop(pending_audio)) _decq_b.recycle(std::move(pending_audio.samples));
+  // Invalidate queued PCM from the previous watch; generation tags make stale samples unplayable without cross-thread reset.
+  _audio_epoch.fetch_add(1, std::memory_order_acq_rel);
+  _audio_seen_epoch = ~0ull;
+  _audio_last_source = -1;
+  _audio_last_pcm = 0;
   _decq.clear();
   _decq_b.clear();
   _fusionq.clear();
@@ -837,7 +853,10 @@ void Radio::scan(double prefer_hz, Kind prefer_kind) {
   _resume_hz = prefer_hz > 0 ? prefer_hz : _mode == Mode::Watch ? _watch_hz : 0;
   _resume_kind = prefer_hz > 0 ? prefer_kind : _watch_kind;
   _mode = Mode::Scan;
+  _audio_streaming.store(false, std::memory_order_release);
   _mode_epoch++;
+  _audio_epoch.fetch_add(1, std::memory_order_acq_rel);
+  kick_audio_worker();
   // the status says "scan" from here on: its progress with it, not what the scan before left (the DSP thread
   // sets both again when it takes the scan up, and moves the step on only for the scan it is working on)
   _step = 0;
@@ -849,15 +868,21 @@ void Radio::watch(double hz, Kind kind) {
   if (!_open) return;
   _watch_hz = hz;
   _watch_kind = kind;
+  _audio_streaming.store(kind == Kind::Analog, std::memory_order_release);
   _mode = Mode::Watch;
   _mode_epoch++;
+  _audio_epoch.fetch_add(1, std::memory_order_acq_rel);
+  kick_audio_worker();
 }
 
 void Radio::stream_test(int rate_sel, double seconds) {
   std::lock_guard<std::mutex> l(_m);
   if (!_open) return;
   _mode = Mode::Test;
+  _audio_streaming.store(false, std::memory_order_release);
   _mode_epoch++;
+  _audio_epoch.fetch_add(1, std::memory_order_acq_rel);
+  kick_audio_worker();
   _req_rate = rate_sel;
   _test_end_ms = static_cast<int64_t>(seconds * 1000);
 }
@@ -867,14 +892,20 @@ void Radio::sweep(double lo_hz, double hi_hz) {
   if (!_open) return;
   _sweep.start(lo_hz, hi_hz);
   _mode = Mode::Sweep;
+  _audio_streaming.store(false, std::memory_order_release);
   _mode_epoch++;
+  _audio_epoch.fetch_add(1, std::memory_order_acq_rel);
+  kick_audio_worker();
 }
 
 void Radio::idle() {
   std::lock_guard<std::mutex> l(_m);
   if (!_open) return;
   _mode = Mode::Idle;
+  _audio_streaming.store(false, std::memory_order_release);
   _mode_epoch++;
+  _audio_epoch.fetch_add(1, std::memory_order_acq_rel);
+  kick_audio_worker();
 }
 
 bool Radio::set_watch_rate(int rate_sel) {
@@ -1563,6 +1594,7 @@ void Radio::take_diversity(double fs) {
             _paths < 2 ? " (adapter has one antenna path)" : "");
   if (d == _bank_diversity) return;
   _bank_diversity = d;
+  update_fusion_audio_source(0);
   _combiner.reset(fs, d == Diversity::Best);
   {
     std::lock_guard<std::mutex> l(_m);
@@ -1599,6 +1631,95 @@ void Radio::note_combiner(double fs, int64_t t_ms) {
 
 // _iq through the discriminator (this thread's half of the work), then on to the decode thread. gap: the frames
 // around this block are torn (FrameGate). t_sampled: when its last sample was taken.
+void Radio::update_fusion_audio_source(int source) noexcept {
+  const int selected = source == 0 ? 0 : 1;
+  const int previous = _fusion_audio_source.exchange(selected, std::memory_order_acq_rel);
+  if (previous != selected) {
+    _audio_source_epoch.fetch_add(1, std::memory_order_acq_rel);
+    kick_audio_worker();
+  }
+}
+
+void Radio::kick_audio_worker() noexcept {
+  if (!_audio_wakeup_pending.exchange(true, std::memory_order_acq_rel))
+    _audio_wakeup.release();
+}
+
+void Radio::process_audio(const std::vector<float> &discriminator, int source,
+                          uint64_t audio_epoch, uint64_t source_epoch) {
+  if (!_audio_enabled.load(std::memory_order_acquire) ||
+      _audio_epoch.load(std::memory_order_acquire) != audio_epoch ||
+      _audio_source_epoch.load(std::memory_order_acquire) != source_epoch) return;
+  const double subcarrier_hz = _audio_subcarrier_hz.load(std::memory_order_acquire);
+  if (audio_epoch != _audio_seen_epoch) {
+    _audio_demod.reset(subcarrier_hz);
+    _audio_demod.set_deviation_hz(_audio_deviation_hz.load(std::memory_order_acquire));
+    _audio_demod.set_deemphasis_us(_audio_deemphasis_us.load(std::memory_order_acquire));
+    _audio_seen_epoch = audio_epoch;
+    _audio_seen_source_epoch = ~0ull;
+    _audio_last_source = -1;
+    _audio_last_pcm = 0;
+  }
+  const bool source_changed = source != _audio_last_source || source_epoch != _audio_seen_source_epoch;
+  if (source_changed) {
+    // The fade is tagged with the new source generation; queued PCM from the old source is discarded.
+    if (_audio_last_source >= 0 && _audio_last_pcm != 0) {
+      std::array<int16_t, 240> fade{};
+      for (std::size_t i = 0; i < fade.size(); ++i)
+        fade[i] = static_cast<int16_t>(static_cast<int32_t>(_audio_last_pcm) *
+                                      static_cast<int32_t>(fade.size() - i - 1) /
+                                      static_cast<int32_t>(fade.size()));
+      _audio_pcm.push(fade, audio_epoch, source_epoch);
+    }
+    _audio_demod.reset(subcarrier_hz);
+    _audio_demod.set_deviation_hz(_audio_deviation_hz.load(std::memory_order_acquire));
+    _audio_demod.set_deemphasis_us(_audio_deemphasis_us.load(std::memory_order_acquire));
+    _audio_seen_source_epoch = source_epoch;
+    _audio_last_source = source;
+    _audio_last_pcm = 0;
+  }
+  std::array<int16_t, 256> pcm{};
+  const std::size_t count = _audio_demod.process(discriminator, pcm);
+  _audio_pcm.push(std::span<const int16_t>(pcm.data(), count), audio_epoch, source_epoch);
+  if (count != 0) _audio_last_pcm = pcm[count - 1];
+}
+
+void Radio::audio_loop() {
+  // Optional audio DSP stays at the normal thread priority so it yields to video and Fusion workers.
+  AudioDemodBlock block;
+  double busy_seconds = 0.0;
+  int64_t load_window_start_ms = now_ms();
+  while (!_stop) {
+    _audio_wakeup.acquire();
+    _audio_wakeup_pending.store(false, std::memory_order_release);
+    if (_stop) break;
+    const auto work_start = std::chrono::steady_clock::now();
+    for (int path = 0; path < 2; ++path) {
+      auto &input = path == 0 ? _audio_blocks_a : _audio_blocks_b;
+      auto &pool = path == 0 ? _decq : _decq_b;
+      for (std::size_t drained = 0; drained < AudioDemodBlockQueue::kCapacity && input.pop(block); ++drained) {
+        const uint64_t audio_epoch = _audio_epoch.load(std::memory_order_acquire);
+        const uint64_t source_epoch = _audio_source_epoch.load(std::memory_order_acquire);
+        const int selected_source = _fusion_audio_source.load(std::memory_order_acquire);
+        if (_audio_enabled.load(std::memory_order_acquire) &&
+            block.audio_epoch == audio_epoch && block.source_epoch == source_epoch &&
+            block.source == selected_source && block.source == path) {
+          process_audio(block.samples, block.source, block.audio_epoch, block.source_epoch);
+        }
+        pool.recycle(std::move(block.samples));
+      }
+    }
+    busy_seconds += std::chrono::duration<double>(std::chrono::steady_clock::now() - work_start).count();
+    const int64_t now = now_ms();
+    if (now - load_window_start_ms >= 1000) {
+      _audio_load.store(busy_seconds / ((now - load_window_start_ms) / 1000.0),
+                        std::memory_order_relaxed);
+      busy_seconds = 0.0;
+      load_window_start_ms = now;
+    }
+  }
+}
+
 void Radio::demod_for_decoder(bool gap, const Bank &bank) {
   DemodBlock blk = _decq.blank();
   blk.fe = _fe;
@@ -1608,6 +1729,8 @@ void Radio::demod_for_decoder(bool gap, const Bank &bank) {
   blk.pipeline_timing = bank.pipeline_timing;
   if (blk.pipeline_timing.bank_callback_ns) blk.pipeline_timing.demod_start_ns = steady_now_ns();
   _fe->set_picture(_picture.load(std::memory_order_relaxed));  // whatever set_picture() last said, block by block
+  _fe->set_audio_subcarrier(_audio_subcarrier_hz.load(std::memory_order_acquire),
+                            _audio_enabled.load(std::memory_order_acquire));
   _fe->demod(_iq.data(), _iq.size(), blk.d);
   if (blk.pipeline_timing.bank_callback_ns) blk.pipeline_timing.demod_complete_ns = steady_now_ns();
   _decq.push(std::move(blk), [this](const DemodBlock &) {
@@ -1641,6 +1764,10 @@ void Radio::demod_for_fusion_decoders(bool gap, const Bank &bank) {
   a.pipeline_timing = bank.pipeline_timing;
   if (a.pipeline_timing.bank_callback_ns) a.pipeline_timing.demod_start_ns = steady_now_ns();
   _fe->set_picture(picture);
+  _fe->set_audio_subcarrier(_audio_subcarrier_hz.load(std::memory_order_acquire),
+                            _audio_enabled.load(std::memory_order_acquire));
+  _fe_b->set_audio_subcarrier(_audio_subcarrier_hz.load(std::memory_order_acquire),
+                              _audio_enabled.load(std::memory_order_acquire));
   _fe->demod(_iq.data(), _iq.size(), a.d);
   if (a.pipeline_timing.bank_callback_ns) a.pipeline_timing.demod_complete_ns = steady_now_ns();
   _decq.push(std::move(a), [this](const DemodBlock &) {
@@ -1788,6 +1915,29 @@ void Radio::decode_loop(unsigned path) {
       kick_fusion_worker();
       current_fusion.reset();
     }
+    bool audio_queued = false;
+    if (_audio_enabled.load(std::memory_order_acquire)) {
+      // Snapshot the generation before the mode. If a mode change races this block, the
+      // second generation check rejects it instead of tagging an old Fusion/legacy block
+      // with the new epoch and allowing it to leak into the newly selected audio path.
+      const uint64_t audio_epoch = _audio_epoch.load(std::memory_order_acquire);
+      const uint64_t source_epoch = _audio_source_epoch.load(std::memory_order_acquire);
+      const Diversity diversity = _diversity.load(std::memory_order_acquire);
+      const int selected_source = _fusion_audio_source.load(std::memory_order_acquire);
+      const bool generation_current =
+          audio_epoch == _audio_epoch.load(std::memory_order_acquire) &&
+          source_epoch == _audio_source_epoch.load(std::memory_order_acquire);
+      if (generation_current && diversity == Diversity::Fusion &&
+          blk.fusion_context && blk.fusion_context->active.load(std::memory_order_acquire) &&
+          selected_source == static_cast<int>(path)) {
+        auto &audio_queue = antenna_b ? _audio_blocks_b : _audio_blocks_a;
+        audio_queued = audio_queue.push(blk.d, audio_epoch, source_epoch, static_cast<int>(path));
+      } else if (generation_current && diversity != Diversity::Fusion &&
+                 !antenna_b && !blk.fusion_context) {
+        audio_queued = _audio_blocks_a.push(blk.d, audio_epoch, source_epoch, 0);
+      }
+    }
+    if (audio_queued) kick_audio_worker();
     const int64_t t = now_ms();
     if (!antenna_b && t - _fps_t0_ms >= 1000) {
       const auto stats = current->stats();
@@ -1797,7 +1947,7 @@ void Radio::decode_loop(unsigned path) {
       _frames_at_last = stats.frames;
       _fps_t0_ms = t;
     }
-    queue.recycle(std::move(blk));
+    if (!audio_queued) queue.recycle(std::move(blk));
     busy += std::chrono::duration<double>(std::chrono::steady_clock::now() - ta).count();
     publish_load(t);
   }
@@ -1817,6 +1967,8 @@ void Radio::fusion_loop() {
   double busy = 0;
   int64_t t0 = now_ms();
   bool diagnostic_was_active = false;
+  int pending_audio_source = -1;
+  int64_t pending_audio_source_since_ms = 0;
   auto publish_load = [&](int64_t now) {
     if (now - t0 < 1000) return;
     if (cores.look()) _cores_back++;
@@ -1861,6 +2013,7 @@ void Radio::fusion_loop() {
     while (_fusionq.pop(work, 0, _stop)) {
       const bool context_changed = work.context != current;
       if (context_changed) {
+        pending_audio_source = -1;
         if (current) current->assembler.reset();
         current = work.context;
         if (current) {
@@ -1900,6 +2053,35 @@ void Radio::fusion_loop() {
         }
         if (time_fusion) _diagnostic_timing_producers.fetch_sub(1, std::memory_order_seq_cst);
         if (result.output == fusion::FusionRuntimeOutput::None) break;
+        if (result.output == fusion::FusionRuntimeOutput::SingleA) {
+          pending_audio_source = -1;
+          update_fusion_audio_source(0);
+        } else if (result.output == fusion::FusionRuntimeOutput::SingleB) {
+          pending_audio_source = -1;
+          update_fusion_audio_source(1);
+        } else if (result.output == fusion::FusionRuntimeOutput::Fused) {
+          // The one-second rolling pixel totals reflect actual per-region output decisions,
+          // including A's unregistered margins. Require a short stable majority before switching.
+          const auto contribution = current->runtime.diagnostics();
+          const uint64_t a_pixels = contribution.window_a_pixels;
+          const uint64_t b_pixels = contribution.window_b_pixels;
+          if (a_pixels != b_pixels) {
+            const int candidate = a_pixels > b_pixels ? 0 : 1;
+            const int selected = _fusion_audio_source.load(std::memory_order_acquire);
+            if (candidate == selected) {
+              pending_audio_source = -1;
+            } else if (candidate != pending_audio_source) {
+              pending_audio_source = candidate;
+              pending_audio_source_since_ms = now_ms();
+            } else if (now_ms() - pending_audio_source_since_ms >= 100) {
+              update_fusion_audio_source(candidate);
+              pending_audio_source = -1;
+            }
+          } else {
+            // Equal or unavailable contribution: retain the previous valid receiver.
+            pending_audio_source = -1;
+          }
+        }
         const PictureOpts picture = _picture.load(std::memory_order_relaxed);
         current->assembler.set_diagnostics_enabled(_diagnostic_active.load(std::memory_order_acquire));
         const bool time_output = _diagnostic_active.load(std::memory_order_acquire);

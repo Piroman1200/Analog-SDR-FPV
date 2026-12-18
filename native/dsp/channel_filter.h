@@ -51,7 +51,7 @@ public:
   };
   // After every block (`seconds` of signal): in or out, by how noisy the decoder finds the sync, and how wide and
   // where, by the levels it has. In whole MHz and quarters of one, so that it is not retuned for nothing.
-  void steer(const Sync &s, double seconds);
+  void steer(const Sync &s, double seconds, float minimum_width_mhz = 0.0f);
 
   // ---- demod()'s side ----
   // The filter as steer() last wanted it. True: it has changed (the caller tunes its mixer again: centre()).

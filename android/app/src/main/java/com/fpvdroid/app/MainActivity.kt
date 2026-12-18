@@ -60,6 +60,7 @@ private const val RETUNE_MIN_STATIC_LINES = 20L
 class MainActivity : Activity(), MenuView.Listener, UsbLink.Events {
     private val ui = Handler(Looper.getMainLooper())
     private val engine = Engine.get()
+    private val audioPlayback by lazy(LazyThreadSafetyMode.NONE) { AudioPlayback(this, engine, engine::log) }
     private lateinit var settings: Settings
     private lateinit var link: UsbLink
 
@@ -251,6 +252,7 @@ class MainActivity : Activity(), MenuView.Listener, UsbLink.Events {
     override fun onStart() {
         super.onStart()
         foreground = true
+        audioPlayback.setEnabled(settings.audioEnabled)
         ui.removeCallbacks(closeInBackground)
         ui.removeCallbacks(poll)
         ui.post(poll)
@@ -282,6 +284,7 @@ class MainActivity : Activity(), MenuView.Listener, UsbLink.Events {
 
     override fun onStop() {
         if (opticalOverlay != null) stopOpticalLatencyPreview()
+        audioPlayback.setEnabled(false)
         foreground = false
         cancelRetune(restoreOriginal = true)
         ui.removeCallbacks(poll)
@@ -306,6 +309,7 @@ class MainActivity : Activity(), MenuView.Listener, UsbLink.Events {
 
     override fun onDestroy() {
         if (opticalOverlay != null) stopOpticalLatencyPreview()
+        audioPlayback.setEnabled(false)
         opticalPollHandler?.removeCallbacks(opticalPoll)
         opticalPollThread?.quitSafely()
         opticalPollThread = null
@@ -343,6 +347,12 @@ class MainActivity : Activity(), MenuView.Listener, UsbLink.Events {
         val gain = engine.setGain(if (settings.gainAuto) -1.0 else settings.gainDb.toDouble())
         engine.setDiversity(settings.diversity.code)
         engine.setBlindSpotRepair(settings.blindSpotRepair)
+        engine.setAudioEnabled(settings.audioEnabled)
+        engine.setAudioSubcarrierHz(settings.audioSubcarrierMhz * 1e6)
+        engine.setAudioDeviationHz(settings.audioDeviationKhz * 1e3)
+        engine.setAudioDeemphasisUs(settings.audioDeemphasisUs.toDouble())
+        audioPlayback.setVolume(settings.audioVolume)
+        audioPlayback.setEnabled(foreground && settings.audioEnabled)
         return engine.setOffsetTuning(settings.offsetTune) || rate || gain
     }
 
@@ -548,6 +558,7 @@ class MainActivity : Activity(), MenuView.Listener, UsbLink.Events {
 
     override fun onSignal() {
         if (applySignal()) retune()
+        if (foreground) audioPlayback.setEnabled(settings.audioEnabled)
     }
 
     /** A view slider is being dragged, or was let go: while it is, the picture fills the screen, so the change can be judged. */

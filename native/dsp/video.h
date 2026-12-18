@@ -204,6 +204,7 @@ public:
            LineSink line_sink = {}, LineSinkIdentity line_identity = {});
   ~FrontEnd();
   void set_shift(double shift_hz);  // carrier offset from the stream centre (Hz) to bring to 0
+  void set_audio_subcarrier(double frequency_hz, bool enabled) noexcept;
   double shift() const { return _shift; }
   // Any thread. decode() takes the new set at the next line of video.
   void set_picture(const PictureOpts &p) { _picture.store(p, std::memory_order_relaxed); }
@@ -237,6 +238,7 @@ private:
   int _phase = 0;                  // start of the next halfband window in the next chunk (0 or 1)
   std::vector<float> _dbuf;
   std::atomic<PictureOpts> _picture;  // set_picture(): read by the decoder at each line
+  std::atomic<float> _audio_min_filter_width_mhz{0.0f};  // preserve the sound-subcarrier sidebands before FM demod.
   void tune(double hz);
   Decoder *_dec;
   ChannelFilter *_chan = nullptr;  // the channel filter (channel_filter.h); null: none (DecoderOpts::channel_filter)

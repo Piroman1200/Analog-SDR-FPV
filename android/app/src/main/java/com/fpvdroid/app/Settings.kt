@@ -94,6 +94,12 @@ class Settings(private val prefs: SharedPreferences) {
     var blindSpotRepair by pref("blind_spot_repair", true) // what the chip's blind spot does, undone in the samples
     var gainAuto by pref("gain_auto", true)                  // the gain left to the radio (native/radio/gain_control.h)
     var gainDb by pref("gain_db", 30f)                       // when it is not: 0..GAIN_MAX
+    // Optional analog VTX sound subcarrier. 6.5 MHz is common on FPV VTXs, but not universal.
+    var audioEnabled by pref("audio_enabled", false)
+    var audioSubcarrierMhz by pref("audio_subcarrier_mhz", 6.5)
+    var audioDeviationKhz by pref("audio_deviation_khz", 75f)
+    var audioDeemphasisUs by pref("audio_deemphasis_us", 75)
+    var audioVolume by pref("audio_volume", 1f)
     // spectrum: whose channels it marks (Plans)
     var spectrumSystem by pref("spectrum_marks", ChannelSystem.ANALOG)
     /** One-shot local analog retune half-range, fixed at ±2 MHz. Legacy saved selections are ignored. */

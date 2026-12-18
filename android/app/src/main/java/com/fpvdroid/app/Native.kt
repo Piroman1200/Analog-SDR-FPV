@@ -40,6 +40,14 @@ interface Engine {
     fun setGain(db: Double): Boolean
     /** What a watch does with the two antennas ([Diversity.code]: 0 A alone, 1 combined, 2 the cleaner). At once. */
     fun setDiversity(mode: Int)
+    /** Enable optional analog sound-subcarrier DSP and PCM production. */
+    fun setAudioEnabled(enabled: Boolean) {}
+    /** Centre frequency of the analog sound subcarrier, in Hz. */
+    fun setAudioSubcarrierHz(frequencyHz: Double) {}
+    fun setAudioDeviationHz(deviationHz: Double) {}
+    fun setAudioDeemphasisUs(microseconds: Double) {}
+    /** Drain mono 48 kHz PCM; zero means active-stream underrun, negative means no analog audio stream. */
+    fun readAudio(output: ShortArray): Int = -1
     /**
      * HDZero's OSD: the goggles' font (BTFL_000.bmp as [android.graphics.Bitmap.getPixels] gives it, [w] x [h]), which
      * the radio draws the flight controller's characters with, into the picture (native/radio/osd_draw.h). False: it
@@ -170,6 +178,11 @@ object Native : Engine {
     external override fun setWatchRate(rateSel: Int): Boolean
     external override fun setGain(db: Double): Boolean
     external override fun setDiversity(mode: Int)
+    external override fun setAudioEnabled(enabled: Boolean)
+    external override fun setAudioSubcarrierHz(frequencyHz: Double)
+    external override fun setAudioDeviationHz(deviationHz: Double)
+    external override fun setAudioDeemphasisUs(microseconds: Double)
+    external override fun readAudio(output: ShortArray): Int
     external override fun setOsdFont(argb: IntArray, w: Int, h: Int): Boolean
     external override fun setOsd(on: Boolean)
     external override fun setHdzHide(on: Boolean)
