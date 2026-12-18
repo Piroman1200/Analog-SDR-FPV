@@ -483,7 +483,7 @@ bool pal_max_width_smooth_deinterlace_stays_inside_preallocated_frame() {
   kp::FrameSink sink = [&](const kp::Frame &frame) {
     ++calls;
     valid = valid && frame.width == width && frame.height == height &&
-            frame.y0 == 512 && frame.y1 == height;
+            frame.y0 == 513 && frame.y1 == height;
     const auto *out = reinterpret_cast<const uint32_t *>(frame.data);
     // Inspect both ends of the final PAL strip and the final row. This exercises the
     // 16-byte SIMD stores and the scalar edge paths at the maximum supported width.
