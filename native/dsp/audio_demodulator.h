@@ -48,6 +48,9 @@ class AudioPcmQueue {
   }
 
   uint64_t dropped_samples() const noexcept { return _dropped.load(std::memory_order_relaxed); }
+  std::size_t size() const noexcept {
+    return _head.load(std::memory_order_acquire) - _tail.load(std::memory_order_acquire);
+  }
 
  private:
   struct Sample {
@@ -92,6 +95,9 @@ class AudioDemodBlockQueue {
   }
 
   uint64_t dropped_blocks() const noexcept { return _dropped.load(std::memory_order_relaxed); }
+  std::size_t size() const noexcept {
+    return _head.load(std::memory_order_acquire) - _tail.load(std::memory_order_acquire);
+  }
 
   bool pop(AudioDemodBlock &output) noexcept {
     const uint32_t tail = _tail.load(std::memory_order_relaxed);
