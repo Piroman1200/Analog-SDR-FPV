@@ -1680,7 +1680,7 @@ void Radio::process_audio(const std::vector<float> &discriminator, int source,
 }
 
 void Radio::audio_loop() {
-  boost_thread("audio");
+  // Optional audio DSP stays at the normal thread priority so it yields to video and Fusion workers.
   AudioDemodBlock block;
   double busy_seconds = 0.0;
   int64_t load_window_start_ms = now_ms();
