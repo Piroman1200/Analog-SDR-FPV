@@ -214,18 +214,6 @@ class FusionFieldAssembler {
   }
 
 
-  // Compatibility overload for existing tests/callers with a known full-width row.
-  // Production passes a sized span so the source extent is checked before any copy.
-  bool push(const FusionRuntimeResult &result, const uint32_t *pixels,
-            const FrameSink &sink, bool strips = true, bool smooth_lines = false) noexcept {
-    if (!pixels || result.width <= 0) {
-      reject(1);
-      return false;
-    }
-    return push(result, std::span<const uint32_t>(pixels, static_cast<std::size_t>(result.width)),
-                sink, strips, smooth_lines);
-  }
-
   void reset() noexcept {
     if (_active && _next_row > 0) {
       if (_diagnostics_enabled) ++_diagnostics.aborted_fields;
