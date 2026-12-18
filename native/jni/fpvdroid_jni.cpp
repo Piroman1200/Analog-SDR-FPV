@@ -322,6 +322,14 @@ JNIEXPORT void JNICALL Java_com_fpvdroid_app_Native_setAudioSubcarrierHz(JNIEnv 
   if (g_radio) g_radio->set_audio_subcarrier_hz(frequency_hz);
 }
 
+JNIEXPORT void JNICALL Java_com_fpvdroid_app_Native_setAudioDeviationHz(JNIEnv *, jclass, jdouble deviation_hz) {
+  if (g_radio) g_radio->set_audio_deviation_hz(deviation_hz);
+}
+
+JNIEXPORT void JNICALL Java_com_fpvdroid_app_Native_setAudioDeemphasisUs(JNIEnv *, jclass, jdouble microseconds) {
+  if (g_radio) g_radio->set_audio_deemphasis_us(microseconds);
+}
+
 // Pull a bounded block of mono 48 kHz PCM. The radio DSP thread is the sole producer.
 JNIEXPORT jint JNICALL Java_com_fpvdroid_app_Native_readAudio(JNIEnv *env, jclass, jshortArray output) {
   if (!g_radio || !output) return 0;
