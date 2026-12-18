@@ -152,7 +152,6 @@ class AudioDemodulator {
     _gate_count = 0;
     _gate_open = false;
     _gate_gain = 0.0;
-    _gate_target = 0.0;
   }
 
   void set_deviation_hz(double deviation_hz) noexcept {
