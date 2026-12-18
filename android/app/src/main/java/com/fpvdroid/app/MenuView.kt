@@ -860,6 +860,28 @@ class MenuView(ctx: Context, private val s: Settings, private val on: Listener) 
         p.addView(gainRow)
         showGainRow()
         p.addView(divider(context))
+        p.addView(SettingRow(context, "Analog audio", "Optional VTX sound-subcarrier reception. Disabled by default; video-only transmitters remain silent.",
+            Toggle(context, s.audioEnabled) { enabled ->
+                s.audioEnabled = enabled
+                on.onSignal()
+            }))
+        lateinit var audioFrequencyRow: SettingRow
+        audioFrequencyRow = SettingRow(context, "Audio subcarrier", "${"%.1f".format(s.audioSubcarrierMhz)} MHz",
+            Slider(context, 4.5f, 9.0f, s.audioSubcarrierMhz.toFloat(), 0.1f) { value, done ->
+                s.audioSubcarrierMhz = (value * 10f).roundToInt() / 10.0
+                audioFrequencyRow.detailView.text = "${"%.1f".format(s.audioSubcarrierMhz)} MHz"
+                if (done) on.onSignal()
+            }.apply { spoken = { "${"%.1f".format(it)} MHz" } }.sized(dpi(216f)))
+        p.addView(audioFrequencyRow)
+        lateinit var audioVolumeRow: SettingRow
+        audioVolumeRow = SettingRow(context, "Audio volume", "${(s.audioVolume * 100f).roundToInt()}%",
+            Slider(context, 0f, 1f, s.audioVolume, 0.05f) { value, done ->
+                s.audioVolume = value.coerceIn(0f, 1f)
+                audioVolumeRow.detailView.text = "${(s.audioVolume * 100f).roundToInt()}%"
+                if (done) on.onSignal()
+            }.apply { spoken = { "${(it * 100f).roundToInt()} percent" } }.sized(dpi(216f)))
+        p.addView(audioVolumeRow)
+        p.addView(divider(context))
         stats.setLineSpacing(dp(3f), 1f)
         p.addView(stats, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dpi(12f) })
         p.addView(divider(context))
