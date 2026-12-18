@@ -1025,7 +1025,8 @@ void Radio::new_front_end(const Bank &b) {
     const FrameSink unused_frames = [](const Frame &) {};
     _fe = std::make_shared<FrontEnd>(b.fs, b.shift_hz, unused_frames, o, _picture.load(),
         [this, quality_stats, context](const CompletedLine &line) {
-          const bool capture = _line_capture_enabled.load(std::memory_order_acquire) && static_cast<bool>(_line_sink);
+          const bool capture = _line_capture_enabled.load(std::memory_order_acquire) &&
+                               static_cast<bool>(_line_sink) && !fusion_paths();
           const int64_t callback_ns = capture ? steady_now_ns() : 0;
           const bool time_line = _diagnostic_active.load(std::memory_order_acquire);
           if (time_line) _diagnostic_timing_producers.fetch_add(1, std::memory_order_seq_cst);

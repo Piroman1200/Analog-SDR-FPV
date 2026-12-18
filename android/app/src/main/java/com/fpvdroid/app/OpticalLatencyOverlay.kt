@@ -112,7 +112,7 @@ internal class OpticalLatencyOverlay(
             vsyncToPresentMs.clear()
             runStartedElapsedRealtimeMs = SystemClock.elapsedRealtime()
             if (!onStartMeasurement()) {
-                captureSummary = "The native measurement could not start."
+                captureSummary = "Optical latency measurement is unavailable in Fusion mode: it would measure the A-path raster, not the assembled fused output. Switch diversity to Off, Combine or Best and try again."
                 status.text = "$instructions\n\n$captureSummary"
                 return@setOnClickListener
             }

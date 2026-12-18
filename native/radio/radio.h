@@ -132,6 +132,7 @@ public:
   // grid point nearest the pilot (at most 2.5 MHz from it). Off by default.
   bool set_offset_tuning(bool on);
   void set_line_capture_enabled(bool on) { _line_capture_enabled.store(on, std::memory_order_relaxed); }
+  bool optical_line_capture_supported() const { return kp::optical_line_capture_supported(_diversity.load(std::memory_order_acquire)); }
   // The hardware centre off-centre tuning picks for a pilot at hz, streaming at fs.
   static double offset_centre(double hz, double fs);
   // Antenna handling. Off/Combine/Best retain the legacy pre-demodulator path. Fusion independently decodes

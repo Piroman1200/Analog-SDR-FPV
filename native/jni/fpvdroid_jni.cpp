@@ -579,6 +579,11 @@ JNIEXPORT jstring JNICALL Java_com_fpvdroid_app_Native_opticalLines(JNIEnv *env,
 
 
 JNIEXPORT jboolean JNICALL Java_com_fpvdroid_app_Native_startOpticalMeasurement(JNIEnv *, jclass) {
+  // Fusion's A decoder is not the assembled output. Refuse the run rather than label A-path latency as Fusion.
+  if (g_radio && !g_radio->optical_line_capture_supported()) {
+    KP_LOGW("optical: measurement unavailable in Fusion mode (capture is not the fused raster)");
+    return JNI_FALSE;
+  }
   std::lock_guard<std::mutex> measurement_lock(g_optical_measurement_mutex);
   {
     std::lock_guard<std::mutex> poll_lock(g_optical_line_poll_mutex);

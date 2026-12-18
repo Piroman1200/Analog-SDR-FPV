@@ -1,5 +1,6 @@
 #include "optical_line_capture.h"
 #include "decode_queue.h"
+#include "diversity.h"
 
 #include <array>
 #include <atomic>
@@ -214,6 +215,12 @@ bool sustained_pal_ntsc_rate_drain_has_headroom() {
   return sustained_rate_drain_has_headroom(kPalLinesPerSecond) &&
          sustained_rate_drain_has_headroom(kNtscLinesPerSecond);
 }
+bool fusion_mode_is_not_reported_as_optical_capture() {
+  return check(kp::optical_line_capture_supported(kp::Diversity::Off), "Off supports single-raster optical capture") &&
+         check(kp::optical_line_capture_supported(kp::Diversity::Combine), "Combine supports single-raster optical capture") &&
+         check(kp::optical_line_capture_supported(kp::Diversity::Best), "Best supports single-raster optical capture") &&
+         check(!kp::optical_line_capture_supported(kp::Diversity::Fusion), "Fusion cannot report A-path capture as fused latency");
+}
 bool disabled_capture_is_inert() {
   kp::OpticalLineCapture capture;
   std::array<uint32_t, 64> pixels{};
@@ -230,7 +237,7 @@ bool disabled_capture_is_inert() {
 int main() {
   if (!captures_luma_and_metadata() || !decode_queue_stamps_actual_enqueue_and_respects_opt_in() ||
       !bounded_overflow_and_invalid_rows() || !every_completed_line_is_preserved() ||
-      !sustained_pal_ntsc_rate_drain_has_headroom() || !disabled_capture_is_inert()) return 1;
+      !sustained_pal_ntsc_rate_drain_has_headroom() || !fusion_mode_is_not_reported_as_optical_capture() || !disabled_capture_is_inert()) return 1;
   std::cout << "Optical line capture tests passed\n";
   return 0;
 }
