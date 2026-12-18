@@ -370,7 +370,10 @@ class DiagnosticsSessionLifecycleTest {
             durationNanos = 1L,
             pollIntervalMillis = 5L,
             publishArchive = { _, rawFile, rawSummary, _, _, _ -> assertEquals(72L, rawFile.length()); assertTrue(rawSummary.contains("sample_count")); publishes.incrementAndGet(); completed.countDown(); "test.zip" },
-            elapsedRealtimeNanos = { testClock.getAndAdd(50_000_000L) },
+            elapsedRealtimeNanos = {
+                clockCalls.incrementAndGet()
+                testClock.getAndAdd(50_000_000L)
+            },
             environmentSnapshotProvider = { "{}" },
         ))
 
@@ -411,6 +414,8 @@ class DiagnosticsSessionLifecycleTest {
         val testClock = AtomicLong(1_000_000_000L)
         var publishedReason = ""
         var publishFailure: Throwable? = null
+        val workerEvents = java.util.Collections.synchronizedList(mutableListOf<String>())
+        val clockCalls = AtomicInteger()
 
         DiagnosticsSession.attach(activity)
         assertTrue(DiagnosticsSession.start(
@@ -434,7 +439,7 @@ class DiagnosticsSessionLifecycleTest {
             droppedBanks = { 0L },
             droppedBytes = { 0L },
             sequenceGaps = { 0L },
-            log = {},
+            log = { workerEvents.add(it) },
             durationNanos = null,
             mode = DiagnosticCaptureMode.TWENTY_FOUR_MIB,
             pollIntervalMillis = 5L,
@@ -457,7 +462,13 @@ class DiagnosticsSessionLifecycleTest {
             environmentSnapshotProvider = { "{}" },
         ))
 
-        assertTrue("the byte-budget worker should terminate after native input stall", completed.await(5, TimeUnit.SECONDS))
+        val completedInTime = completed.await(5, TimeUnit.SECONDS)
+        assertTrue(
+            "the byte-budget worker should terminate after native input stall; " +
+                "stateCalls=" + stateCalls.get() + ", clockCalls=" + clockCalls.get() +
+                ", workerEvents=" + workerEvents.toList(),
+            completedInTime,
+        )
         assertTrue("archive publication failed: " + publishFailure, publishFailure == null)
         assertEquals("input_stalled", publishedReason)
         assertTrue("expected initial state query and worker state polls; got " + stateCalls.get(), stateCalls.get() >= 2)
