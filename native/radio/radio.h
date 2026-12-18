@@ -154,13 +154,19 @@ public:
   // Optional analog sound-subcarrier reception. Disabled means no audio DSP work.
   void set_audio_enabled(bool enabled) noexcept {
     const bool previous = _audio_enabled.exchange(enabled, std::memory_order_acq_rel);
-    if (previous != enabled) _audio_epoch.fetch_add(1, std::memory_order_acq_rel);
+    if (previous != enabled) {
+      _audio_epoch.fetch_add(1, std::memory_order_acq_rel);
+      kick_audio_worker();
+    }
   }
   void set_audio_subcarrier_hz(double frequency_hz) noexcept {
     if (!std::isfinite(frequency_hz)) return;
     const double value = std::clamp(frequency_hz, 4'500'000.0, 9'000'000.0);
     const double previous = _audio_subcarrier_hz.exchange(value, std::memory_order_acq_rel);
-    if (previous != value) _audio_epoch.fetch_add(1, std::memory_order_acq_rel);
+    if (previous != value) {
+      _audio_epoch.fetch_add(1, std::memory_order_acq_rel);
+      kick_audio_worker();
+    }
   }
   std::size_t read_audio(int16_t *output, std::size_t capacity) noexcept {
     if (!output || capacity == 0 || !_audio_enabled.load(std::memory_order_acquire)) return 0;
