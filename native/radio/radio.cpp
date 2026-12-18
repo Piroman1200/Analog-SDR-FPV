@@ -1850,7 +1850,8 @@ void Radio::fusion_loop() {
     // Row callbacks signal this binary semaphore without taking the ThreadQueue mutex.
     // The short timed wait also bounds single-source fallback deadline overshoot and lets
     // shutdown make progress even when no further decoder rows arrive.
-    _fusion_wakeup.try_acquire_for(std::chrono::milliseconds(2));
+    _fusion_wakeup.try_acquire_for(current && current->active.load(std::memory_order_acquire)
+        ? std::chrono::milliseconds(2) : std::chrono::milliseconds(200));
     _fusion_wakeup_pending.store(false, std::memory_order_release);
 
     FusionWork work;
@@ -1918,11 +1919,13 @@ void Radio::fusion_loop() {
       if (rows == 32 && (current->runtime.queue_depth_a() > 0 ||
           current->runtime.queue_depth_b() > 0))
         kick_fusion_worker();
+      const double status_now_s = std::chrono::duration<double>(
+          std::chrono::steady_clock::now().time_since_epoch()).count();
       const int64_t t = now_ms();
       if (t - _fusion_status_t_ms >= 250) {
         FusionStatus snapshot;
         snapshot.active = true;
-        snapshot.clock_state = current->runtime.clock_lock_status(now_s).state;
+        snapshot.clock_state = current->runtime.clock_lock_status(status_now_s).state;
         snapshot.diagnostics = current->runtime.diagnostics();
         if (_diagnostic_active.load(std::memory_order_acquire)) {
           snapshot.queue_depth_a = current->runtime.queue_depth_a();
@@ -1943,11 +1946,14 @@ void Radio::fusion_loop() {
         }
         _fusion_status_t_ms = t;
       }
-    } else {
+    } else if (current) {
       std::lock_guard<std::mutex> l(_m);
       const std::string startup_error = _fusion_status.error;
       _fusion_status = FusionStatus{};
       _fusion_status.error = startup_error;
+    } else {
+      publish_load(now_ms());
+      continue;
     }
     busy += std::chrono::duration<double>(std::chrono::steady_clock::now() - ta).count();
     publish_load(now_ms());
