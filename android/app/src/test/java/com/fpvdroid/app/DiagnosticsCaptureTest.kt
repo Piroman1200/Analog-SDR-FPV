@@ -192,10 +192,18 @@ class DiagnosticZipArchiveTest {
             val output = ByteArrayOutputStream()
             DiagnosticZipArchive.write(output, manifest, telemetry, rawFile, readme)
             DiagnosticZipArchive.verify(ByteArrayInputStream(output.toByteArray()))
+            var rawEntryMethod = -1
             val extracted = java.util.zip.ZipInputStream(ByteArrayInputStream(output.toByteArray())).use { zip ->
-                while (zip.nextEntry?.name != "dongle-output.bin") { }
+                while (true) {
+                    val entry = zip.nextEntry ?: throw AssertionError("raw capture entry is missing")
+                    if (entry.name == "dongle-output.bin") {
+                        rawEntryMethod = entry.method
+                        break
+                    }
+                }
                 zip.readBytes()
             }
+            assertEquals("large raw IQ must be stored verbatim, not deflated", ZipEntry.STORED, rawEntryMethod)
             assertTrue(dongle.contentEquals(extracted))
         } finally {
             rawFile.delete()
