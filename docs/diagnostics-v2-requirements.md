@@ -22,7 +22,7 @@ Use short rolling aggregates (approximately one-second windows) and update the U
 
 ### Comprehensive telemetry recording
 
-When the user explicitly starts either diagnostic mode, save the comprehensive diagnostic dataset described below for exactly the same actual interval as the raw-input capture. The recording must include detailed temporal data, not only summary averages.
+When the user explicitly starts either diagnostic mode, save the comprehensive diagnostic dataset described below for exactly the same actual interval as the raw-input capture. The recording must include detailed temporal data, not only summary averages. The serialized Android telemetry JSONL is bounded to 40 MiB UTF-8 per capture; the raw-input capture budget remains independently defined by the selected raw-input mode.
 
 When comprehensive recording is inactive, its instrumentation must impose effectively zero processing overhead:
 
@@ -56,7 +56,7 @@ Record input/output frame totals, row totals, fused/fallback/held/lost row total
 
 ### 4. Event timestamps and lifetime statistics
 
-Record last-event timestamps for relevant state transitions, drops, overflows, rejections, clock updates and output events. Include relevant lifetime counters/statistics and their interval deltas. Keep event history bounded and report any telemetry-buffer overflow explicitly.
+Record last-event timestamps for relevant state transitions, drops, overflows, rejections, clock updates and output events. Include relevant lifetime counters/statistics and their interval deltas. Keep event history bounded and report any telemetry-buffer overflow explicitly. The Android JSONL snapshot has a hard 40 MiB UTF-8 limit; it stops accepting additional samples at the first record that would exceed the limit and reports the omitted sample count in the manifest/summary.
 
 ### 5. CPU placement and thermal state
 
