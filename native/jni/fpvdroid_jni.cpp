@@ -706,6 +706,13 @@ JNIEXPORT jstring JNICALL Java_com_fpvdroid_app_Native_finishOpticalMeasurement(
   stats.transitions_rejected = total_stats.transitions_rejected - g_optical_stats_baseline.transitions_rejected;
   stats.invalidated_runs = total_stats.invalidated_runs - g_optical_stats_baseline.invalidated_runs;
   stats.rejected_invalid_metadata = total_stats.rejected_invalid_metadata - g_optical_stats_baseline.rejected_invalid_metadata;
+  stats.rejected_missing_flags = total_stats.rejected_missing_flags - g_optical_stats_baseline.rejected_missing_flags;
+  stats.rejected_holdover = total_stats.rejected_holdover - g_optical_stats_baseline.rejected_holdover;
+  stats.rejected_invalid_row = total_stats.rejected_invalid_row - g_optical_stats_baseline.rejected_invalid_row;
+  stats.rejected_invalid_parity = total_stats.rejected_invalid_parity - g_optical_stats_baseline.rejected_invalid_parity;
+  stats.rejected_invalid_receiver_timestamp = total_stats.rejected_invalid_receiver_timestamp - g_optical_stats_baseline.rejected_invalid_receiver_timestamp;
+  stats.rejected_invalid_source_timestamp = total_stats.rejected_invalid_source_timestamp - g_optical_stats_baseline.rejected_invalid_source_timestamp;
+  stats.rejected_invalid_completion_timestamp = total_stats.rejected_invalid_completion_timestamp - g_optical_stats_baseline.rejected_invalid_completion_timestamp;
   stats.rejected_source_generation = total_stats.rejected_source_generation - g_optical_stats_baseline.rejected_source_generation;
   stats.rejected_field_order = total_stats.rejected_field_order - g_optical_stats_baseline.rejected_field_order;
   stats.rejected_duplicate_row = total_stats.rejected_duplicate_row - g_optical_stats_baseline.rejected_duplicate_row;
@@ -728,6 +735,13 @@ JNIEXPORT jstring JNICALL Java_com_fpvdroid_app_Native_finishOpticalMeasurement(
   out += ",\"invalidatedRuns\":" + std::to_string(stats.invalidated_runs);
   out += ",\"rejectionReasons\":{";
   out += "\"invalidMetadata\":" + std::to_string(stats.rejected_invalid_metadata);
+  out += ",\"missingFlags\":" + std::to_string(stats.rejected_missing_flags);
+  out += ",\"holdoverRows\":" + std::to_string(stats.rejected_holdover);
+  out += ",\"invalidRasterRow\":" + std::to_string(stats.rejected_invalid_row);
+  out += ",\"invalidFieldParity\":" + std::to_string(stats.rejected_invalid_parity);
+  out += ",\"invalidReceiverTimestamp\":" + std::to_string(stats.rejected_invalid_receiver_timestamp);
+  out += ",\"invalidSourceTimestamp\":" + std::to_string(stats.rejected_invalid_source_timestamp);
+  out += ",\"invalidCompletionTimestamp\":" + std::to_string(stats.rejected_invalid_completion_timestamp);
   out += ",\"sourceGenerationChanged\":" + std::to_string(stats.rejected_source_generation);
   out += ",\"fieldOrderOrParity\":" + std::to_string(stats.rejected_field_order);
   out += ",\"duplicateRow\":" + std::to_string(stats.rejected_duplicate_row);
@@ -737,13 +751,20 @@ JNIEXPORT jstring JNICALL Java_com_fpvdroid_app_Native_finishOpticalMeasurement(
   out += ",\"transitionOrderOrState\":" + std::to_string(stats.rejected_transition_order);
   out += ",\"timestampSourceChanged\":" + std::to_string(stats.rejected_timestamp_source);
   out += ",\"poisonedTransition\":" + std::to_string(stats.rejected_poisoned_transition) + "}}}";
-  KP_LOGI("optical: finished accepted=%d output_fields=%llu valid_transitions_first=%llu valid_transitions_full=%llu accepted_runs=%zu rejected_lines=%llu invalid_metadata=%llu source_generation=%llu order=%llu duplicate=%llu capacity=%llu poisoned=%llu transition_timestamp=%llu transition_order=%llu provider_change=%llu",
+  KP_LOGI("optical: finished accepted=%d output_frames=%llu valid_transitions_first=%llu valid_transitions_full=%llu accepted_runs=%zu rejected_lines=%llu invalid_metadata=%llu missing_flags=%llu holdover=%llu invalid_row=%llu invalid_parity=%llu invalid_receiver_ts=%llu invalid_source_ts=%llu invalid_completion_ts=%llu source_generation=%llu order=%llu duplicate=%llu capacity=%llu poisoned=%llu transition_timestamp=%llu transition_order=%llu provider_change=%llu",
           accepted ? 1 : 0,
           static_cast<unsigned long long>(g_optical_lines.frames_detected() - g_optical_frame_count_baseline),
           static_cast<unsigned long long>(stats.first_observations),
           static_cast<unsigned long long>(stats.full_observations), summary.completed_runs,
           static_cast<unsigned long long>(stats.rejected_observations),
           static_cast<unsigned long long>(stats.rejected_invalid_metadata),
+          static_cast<unsigned long long>(stats.rejected_missing_flags),
+          static_cast<unsigned long long>(stats.rejected_holdover),
+          static_cast<unsigned long long>(stats.rejected_invalid_row),
+          static_cast<unsigned long long>(stats.rejected_invalid_parity),
+          static_cast<unsigned long long>(stats.rejected_invalid_receiver_timestamp),
+          static_cast<unsigned long long>(stats.rejected_invalid_source_timestamp),
+          static_cast<unsigned long long>(stats.rejected_invalid_completion_timestamp),
           static_cast<unsigned long long>(stats.rejected_source_generation),
           static_cast<unsigned long long>(stats.rejected_field_order),
           static_cast<unsigned long long>(stats.rejected_duplicate_row),
