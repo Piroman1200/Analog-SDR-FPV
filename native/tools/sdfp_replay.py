@@ -106,22 +106,21 @@ def replay(kp_replay: pathlib.Path, recording: pathlib.Path, sample_rate: float,
             )
         stderr = result.stderr.decode(errors='replace')
         match = re.search(
-            r"optical_capture fields=(\d+) rejected=(\d+) rows=(\d+) drops=(\d+) standard=(\S+)",
+            r"optical_capture fields=(\d+) complete_fields=(\d+) rejected=(\d+) rows=(\d+) drops=(\d+) standard=(\S+)",
             stderr,
         )
         if not match:
             raise RuntimeError(f"{lane} replay did not report optical capture statistics: {stderr[-2000:]}")
-        fields, rejected, rows, drops = (int(match.group(i)) for i in range(1, 5))
-        standard = match.group(5)
-        expected_rows = 288 if standard == "PAL" else 242 if standard == "NTSC" else 0
-        if fields and (rejected or drops or rows != fields * expected_rows):
+        fields, complete_fields, rejected, rows, drops = (int(match.group(i)) for i in range(1, 6))
+        standard = match.group(6)
+        if fields and (complete_fields < fields or rejected or drops):
             raise RuntimeError(
-                f"{lane} optical capture mismatch: fields={fields}, rows={rows}, "
-                f"expected={fields * expected_rows}, rejected={rejected}, drops={drops}"
+                f"{lane} optical capture mismatch: completed={fields}, full_row_fields={complete_fields}, "
+                f"rows={rows}, rejected={rejected}, drops={drops}"
             )
         return fields, standard, (
-            f"optical_rows={rows}, rejected_fields={rejected}, queue_drops={drops}; "
-            f"{stderr[-800:]}"
+            f"optical_rows={rows}, full_row_fields={complete_fields}, "
+            f"rejected_fields={rejected}, queue_drops={drops}; {stderr[-800:]}"
         )
 
     count, standard, log = run(command)
