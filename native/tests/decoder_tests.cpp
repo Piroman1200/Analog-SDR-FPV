@@ -145,22 +145,26 @@ static void frames_say_when_their_lines_were_taken() {
 static void optical_capture_counts_pal_and_ntsc_fields() {
   for (const Tv *tv : kBothTv) {
     const Signal signal = moving_stripes(0.31, *tv);
-    int frames = 0;
+    int callbacks = 0, completed_fields = 0;
+    PictureOpts picture;
+    picture.strips = true;
     kp::OpticalLineCapture capture;
     capture.set_enabled(true);
     FrontEnd fe(kFs, 0, [&](const Frame &frame) {
-      ++frames;
+      ++callbacks;
+      if (frame.finished()) ++completed_fields;
       capture.push_frame(frame);
-    }, DecoderOpts{}, PictureOpts{}, {}, LineSinkIdentity{17, 29, true});
+    }, DecoderOpts{}, picture, {}, LineSinkIdentity{17, 29, true});
     feed(fe, signal);
     const int expected_rows = tv->std.window.lines;
     kp::OpticalLineSample sample{};
     size_t rows = 0;
     while (capture.pop(sample)) ++rows;
-    CHECK(frames >= 8);
-    CHECK(capture.frames_detected() == static_cast<uint64_t>(frames));
+    CHECK(callbacks > completed_fields * 4);  // the real decoder delivered multiple strips per field
+    CHECK(completed_fields >= 8);
+    CHECK(capture.frames_detected() == static_cast<uint64_t>(completed_fields));
     CHECK(capture.frames_rejected() == 0);
-    CHECK(rows >= static_cast<size_t>(frames - 1) * static_cast<size_t>(expected_rows));
+    CHECK(rows == static_cast<size_t>(completed_fields) * static_cast<size_t>(expected_rows));
   }
 }
 
