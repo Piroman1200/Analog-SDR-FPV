@@ -19,9 +19,9 @@ struct OpticalLineSample {
   int32_t picture_row = -1;
   int8_t field_parity = -1;
   uint8_t flags = 0;  // PAL, identity, sync lock, holdover, samples, source-time, completion-time, receiver-time
-  double source_line_time_s = 0;
-  double row_completion_time_s = 0;
-  double receiver_output_time_s = 0;
+  double source_line_time_s = 0;       // optional source/adapter clock
+  double row_completion_time_s = 0;    // receiver-side row/strip completion clock
+  double receiver_output_time_s = 0;   // final selected-mode FrameSink clock
   double line_grid_sample = -1;
   PipelineTiming pipeline_timing{};
   std::array<uint8_t, kLumaBins> luma{};
