@@ -115,5 +115,4 @@ jobs:
           ctest --test-dir build/recorded-sdr
           --output-on-failure
           --timeout 120
-          -R '^fusion_iq_replay_recorded
-
+          -R '^fusion_iq_replay_recorded$'
