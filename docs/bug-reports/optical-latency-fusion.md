@@ -19,7 +19,7 @@
 
 - `Frame` now carries output field identity from the normal decoder and Fusion assembler.
 - The JNI `FrameSink` captures the final selected-mode raster. Each strip contributes only new field rows to a bounded queue.
-- Receiver output timestamps are taken at the final selected-mode callback; source timestamps remain separate metadata. Target presentation timestamps continue to come from the selected display presentation provider.
+- Receiver output timestamps are taken at the final selected-mode callback; source timestamps remain separate optional metadata when available. Target presentation timestamps continue to come from the selected display presentation provider.
 - The measurement correlates against receiver output timestamps, not the earlier RF sample timestamp.
 - The UI reports output frames, target transitions, valid first/full observations, accepted runs and reason-coded rejections separately.
 - Regression tests cover final-output strip capture, Fusion availability, actual field identity and independent source/receiver clocks.
