@@ -19,7 +19,7 @@
 **Acceptance criteria**
 1. [x] Both labels are configured as single-line text with deterministic 11 sp sizing; neither ellipsizes.
 2. [x] Buttons have matching sizing, padding and touch-target height.
-3. [x] The capture group reserves 192 dp; both labels fit at 2.0x font scale without ellipsizing.
+3. [x] The action group switches to a vertical stack below 220 dp and fills the available card width; both labels fit at 2.0x font scale without ellipsizing.
 4. [x] Robolectric regression test checks both complete labels, equal button heights, 44 dp touch targets and unchanged callbacks at 2.0x font scale in a 732 dp landscape layout.
 5. [x] Robolectric compact-portrait regression checks that the actions stack, remain inside the clipped card and retain complete labels at 2.0x font scale.
 6. [ ] Verify no clipping, overlap or layout shift in portrait/landscape on physical supported devices.
