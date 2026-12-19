@@ -297,7 +297,8 @@ class MenuView(ctx: Context, private val s: Settings, private val on: Listener) 
         updatePreviewPosition()
     }
 
-    /**     * Report the preview in window coordinates relative to this menu. Unlike descendant layout bounds,
+    /**
+     * Report the preview in window coordinates relative to this menu. Unlike descendant layout bounds,
      * getLocationInWindow includes the rail's animated translation and any scroll offset. The native renderer
      * uses this rectangle to clip the live picture, so leaving out a translation creates a visible displaced strip.
      */
@@ -596,7 +597,8 @@ class MenuView(ctx: Context, private val s: Settings, private val on: Listener) 
         // what the channel is watched as: analog video, or HDZero (its VTX on some of the same channels: with it, the
         // band picker offers HDZero's two bands, HdzBand, and the tiles their channels)
         val systems = listOf("Analog", "HDZero")
-        systemPicker = Segmented(context, systems, if (s.hdzero) 1 else 0) { i ->            s.clearExactFrequency()
+        systemPicker = Segmented(context, systems, if (s.hdzero) 1 else 0) { i ->
+            s.clearExactFrequency()
             s.hdzero = i == 1
             if (s.hdzero) spectrumPage.clearRetuneSelection()
             syncChannel()
@@ -895,7 +897,8 @@ class MenuView(ctx: Context, private val s: Settings, private val on: Listener) 
                 }.apply { spoken = { "${(it * 100f).roundToInt()} percent" } }.sized(dpi(184f)))
             content.addView(volumeRow)
             val scroll = ScrollView(context).apply {
-                isFillViewport = true                addView(content)
+                isFillViewport = true
+                addView(content)
             }
             AlertDialog.Builder(context)
                 .setTitle("Analog audio settings")
