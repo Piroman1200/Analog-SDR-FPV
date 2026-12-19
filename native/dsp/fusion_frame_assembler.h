@@ -98,9 +98,8 @@ class FusionFieldAssembler {
     }
 
     // Output-field identity uses shared stream generation and decoded field coordinates.
-    // Decoder-local field_sequence/decoder_generation may change on an A/B fallback switch.
-    // A repeated row zero with unchanged parity is a duplicate, not a new field: interlaced
-    // output fields alternate parity, and accepting it would silently discard a partial field.
+    // Decoder-local counters can change on an A/B switch, so same-parity row-zero restarts
+    // are distinguished using source-local sequence when stable, otherwise elapsed field time.
     const bool same_field_coordinates = _active && result.pal == _pal &&
         result.field_parity == _field_parity &&
         result.input_generation == _input_generation && result.width == _width;
