@@ -148,15 +148,7 @@ std::string Radio::status_json() {
     << ",\"both_usable_percent\":" << num(fd.window_both_usable_samples ? fd.window_both_usable_percent_sum / static_cast<double>(fd.window_both_usable_samples) : 0.0)
     << ",\"quality_samples\":" << fd.window_quality_gain_samples
     << ",\"both_usable_samples\":" << fd.window_both_usable_samples
-    << ",\"decoder_rows_a\":" << _fusion_status.decoder_rows_a
-    << ",\"decoder_rows_b\":" << _fusion_status.decoder_rows_b
-    << ",\"queued_rows_a\":" << _fusion_status.queued_rows_a
-    << ",\"queued_rows_b\":" << _fusion_status.queued_rows_b
-    << ",\"last_line_age_a_ms\":" << num(age_ms(_fusion_status.last_line_a_ns))
-    << ",\"last_line_age_b_ms\":" << num(age_ms(_fusion_status.last_line_b_ns))
-    << ",\"assembled_frames\":" << _fusion_status.assembled_frames
-    << ",\"last_assembled_frame_age_ms\":" << num(age_ms(_fusion_status.last_assembled_frame_ns))
-    << ",\"worker_budget_exhaustions\":" << _fusion_status.worker_budget_exhaustions << "}";
+ << "}";
   if (_diagnostic_active.load(std::memory_order_acquire)) {
     o << ",\"fusion_diagnostics\":{"
       << "\"queue_a\":" << _fusion_status.queue_depth_a << ",\"queue_b\":" << _fusion_status.queue_depth_b
@@ -167,6 +159,15 @@ std::string Radio::status_json() {
       << ",\"last_overflow_time_b_ns\":" << _fusion_status.last_overflow_time_b_ns
       << ",\"overflow_time_clock\":\"native_steady_clock_epoch_ns\""
       << ",\"counter_scope\":\"since_diagnostic_capture_start\""
+      << ",\"decoder_rows_a\":" << _fusion_status.decoder_rows_a
+      << ",\"decoder_rows_b\":" << _fusion_status.decoder_rows_b
+      << ",\"queued_rows_a\":" << _fusion_status.queued_rows_a
+      << ",\"queued_rows_b\":" << _fusion_status.queued_rows_b
+      << ",\"last_line_age_a_ms\":" << num(age_ms(_fusion_status.last_line_a_ns))
+      << ",\"last_line_age_b_ms\":" << num(age_ms(_fusion_status.last_line_b_ns))
+      << ",\"assembled_frames\":" << _fusion_status.assembled_frames
+      << ",\"last_assembled_frame_age_ms\":" << num(age_ms(_fusion_status.last_assembled_frame_ns))
+      << ",\"worker_budget_exhaustions\":" << _fusion_status.worker_budget_exhaustions
       << ",\"fused_rows\":" << fd.fused_rows << ",\"fallback_a_rows\":" << fd.fallback_a_rows
       << ",\"fallback_b_rows\":" << fd.fallback_b_rows
       << ",\"fused_a_pixels\":" << fd.fused_a_pixels << ",\"fused_b_pixels\":" << fd.fused_b_pixels
