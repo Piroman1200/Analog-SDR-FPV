@@ -311,7 +311,7 @@ class FusionLinePairer {
         // recur two fields later), or a larger time separation, use calibrated time instead.
         const bool same_field_window = a->pal == b->pal &&
             a->field_parity == b->field_parity &&
-            a->pal_v_switched == b->pal_v_switched &&
+            true &&
             a->width == b->width &&
             std::abs(ta - tb) <= _cfg.max_skew_s + _clock.uncertainty_s;
         if (same_field_window && a->picture_row != b->picture_row) {
