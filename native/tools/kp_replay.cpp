@@ -437,7 +437,7 @@ int main(int argc, char **argv) {
                (unsigned long long)s.starts_put_right, (unsigned long long)s.holds,
                (unsigned long long)s.filter_changes, s.lines ? 100.0 * s.lines_locked / s.lines : 0.0);
   if (optical_capture_enabled) {
-    std::fprintf(stderr, "optical_capture fields=%llu rejected=%llu rows=%llu drops=%llu standard=%s\\n",
+    std::fprintf(stderr, "optical_capture fields=%llu rejected=%llu rows=%llu drops=%llu standard=%s\n",
                  static_cast<unsigned long long>(optical_capture.frames_detected()),
                  static_cast<unsigned long long>(optical_capture.frames_rejected()),
                  static_cast<unsigned long long>(optical_rows),
