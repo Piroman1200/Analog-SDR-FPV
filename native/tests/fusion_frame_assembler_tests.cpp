@@ -33,11 +33,15 @@ kp::fusion::FusionRuntimeResult row(int index, bool pal = false, uint64_t sequen
 bool field_strips_match_decoder_batching_and_timestamps() {
   kp::fusion::FusionFieldAssembler assembler;
   assembler.prepare(4);
+  assembler.set_output_generation(9);
   std::array<uint32_t, 4> pixels{};
+  bool identity_ok = true;
   std::vector<int> y0, y1;
   std::vector<kp::LineTimes> times;
   std::vector<std::vector<uint32_t>> snapshots;
   kp::FrameSink sink = [&](const kp::Frame &f) {
+    identity_ok = identity_ok && f.identity_valid && f.field_sequence == 1 && f.field_parity == 0 &&
+                  f.input_stream_generation == 2 && f.decoder_instance_generation == 9;
     y0.push_back(f.y0);
     y1.push_back(f.y1);
     times.push_back(f.times);
@@ -75,7 +79,8 @@ bool field_strips_match_decoder_batching_and_timestamps() {
   const auto &diag = assembler.diagnostics();
   if (!check(y0.size() == 8 && assembler.next_row() == 242,
              "NTSC field emits eight strips rather than one callback per row")) return false;
-  return check(diag.accepted_rows == 242 && diag.published_batches == 8 &&
+  return check(identity_ok, "assembled output preserves stable output-field identity across strips") &&
+         check(diag.accepted_rows == 242 && diag.published_batches == 8 &&
                diag.completed_fields == 1 && diag.rejected_rows == 0,
                "assembly diagnostics count accepted rows, published strips and completed fields");
 }
@@ -85,17 +90,25 @@ bool source_switches_keep_one_logical_field_contiguous() {
   assembler.prepare(4);
   std::array<uint32_t, 4> pixels{};
   int calls = 0;
-  kp::FrameSink sink = [&](const kp::Frame &) { ++calls; };
+  std::vector<int> output_parities;
+  kp::FrameSink sink = [&](const kp::Frame &frame) {
+    ++calls;
+    output_parities.push_back(frame.field_parity);
+  };
 
   for (int i = 0; i < 242; ++i) {
     auto r = row(i, false, (i & 1) ? 501 : 101);
-    // These are intentionally different: A and B own independent field counters and
-    // decoder generations, but their matching row/parity belongs to one output field.
+    // These are intentionally different: A and B own independent field counters,
+    // decoder generations and local parity. Matching row order belongs to one output field.
     r.decoder_generation = (i & 1) ? 202 : 102;
+    r.field_parity = (i & 1) ? 1 : 0;
     pixels.fill(0xff000000u | static_cast<uint32_t>(i + 1));
     if (!check(assembler.push(r, std::span<const uint32_t>(pixels), sink), "accept row across A/B source switch")) return false;
   }
   if (!check(calls == 8, "source-local identity changes do not tear a field")) return false;
+  if (!check(std::all_of(output_parities.begin(), output_parities.end(),
+                         [](int parity) { return parity == 0; }),
+             "the output field retains parity from its first strip across A/B switches")) return false;
 
   auto next = row(0, false, 777);
   next.field_parity = 1;
@@ -308,21 +321,26 @@ bool backwards_source_timestamps_keep_video_but_invalidate_timing() {
 bool full_frame_mode_waits_for_complete_field() {
   kp::fusion::FusionFieldAssembler assembler;
   assembler.prepare(4);
+  assembler.set_output_generation(9);
   std::array<uint32_t, 4> pixels{0xff010203u, 0xff040506u, 0xff070809u, 0xff0a0b0cu};
   int calls = 0, y0 = -1, y1 = -1;
   kp::LineTimes times{};
+  bool identity_ok = false;
   kp::FrameSink sink = [&](const kp::Frame &f) {
     ++calls;
     y0 = f.y0;
     y1 = f.y1;
     times = f.times;
+    identity_ok = f.identity_valid && f.field_sequence == 1 && f.field_parity == 0 &&
+                  f.input_stream_generation == 2 && f.decoder_instance_generation == 9;
   };
   for (int i = 0; i < 241; ++i) {
     if (!check(assembler.push(row(i), std::span<const uint32_t>(pixels), sink, false), "accept row in full-frame mode")) return false;
     if (!check(calls == 0, "do not publish partial field in full-frame mode")) return false;
   }
   if (!check(assembler.push(row(241), std::span<const uint32_t>(pixels), sink, false), "complete full field")) return false;
-  return check(calls == 1 && y0 == 0 && y1 == 484 &&
+  return check(identity_ok, "full-frame Fusion output preserves stable output identity") &&
+         check(calls == 1 && y0 == 0 && y1 == 484 &&
                std::abs(times.t_first - 1.0) < 1e-12 &&
                std::abs(times.t_last - (1.0 + 241 * 0.000064)) < 1e-9,
                "publish one complete frame with first/last row timestamps");
@@ -449,7 +467,55 @@ bool assembler_rejects_an_input_span_shorter_than_the_reported_width() {
                "short input is rejected before the row copy begins");
 }
 
-bool duplicate_and_backwards_rows_still_require_a_clean_boundary() {
+
+bool same_parity_row_zero_recovers_after_a_missed_field() {
+  kp::fusion::FusionFieldAssembler assembler;
+  assembler.prepare(4);
+  std::array<uint32_t, 4> pixels{};
+  std::vector<uint64_t> output_fields;
+  kp::FrameSink sink = [&](const kp::Frame &frame) {
+    output_fields.push_back(frame.field_sequence);
+  };
+
+  // A field is interrupted after its first 41 rows.
+  for (int i = 0; i < 41; ++i) {
+    auto input = row(i, false, 7);
+    input.source_time_seconds = 1.0 + i * 0.000064;
+    if (!check(assembler.push(input, std::span<const uint32_t>(pixels), sink),
+               "accept partial first field")) return false;
+  }
+
+  // Ignore the already-published partial strip from the field that will be aborted.
+  output_fields.clear();
+
+  // The next usable output is the same parity because the intervening field was lost.
+  // It comes from the other decoder, so its local field sequence cannot identify it;
+  // the common output-arrival clock must recognize the elapsed field interval.
+  auto next = row(0, false, 7);
+  next.decoder_generation = 4;
+  next.source_time_seconds = 1.034;
+  if (!check(assembler.push(next, std::span<const uint32_t>(pixels), sink),
+             "start a new same-parity field after the missed field")) return false;
+  if (!check(assembler.next_row() == 1 && assembler.diagnostics().aborted_fields == 1,
+             "same-parity restart aborts the incomplete old field and resets row order")) return false;
+
+  for (int i = 1; i < 242; ++i) {
+    auto input = row(i, false, 7);
+    input.decoder_generation = 4;
+    input.source_time_seconds = 1.034 + i * 0.000064;
+    if (!check(assembler.push(input, std::span<const uint32_t>(pixels), sink),
+               "complete recovered same-parity field")) return false;
+  }
+  return check(assembler.diagnostics().completed_fields == 1 &&
+               assembler.diagnostics().aborted_fields == 1 &&
+               assembler.diagnostics().row_order_rejections == 0 &&
+               output_fields.size() == 8 &&
+               std::all_of(output_fields.begin(), output_fields.end(),
+                           [](uint64_t sequence) { return sequence == 2; }),
+               "same-parity recovery publishes a complete new output field without mixing old rows");
+}
+
+bool duplicate_rows_are_ignored_without_aborting_the_current_field() {
   kp::fusion::FusionFieldAssembler assembler;
   assembler.prepare(4);
   std::array<uint32_t, 4> pixels{};
@@ -458,19 +524,19 @@ bool duplicate_and_backwards_rows_still_require_a_clean_boundary() {
   auto duplicate = row(0);
   duplicate.decoder_generation++;
   if (!check(!assembler.push(duplicate, std::span<const uint32_t>(pixels), sink),
-             "reject duplicate row zero within the same output identity")) return false;
-  if (!check(!assembler.push(row(1), std::span<const uint32_t>(pixels), sink),
-             "require row zero after a duplicate abort")) return false;
+             "ignore duplicate row zero from the replacement decoder")) return false;
+  if (!check(assembler.push(row(1), std::span<const uint32_t>(pixels), sink),
+             "continue the same field after the duplicate row")) return false;
+  if (!check(assembler.next_row() == 2, "duplicate did not reset the expected output row")) return false;
   auto next = row(0);
   next.field_parity = 1;
   if (!check(assembler.push(next, std::span<const uint32_t>(pixels), sink),
-             "recover at the next clean row-zero boundary")) return false;
+             "recover at the next real field boundary")) return false;
   const auto &d = assembler.diagnostics();
-  return check(d.row_order_rejections == 1 && d.field_start_rejections == 1 &&
+  return check(d.row_order_rejections == 1 && d.field_start_rejections == 0 &&
                d.aborted_fields == 1 && !d.waiting_for_row_zero,
-               "duplicate/backwards rows remain strict while clean recovery is allowed");
+               "duplicate rows are dropped without discarding the active output field");
 }
-
 
 
 bool pal_max_width_smooth_deinterlace_stays_inside_preallocated_frame() {
@@ -670,7 +736,8 @@ int main() {
       !live_gap_limit_fills_32_rows_but_rejects_larger_gaps() ||
       !pal_field_completes_with_nine_percent_missing_rows() ||
       !assembler_rejects_an_input_span_shorter_than_the_reported_width() ||
-      !duplicate_and_backwards_rows_still_require_a_clean_boundary() ||
+      !same_parity_row_zero_recovers_after_a_missed_field() ||
+      !duplicate_rows_are_ignored_without_aborting_the_current_field() ||
       !pal_max_width_rows_copy_full_2880_byte_rows() ||
       !pal_max_width_smooth_deinterlace_stays_inside_preallocated_frame() ||
       !reset_reuse_and_standard_switch_keep_all_row_ranges_bounded() ||

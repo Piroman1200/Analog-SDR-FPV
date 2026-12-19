@@ -49,12 +49,15 @@
 #include <cstdio>
 #include <cstdlib>
 #include <optional>
+#include <map>
+#include <set>
 #include <random>
 #include <string>
 #include <vector>
 
 #include "dc_restore.h"
 #include "log.h"
+#include "optical_line_capture.h"
 #include "recording_meta.h"
 #include "spectrum.h"
 #include "video.h"
@@ -163,7 +166,7 @@ int main(int argc, char **argv) {
   double offset = NAN, start = 0, seconds = 0, cnr = 0, fs_asked = 40e6, mix = 0, flash = 0, fade_every = 0;
   size_t loop = 0;
   std::vector<std::pair<double, double>> fade, drops;  // (seconds, dB), (seconds, samples)
-  bool frames = false, as20 = false, undc_fixed = false;
+  bool frames = false, as20 = false, undc_fixed = false, optical_capture_enabled = false;
   std::optional<bool> undc_asked;  // --undc, --no-undc (neither: for one of the app's own recordings)
   double undc_us = 0;
   std::string grid_file;
@@ -202,6 +205,8 @@ int main(int argc, char **argv) {
     else if (k == "--undc-fixed") undc_fixed = true;
     else if (k == "--as20") as20 = true;
     else if (k == "--frames") frames = true;
+    else if (k == "--optical-capture") optical_capture_enabled = true;
+    else if (k == "--strips") pic.strips = true;
     else if (k == "--woven") dec.fields = false;
     else if (k == "--comb") pic.comb = true;
     else if (k == "--smooth") pic.smooth_lines = true;
@@ -286,11 +291,23 @@ int main(int argc, char **argv) {
   Adapter20 adapter20;
   const double fs_dec = as20 ? fs / 2 : fs;
   int fw = 0, fh = 0;
+  OpticalLineCapture optical_capture;
+  optical_capture.set_enabled(optical_capture_enabled);
+  uint64_t optical_rows = 0;
+  std::map<uint64_t, std::set<int>> optical_rows_by_field;
   FrontEnd fe(fs_dec, offset, [&](const Frame &fr) {
     fw = fr.width;
     fh = fr.height;
     if (frames) std::fwrite(fr.data, 1, static_cast<size_t>(fr.width) * fr.height * 4, stdout);
-  }, dec, pic);
+    if (optical_capture_enabled) {
+      optical_capture.push_frame(fr);
+      OpticalLineSample sample;
+      while (optical_capture.pop(sample)) {
+        ++optical_rows;
+        optical_rows_by_field[sample.field_sequence].insert(sample.picture_row);
+      }
+    }
+  }, dec, pic, {}, LineSinkIdentity{1, 1, true});
   std::mt19937 rng(1);
   std::normal_distribution<float> nd(0.f, 1.f);
   float noise_sd = 0;
@@ -425,6 +442,20 @@ int main(int argc, char **argv) {
                (unsigned long long)s.level_jumps, (unsigned long long)s.fields_coasted,
                (unsigned long long)s.starts_put_right, (unsigned long long)s.holds,
                (unsigned long long)s.filter_changes, s.lines ? 100.0 * s.lines_locked / s.lines : 0.0);
+  if (optical_capture_enabled) {
+    const int expected_rows = fh > 0 ? fh / 2 : 0;
+    uint64_t complete_fields = 0;
+    for (const auto &field : optical_rows_by_field)
+      if (expected_rows > 0 && field.second.size() == static_cast<size_t>(expected_rows) &&
+          *field.second.begin() == 0 && *field.second.rbegin() == expected_rows - 1)
+        ++complete_fields;
+    std::fprintf(stderr, "optical_capture fields=%llu complete_fields=%llu rejected=%llu rows=%llu drops=%llu standard=%s\n",
+                 static_cast<unsigned long long>(optical_capture.frames_detected()),
+                 static_cast<unsigned long long>(complete_fields),
+                 static_cast<unsigned long long>(optical_capture.frames_rejected()),
+                 static_cast<unsigned long long>(optical_rows),
+                 static_cast<unsigned long long>(optical_capture.dropped()), s.std_name);
+  }
   if (random_fades) {
     const auto &r = *random_fades;
     std::fprintf(stderr, "fades: %llu, %.1f a second, %.0f ms in all (%.1f %% of the time), %.0f dB deep\n",

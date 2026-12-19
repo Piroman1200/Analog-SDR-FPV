@@ -58,12 +58,27 @@ internal class OpticalLatencyOverlay(
     private var targetWhite = false
     private val target = TargetView(context, ::updateActionTextContrast, onFrameCommit, ::completeRun, ::handleRunError)
     private val instructions = "OPTICAL LOOPBACK TEST\nThe full-screen target alternates black and white at a capped rate of no more than eight state changes per second. Do not use if photosensitive; stop at any time.\nAim the camera at the centre of the screen. Keep the target visible, avoid reflections and hold still. The lower-left live-video inset is masked from the target."
-    private var captureSummary = "Decoder telemetry: waiting for decoded raster rows."
+    private var captureSummary = "Selected-output capture: waiting for completed raster frames."
     @Volatile private var generation: Pair<Long, Long>? = null
     private var rowsSeen = 0L
-    private var synchronizedRows = 0L
-    private var validPixelRows = 0L
     private var timestampedRows = 0L
+    private var sourceTimestampedRows = 0L
+    private var completionTimestampedRows = 0L
+    private var outputFramesDetected = 0L
+    private var rejectedOutputFrames = 0L
+    private var frameCallbacks = 0L
+    private var frameStarts = 0L
+    private var frameContinuations = 0L
+    private var rowsSubmitted = 0L
+    private var rowsEnqueued = 0L
+    private var incompleteFields = 0L
+    private var geometryRejects = 0L
+    private var identityRejects = 0L
+    private var continuationRejects = 0L
+    private var queueRejects = 0L
+    private var lastReportedFrameCallbacks = -1L
+    private var lastReportedCompletedFields = -1L
+    private var lastReportedRejectedFields = -1L
     private var frameCommits = 0L
     private var presentFenceCommits = 0L
     private var commitProxyCommits = 0L
@@ -114,7 +129,7 @@ internal class OpticalLatencyOverlay(
             vsyncToPresentMs.clear()
             runStartedElapsedRealtimeMs = SystemClock.elapsedRealtime()
             if (!onStartMeasurement()) {
-                captureSummary = "Optical latency measurement is unavailable in Fusion mode: it would measure the A-path raster, not the assembled fused output. Switch diversity to Off, Combine or Best and try again."
+                captureSummary = "Unable to start optical latency measurement. Check that the receiver is open and a decoded output raster is available."
                 status.text = "$instructions\n\n$captureSummary"
                 return@setOnClickListener
             }
@@ -293,6 +308,21 @@ internal class OpticalLatencyOverlay(
         val stats = result.optJSONObject("stats")
         val firstObserved = stats?.optInt("firstObservations") ?: 0
         val fullObserved = stats?.optInt("fullObservations") ?: 0
+        val outputFramesDetected = stats?.optLong("outputFramesDetected") ?: 0L
+        val rejectedOutputFrames = stats?.optLong("rejectedOutputFrames") ?: 0L
+        val frameCallbacks = stats?.optLong("frameCallbacks") ?: 0L
+        val frameStarts = stats?.optLong("frameStarts") ?: 0L
+        val frameContinuations = stats?.optLong("frameContinuations") ?: 0L
+        val rowsSubmitted = stats?.optLong("rowsSubmitted") ?: 0L
+        val rowsEnqueued = stats?.optLong("rowsEnqueued") ?: 0L
+        val incompleteFields = stats?.optLong("incompleteFields") ?: 0L
+        val geometryRejects = stats?.optLong("geometryRejects") ?: 0L
+        val identityRejects = stats?.optLong("identityRejects") ?: 0L
+        val continuationRejects = stats?.optLong("continuationRejects") ?: 0L
+        val queueRejects = stats?.optLong("queueRejects") ?: 0L
+        val transitionsRecorded = stats?.optInt("transitionsRecorded") ?: 0
+        val transitionsRejected = stats?.optInt("transitionsRejected") ?: 0
+        val rejectionReasons = stats?.optJSONObject("rejectionReasons")
         fun metric(label: String, value: JSONObject?, observations: Int): String {
             if (value == null || !value.optBoolean("valid")) {
                 val reason = when {
@@ -324,7 +354,7 @@ internal class OpticalLatencyOverlay(
             val warningText = if (warnings.isEmpty()) "quality checks passed" else "WARNING: " + warnings.joinToString(", ")
             return String.format(
                 java.util.Locale.US,
-                "$label: %.1f ms median, %s, n=%d accepted runs; %s; %s; %s",
+                "$label: %.1f ms median, %s, n=%d accepted measurement runs; %s; %s; %s",
                 value.optDouble("medianMs"), dispersion, acceptedRuns, quality, characterization, warningText,
             )
         }
@@ -335,6 +365,11 @@ internal class OpticalLatencyOverlay(
             if ((stats?.optInt("transitionsRecorded") ?: 0) < 2) add("fewer than two valid display presentation timestamps were recorded")
             if ((stats?.optInt("transitionsRejected") ?: 0) > 0) add("one or more presentation timestamps were rejected (ordering or timestamp-source mismatch)")
             if ((stats?.optInt("invalidatedRuns") ?: 0) > 0) add("the video source or decoder restarted during the run")
+            if (frameCallbacks == 0L) add("no final selected-output FrameSink callbacks reached optical capture")
+            else if (outputFramesDetected == 0L) add("FrameSink callbacks arrived, but no complete output field was delivered")
+            else if (outputFramesDetected == 1L) add("only one complete output field was delivered; check frame-start/continuation/rejection counters")
+            if (frameCallbacks > 0L && rowsEnqueued == 0L) add("FrameSink callbacks arrived but no raster rows entered the optical queue")
+            if (incompleteFields > 0L) add("$incompleteFields output fields were interrupted before completion")
             if ((stats?.optLong("lineQueueDrops") ?: 0L) > 0L) add("decoder telemetry dropped ${stats?.optLong("lineQueueDrops")} rows; repeat the test with lower device load")
             if (first?.optBoolean("valid") != true && firstObserved < 16) add("first-change path timed $firstObserved/16 transitions")
             if (full?.optBoolean("valid") != true && fullObserved < 16) add("full-frame path timed $fullObserved/16 transitions")
@@ -351,25 +386,48 @@ internal class OpticalLatencyOverlay(
         val shownPairP95 = displayLatency.optDouble("shown_pair_p95_ms", 0.0)
         val expectedPair = displayLatency.optDouble("expected_pair_ms", 0.0)
         val expectedPairP95 = displayLatency.optDouble("expected_pair_p95_ms", 0.0)
-        val receivedPresentationSummary = when {
+        val rendererPresentationSummary = when {
             shownPair > 0.0 ->
-                "Received video SurfaceView → display (concurrent ~1 s window): same-present top/bottom mean %.1f ms (paired p95 %.1f ms); independent endpoint medians top %.1f ms, bottom %.1f ms%s."
+                "Separate renderer/display diagnostic (concurrent ~1 s window): decoded-row arrival → display-present timing, same-present top/bottom mean %.1f ms (paired p95 %.1f ms); endpoint medians top %.1f ms, bottom %.1f ms%s."
                     .format(java.util.Locale.US, shownPair, shownPairP95, displayTop, displayBottom,
                         if (displayRefresh > 0) " at %.1f Hz".format(java.util.Locale.US, displayRefresh) else "")
             expectedPair > 0.0 ->
-                "Received video SurfaceView → display (concurrent ~1 s window): per-present compositor/front-buffer estimate, paired top/bottom mean %.1f ms (p95 %.1f ms); independent endpoint estimates top %.1f ms, bottom %.1f ms%s; no per-frame displayed timestamp was available."
+                "Separate renderer/display diagnostic (concurrent ~1 s window): estimated decoded-row arrival → compositor/display-present timing, paired top/bottom mean %.1f ms (p95 %.1f ms); endpoint estimates top %.1f ms, bottom %.1f ms%s; no displayed-frame timestamp was available."
                     .format(java.util.Locale.US, expectedPair, expectedPairP95, expectedTop, expectedBottom,
                         if (displayFrontBuffer) " (front-buffer mode)" else "")
             else ->
-                "Received video SurfaceView → display: unavailable in the concurrent latency window; no display-reported frame timestamp was available."
+                "Separate renderer/display diagnostic: unavailable; no display-reported frame timestamp was available."
         }
         captureSummary = buildString {
             append(if (accepted) "Accepted" else "Not enough valid data")
             append('\n')
+            append("Optical loopback: target display presentation → decoded selected-output raster at the native FrameSink callback. This is receiver-side delivery latency, not presentation of the received video on the tablet display.\n")
             append(metric("First change", first, firstObserved)).append('\n')
             append(metric("Full-frame change", full, fullObserved)).append('\n')
             append(metric("Paired first/full average", average, minOf(firstObserved, fullObserved))).append('\n')
-            append(receivedPresentationSummary).append('\n')
+            append(rendererPresentationSummary).append('\n')
+            append("Capture counts: FrameSink callbacks $frameCallbacks (row-zero starts $frameStarts, continuations $frameContinuations); completed output fields $outputFramesDetected; rejected callbacks $rejectedOutputFrames; rows submitted/enqueued $rowsSubmitted/$rowsEnqueued; interrupted fields $incompleteFields; geometry/identity/continuation/queue rejects $geometryRejects/$identityRejects/$continuationRejects/$queueRejects; target transitions recorded $transitionsRecorded / rejected $transitionsRejected; valid first/full observations $firstObserved/$fullObserved; accepted measurement runs $completed.\n")
+            append("Clock boundaries: target timestamps are the target overlay's SurfaceFlinger present-fence time or HWUI commit proxy. Receiver timestamps are taken in the native FrameSink callback immediately after the native FrameSink calls g_screen->post(f); this is a renderer-input handoff, not a display-present timestamp, before the renderer thread's EGL submission/swap and before compositor presentation of the received video. Source sample timestamps remain separate optional metadata.\n")
+            if (rejectionReasons != null) {
+                append("Observation rejection reasons: ")
+                append("invalid metadata ").append(rejectionReasons.optInt("invalidMetadata"))
+                append(" (missing flags ").append(rejectionReasons.optInt("missingFlags"))
+                append(", holdover ").append(rejectionReasons.optInt("holdoverRows"))
+                append(", invalid row ").append(rejectionReasons.optInt("invalidRasterRow"))
+                append(", invalid parity ").append(rejectionReasons.optInt("invalidFieldParity"))
+                append(", invalid receiver timestamp ").append(rejectionReasons.optInt("invalidReceiverTimestamp"))
+                append(", invalid source timestamp ").append(rejectionReasons.optInt("invalidSourceTimestamp"))
+                append(", invalid completion timestamp ").append(rejectionReasons.optInt("invalidCompletionTimestamp")).append(")")
+                append("; source generation changed ").append(rejectionReasons.optInt("sourceGenerationChanged"))
+                append(", field order/parity ").append(rejectionReasons.optInt("fieldOrderOrParity"))
+                append(", duplicate row ").append(rejectionReasons.optInt("duplicateRow"))
+                append(", capacity ").append(rejectionReasons.optInt("capacity"))
+                append(", poisoned run ").append(rejectionReasons.optInt("poisonedRun"))
+                append("; transition invalid timestamp ").append(rejectionReasons.optInt("invalidTransitionTimestamp"))
+                append(", transition order/state ").append(rejectionReasons.optInt("transitionOrderOrState"))
+                append(", timestamp source changed ").append(rejectionReasons.optInt("timestampSourceChanged"))
+                append(", poisoned transition ").append(rejectionReasons.optInt("poisonedTransition")).append('\n')
+            }
             append("Full-frame completion intentionally includes the adjacent opposite-parity field.\n")
             if (!accepted) append("Reason: ").append(failureReasons.joinToString("; ")).append('\n')
             append(if (lastResultUsedPresentFence == true) "Timing source: display presentation" else "Timing source: frame-commit estimate").append('\n')
@@ -396,30 +454,51 @@ internal class OpticalLatencyOverlay(
         val presentations = root.optJSONArray("presentations")
         val dropped = root.optLong("dropped")
         val currentPresentationDrops = root.optLong("presentationDrops")
+        val currentFrameCallbacks = root.optLong("frameCallbacks")
+        val currentCompletedFields = root.optLong("outputFramesDetected")
+        val currentRejectedFields = root.optLong("rejectedOutputFrames")
+        val captureCountersChanged = currentFrameCallbacks != lastReportedFrameCallbacks ||
+            currentCompletedFields != lastReportedCompletedFields ||
+            currentRejectedFields != lastReportedRejectedFields
         // The polling worker may run immediately after a full batch. Once caught up, avoid
         // rebuilding the summary and posting an unchanged TextView update on every idle poll.
         if (!opticalTelemetryHasUpdates(
                 drainedRows, banks?.length() ?: 0, presentations?.length() ?: 0,
                 dropped, lastReportedDropped, currentPresentationDrops, lastReportedPresentationDrops,
-            )) return 0
+            ) && !captureCountersChanged) return 0
         lastReportedDropped = dropped
         lastReportedPresentationDrops = currentPresentationDrops
+        lastReportedFrameCallbacks = currentFrameCallbacks
+        lastReportedCompletedFields = currentCompletedFields
+        lastReportedRejectedFields = currentRejectedFields
+        frameCallbacks = currentFrameCallbacks
+        frameStarts = root.optLong("frameStarts")
+        frameContinuations = root.optLong("frameContinuations")
+        rowsSubmitted = root.optLong("rowsSubmitted")
+        rowsEnqueued = root.optLong("rowsEnqueued")
+        incompleteFields = root.optLong("incompleteFields")
+        geometryRejects = root.optLong("geometryRejects")
+        identityRejects = root.optLong("identityRejects")
+        continuationRejects = root.optLong("continuationRejects")
+        queueRejects = root.optLong("queueRejects")
+        outputFramesDetected = currentCompletedFields
+        rejectedOutputFrames = currentRejectedFields
         if (drainedRows > 0) {
-            val key = root.optLong("streamGeneration") to root.optLong("decoderGeneration")
+            val key = root.optLong("streamGeneration") to root.optLong("outputGeneration")
             if (generation != key) {
                 generation = key
                 rowsSeen = 0
-                synchronizedRows = 0
-                validPixelRows = 0
                 timestampedRows = 0
+                sourceTimestampedRows = 0
+                completionTimestampedRows = 0
                 pipelineSamples.clear()
                 adapterClockSamples.clear()
                 adapterClockBankKeys.clear()
             }
             rowsSeen += drainedRows
-            synchronizedRows += root.optInt("syncLockedRows", 0).coerceAtLeast(0)
-            validPixelRows += root.optInt("validPixelRows", 0).coerceAtLeast(0)
             timestampedRows += root.optInt("timestampedRows", 0).coerceAtLeast(0)
+            sourceTimestampedRows += root.optInt("sourceTimestampedRows", 0).coerceAtLeast(0)
+            completionTimestampedRows += root.optInt("completionTimestampedRows", 0).coerceAtLeast(0)
         }
         // Native sends one small record per unique emitting bank, not one JSON object per raster
         // row. The optical analyzer still receives every row directly from the native drain.
@@ -471,9 +550,13 @@ internal class OpticalLatencyOverlay(
         val stageSummary = stageNames.mapIndexedNotNull { index, name ->
             pipelineSamples.medianMs(index)?.let { "$name %.2f ms".format(java.util.Locale.US, it) }
         }.joinToString(" · ")
-        captureSummary = "Decoder raster telemetry: $rowsSeen decoded lines; " +
-            "$synchronizedRows sync-locked; $validPixelRows with valid pixels; " +
-            "$timestampedRows with both decoder timestamps; $dropped decoder queue drops. " +
+        captureSummary = "Selected-output raster telemetry: $rowsSeen rows; " +
+            "$frameCallbacks FrameSink callbacks ($frameStarts row-zero starts, $frameContinuations continuations); " +
+            "$outputFramesDetected completed fields; $rejectedOutputFrames rejected callbacks; " +
+            "$rowsEnqueued/$rowsSubmitted rows enqueued/submitted; $incompleteFields interrupted fields; " +
+            "$geometryRejects geometry, $identityRejects identity, $continuationRejects continuation, $queueRejects queue rejects; " +
+            "$timestampedRows receiver-timestamped; $sourceTimestampedRows with source timestamps; " +
+            "$completionTimestampedRows with completion timestamps; $dropped capture-queue drops. " +
             "$frameCommits target frame commits ($presentFenceCommits present fences, $commitProxyCommits commit proxies); $presentationDrops commit-queue drops. " +
             "Host stages (" + pipelineSamples.size() + " unique emitting banks): " +
             stageSummary.ifEmpty { "unavailable" } + ". " +

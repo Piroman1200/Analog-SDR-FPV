@@ -35,6 +35,8 @@ Do not apply a fixed correction to the reported latency from one comparison. Rec
 
 ## What this setup can and cannot calibrate
 
+The app's optical correlation ends at the receiver-output `FrameSink` callback timestamp, taken after Fusion assembly, `FrameGate` and `g_screen->post()`. The high-speed-camera comparison ends at the first visible change in the received inset on the Android panel. Those are different endpoints: the camera interval additionally includes renderer/compositor scheduling, received-frame presentation and panel scanout/response after the receiver callback. Do not attribute that residual to USB transport or decoder processing alone. The separate received-preview EGL/compositor timing diagnostic is not a one-to-one optical transition measurement.
+
 The camera recording can validate the end-to-end optical loopback boundary visible on the Android panel and quantify its repeatability. It cannot uniquely identify USB delivery offset because the adapter's BankMeta::end_us is a relative chip interval, not an absolute adapter clock, and the callback timestamp is taken after host delivery.
 
 An isolated adapter/USB acquisition-offset estimate requires an independently timestamped event at the adapter input or a trustworthy adapter-clock-to-host-clock mapping. Capture that event and the host callback against a shared reference clock, fit offset and rate separately, and report residual distribution and confidence bounds. Without that instrumentation, leave the absolute source-time offset uncalibrated.

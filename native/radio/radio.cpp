@@ -1232,7 +1232,7 @@ void Radio::new_front_end(const Bank &b) {
       // The A/B antenna lanes share one RF tune but are decoded independently. Each FrontEnd owns
       // its own sync/flywheel/decoder; only completed RGB rows cross into the fusion queues.
       try {
-        auto context = std::make_shared<FusionDecodeContext>(_gate.sink());
+        auto context = std::make_shared<FusionDecodeContext>(_gate.sink(), _line_identity.decoder_instance_generation);
         context->runtime.set_diagnostics_enabled(_diagnostic_active.load(std::memory_order_acquire));
         const FrameSink unused_frames = [](const Frame &) {};
         auto next_fe_a = std::make_shared<FrontEnd>(b.fs, b.shift_hz, unused_frames, o, _picture.load(),

@@ -42,6 +42,7 @@ class FusionFieldAssembler {
   // Gaps up to this many missing rows are reconstructed from the last accepted row.
   // Larger gaps remain fatal. Configure before the decoder callback starts.
   void set_max_gap_rows(int rows) noexcept { _max_gap_rows = std::clamp(rows, 0, 32); }
+  void set_output_generation(uint64_t generation) noexcept { _output_generation = generation; }
   void set_diagnostics_enabled(bool enabled) noexcept { _diagnostics_enabled = enabled; }
   void reset_diagnostics() noexcept {
     _diagnostics = FusionAssemblerDiagnostics{};
@@ -97,13 +98,29 @@ class FusionFieldAssembler {
     }
 
     // Output-field identity uses shared stream generation and decoded field coordinates.
-    // Decoder-local field_sequence/decoder_generation may change on an A/B fallback switch.
-    // A repeated row zero with unchanged parity is a duplicate, not a new field: interlaced
-    // output fields alternate parity, and accepting it would silently discard a partial field.
+    // Decoder-local counters can change on an A/B switch, so same-parity row-zero restarts
+    // are distinguished using source-local sequence when stable, otherwise elapsed field time.
+    const bool same_field_coordinates = _active && result.pal == _pal &&
+        result.input_generation == _input_generation && result.width == _width;
+    const bool row_zero_restart = result.picture_row == 0 && same_field_coordinates;
+    const double field_period_s = result.pal ? 0.020 : (1.0 / 59.94);
+    // A/B decoder switches can change source-local parity mid-field. Preserve the first
+    // strip's output parity while row order continues. A row-zero restart is a new field
+    // only when the same decoder advances its sequence/parity or enough common-clock time
+    // has elapsed; this distinguishes a real restart from a duplicate row zero on A/B switch.
+    const bool sequence_advanced = result.decoder_generation == _decoder_generation &&
+        result.field_sequence != 0 && _field_sequence != 0 &&
+        result.field_sequence != _field_sequence;
+    const bool time_advanced = _field_start_time_valid &&
+        std::isfinite(result.source_time_seconds) &&
+        result.source_time_seconds - _field_start_time >= field_period_s * 0.75;
+    const bool parity_advanced_same_decoder = result.field_parity != _field_parity &&
+        result.decoder_generation == _decoder_generation;
+    const bool row_zero_new_field = row_zero_restart &&
+        (sequence_advanced || time_advanced || parity_advanced_same_decoder);
     const bool new_field = !_active || result.pal != _pal ||
-        result.field_parity != _field_parity ||
         result.input_generation != _input_generation ||
-        result.width != _width;
+        result.width != _width || row_zero_new_field;
 
     if (new_field) {
       // Never mix rows across field identity changes. During initial acquisition or a
@@ -121,9 +138,15 @@ class FusionFieldAssembler {
       _pal = result.pal;
       _field_parity = result.field_parity;
       _input_generation = result.input_generation;
+      ++_output_field_sequence;
+      if (_output_field_sequence == 0) ++_output_field_sequence;
       _next_row = 0;
       _part_y = 0;
       _last_source_time = 0;
+      _field_start_time = result.source_time_seconds;
+      _field_start_time_valid = std::isfinite(result.source_time_seconds);
+      _field_sequence = result.field_sequence;
+      _decoder_generation = result.decoder_generation;
       _timing_valid = true;
       _strips = strips;
       _smooth_lines = smooth_lines;
@@ -147,11 +170,23 @@ class FusionFieldAssembler {
       if (_diagnostics_enabled) _diagnostics.waiting_for_row_zero = false;
     }
 
-    if (result.picture_row != _next_row) {
+    if (result.picture_row < _next_row) {
+      // A late/duplicate callback is not allowed to overwrite a row already selected.
+      // Ignore it without aborting the current field; the next in-order row can continue.
+      if (_diagnostics_enabled) {
+        ++_diagnostics.rejected_rows;
+        ++_diagnostics.row_order_rejections;
+        _diagnostics.last_gap_expected = _next_row;
+        _diagnostics.last_gap_received = result.picture_row;
+        _diagnostics.last_gap_previous_output = static_cast<int>(_last_output);
+        _diagnostics.last_gap_current_output = static_cast<int>(result.output);
+        _diagnostics.last_reject = 3;
+      }
+      return false;
+    }
+    if (result.picture_row > _next_row) {
       // Only forward gaps within the current field identity can be reconstructed.
-      // Duplicates, backwards rows and larger gaps retain the strict abort behaviour.
-      if (result.picture_row < _next_row ||
-          result.picture_row - _next_row > _max_gap_rows || _next_row == 0) {
+      if (result.picture_row - _next_row > _max_gap_rows || _next_row == 0) {
         reject(3, _next_row, result.picture_row, result.output);
         return false;
       }
@@ -218,6 +253,11 @@ class FusionFieldAssembler {
       if (!render_lines(_part_y, y1, field_rows)) { reject(1); return false; }
       Frame frame{reinterpret_cast<const uint8_t *>(_pixels.data()), _width, _height, _part_y, y1,
                   line_times(_part_y, y1, field_rows)};
+      frame.field_sequence = _output_field_sequence;
+      frame.field_parity = _field_parity;
+      frame.input_stream_generation = _input_generation;
+      frame.decoder_instance_generation = _output_generation;
+      frame.identity_valid = true;
       sink(frame);
       if (_diagnostics_enabled) ++_diagnostics.published_batches;
       _part_y = y1;
@@ -228,6 +268,11 @@ class FusionFieldAssembler {
         if (!render_lines(0, _height, field_rows)) { reject(1); return false; }
         Frame frame{reinterpret_cast<const uint8_t *>(_pixels.data()), _width, _height, 0, _height,
                     line_times(0, _height, field_rows)};
+        frame.field_sequence = _output_field_sequence;
+        frame.field_parity = _field_parity;
+        frame.input_stream_generation = _input_generation;
+        frame.decoder_instance_generation = _output_generation;
+        frame.identity_valid = true;
         sink(frame);
         if (_diagnostics_enabled) ++_diagnostics.published_batches;
       }
@@ -251,6 +296,10 @@ class FusionFieldAssembler {
     if (_diagnostics_enabled) _diagnostics.active_rows = 0;
     _part_y = 0;
     _last_source_time = 0;
+    _field_start_time = 0;
+    _field_start_time_valid = false;
+    _field_sequence = 0;
+    _decoder_generation = 0;
     _timing_valid = true;
   }
   int next_row() const noexcept { return _next_row; }
@@ -362,8 +411,10 @@ class FusionFieldAssembler {
   bool _prepared = false;
   bool _pal = false, _active = false, _strips = true, _smooth_lines = false;
   bool _timing_valid = true, _require_row_zero = false;
-  double _last_source_time = 0;
-  uint64_t _input_generation = 0;
+  double _last_source_time = 0, _field_start_time = 0;
+  uint64_t _field_sequence = 0, _decoder_generation = 0;
+  uint64_t _input_generation = 0, _output_field_sequence = 0, _output_generation = 0;
+  bool _field_start_time_valid = false;
   int _max_gap_rows = 3;
   FusionRuntimeOutput _last_output = FusionRuntimeOutput::None;
   FusionAssemblerDiagnostics _diagnostics{};

@@ -15,6 +15,7 @@ struct Scene {
   double field_s = 0.02, line_s = 64e-6, delay_s = 0.150;
   double ramp_s = 0, flicker = 0;
   double second_delay_s = 0;
+  double receiver_output_delay_s = 0;
   bool split_target = false;
   int rows = 288;
   bool decoder_restart = false;
@@ -49,9 +50,10 @@ Run run(const Scene &sc) {
       s.field_sequence = field;
       s.picture_row = r;
       s.field_parity = static_cast<int8_t>(field & 1);
-      s.flags = 2 | 4 | 16 | 32 | 64;
+      s.flags = 2 | 4 | 16 | 32 | 64 | 128;
       s.source_line_time_s = now;
       s.row_completion_time_s = now + 50e-6;
+      s.receiver_output_time_s = now + sc.receiver_output_delay_s;
       const double flicker = sc.flicker * std::sin(2.0 * 3.141592653589793 * 12.0 * now);
       // Correlated field noise survives the estimator's spatial bin/row averaging, so this
       // fixture measures the intended temporal plateau instability rather than averaging it away.
@@ -191,26 +193,74 @@ bool rejects_stale_opposite_field() {
   return ok;
 }
 
+
+bool uses_receiver_output_clock_not_source_sample_clock() {
+  Scene sourceOnly;
+  const Run source = run(sourceOnly);
+  Scene delayedOutput;
+  delayedOutput.receiver_output_delay_s = 0.030;
+  const Run output = run(delayedOutput);
+  const double difference = output.s.first_pixel.latest.delay_ms - source.s.first_pixel.latest.delay_ms;
+  const bool ok = source.s.first_pixel.latest.valid && output.s.first_pixel.latest.valid &&
+                  difference >= 28.0 && difference <= 32.0;
+  std::cout << (ok ? "ok   " : "FAIL ") << "receiver output timestamp adds 30 ms independently of source sample time (delta "
+            << difference << " ms)\n";
+  return ok;
+}
+
+
+bool accepts_receiver_timestamp_without_source_timestamp() {
+  kp::OpticalMeasurement measurement;
+  kp::OpticalLineSample sample;
+  sample.flags = 2 | 4 | 16 | 64 | 128;
+  sample.input_stream_generation = 1;
+  sample.decoder_instance_generation = 1;
+  sample.field_sequence = 1;
+  sample.field_parity = 0;
+  sample.picture_row = 20;
+  sample.row_completion_time_s = 1.25;
+  sample.receiver_output_time_s = 1.25;
+  sample.luma.fill(100);
+  measurement.push_line(sample);
+  const bool ok = measurement.stats().lines_in == 1 &&
+                  measurement.stats().rejected_observations == 0;
+  std::cout << (ok ? "ok   " : "FAIL ")
+            << "receiver-side observation remains valid without source-line timing\n";
+  return ok;
+}
+
 bool rejects_invalid_raster_metadata() {
   kp::OpticalMeasurement m;
   kp::OpticalLineSample s;
-  s.flags = 2 | 4 | 16 | 32 | 64;
+  s.flags = 2 | 4 | 16 | 32 | 64 | 128;
   s.picture_row = 10;
   s.field_sequence = 4;
   s.field_parity = 0;
   s.source_line_time_s = 1.0;
   s.row_completion_time_s = 1.001;
+  s.receiver_output_time_s = 1.002;
 
   s.source_line_time_s = std::numeric_limits<double>::infinity();
-  m.push_line(s);
+  m.push_line(s);  // invalid source timestamp
   s.source_line_time_s = 1.0;
   s.row_completion_time_s = std::numeric_limits<double>::quiet_NaN();
-  m.push_line(s);
+  m.push_line(s);  // invalid completion timestamp
   s.row_completion_time_s = 1.001;
   s.field_parity = -1;
-  m.push_line(s);
-
+  m.push_line(s);  // invalid parity
   s.field_parity = 0;
+  s.picture_row = -1;
+  m.push_line(s);  // invalid raster row
+  s.picture_row = 10;
+  s.receiver_output_time_s = 0;
+  m.push_line(s);  // invalid receiver timestamp
+  s.receiver_output_time_s = 1.002;
+  s.flags = 2 | 4 | 16;
+  m.push_line(s);  // missing required receiver timestamp flag
+  s.flags = 2 | 4 | 16 | 128 | 8;
+  m.push_line(s);  // holdover row
+  s.flags = 2 | 4 | 16 | 32 | 64 | 128;
+
   m.push_line(s);  // first valid observation for this row
   m.push_line(s);  // duplicate row
   s.picture_row = 11;
@@ -220,8 +270,14 @@ bool rejects_invalid_raster_metadata() {
   s.field_parity = 0;
   m.push_line(s);  // field sequence cannot move backwards
 
-  const bool ok = m.stats().lines_in == 7 && m.stats().rejected_observations == 6;
-  std::cout << (ok ? "ok   " : "FAIL ") << "non-finite timestamps, invalid parity, duplicate rows and field order\n";
+  const auto stats = m.stats();
+  const bool reasons_ok = stats.rejected_invalid_source_timestamp == 1 &&
+      stats.rejected_invalid_completion_timestamp == 1 && stats.rejected_invalid_parity == 1 &&
+      stats.rejected_invalid_row == 1 && stats.rejected_invalid_receiver_timestamp == 1 &&
+      stats.rejected_missing_flags == 1 && stats.rejected_holdover == 1;
+  const bool ok = stats.lines_in == 11 && stats.rejected_observations == 10 && reasons_ok;
+  std::cout << (ok ? "ok   " : "FAIL ")
+            << "precise metadata, timestamp, holdover, duplicate-row and field-order rejection reasons\n";
   return ok;
 }
 
@@ -277,6 +333,8 @@ int main() {
   ok = rejects("decoder restart", decoderRestart) && ok;
   ok = characterizes_transitions() && ok;
   ok = rejects_ambiguous_transition_correlation() && ok;
+  ok = uses_receiver_output_clock_not_source_sample_clock() && ok;
+  ok = accepts_receiver_timestamp_without_source_timestamp() && ok;
   ok = rejects_invalid_raster_metadata() && ok;
   ok = keeps_state_safe() && ok;
   ok = rejects_invalid_presentation_timestamps() && ok;

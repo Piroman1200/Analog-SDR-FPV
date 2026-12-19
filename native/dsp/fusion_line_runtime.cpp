@@ -92,15 +92,26 @@ bool FusionLineRuntime::hold_previous_row(const FusionRuntimeResult &next_row, d
   return true;
 }
 
-void FusionLineRuntime::note_output_row(const FusionRuntimeResult &result) noexcept {
+void FusionLineRuntime::note_output_row(FusionRuntimeResult &result) noexcept {
   if (result.output == FusionRuntimeOutput::None || result.picture_row < 0) return;
   const int field_rows = result.pal ? 288 : 242;
-  const bool same = _output_field_active && result.pal == _output_pal &&
-      result.field_parity == _output_field_parity &&
+  const bool same_stream = _output_field_active && result.pal == _output_pal &&
       result.input_generation == _output_input_generation;
-  if (result.picture_row == 0) {
-    // Row zero with unchanged field identity is a duplicate, not a new field.
-    if (same) {
+  const bool row_zero_restart = result.picture_row == 0 && same_stream;
+  const double field_period_s = result.pal ? 0.020 : (1.0 / 59.94);
+  const bool sequence_advanced = result.decoder_generation == _output_decoder_generation &&
+      result.field_sequence != 0 && _output_field_sequence != 0 &&
+      result.field_sequence != _output_field_sequence;
+  const bool time_advanced = _output_field_start_time_valid &&
+      std::isfinite(result.source_time_seconds) &&
+      result.source_time_seconds - _output_field_start_time >= field_period_s * 0.75;
+  const bool parity_advanced_same_decoder = result.field_parity != _output_field_parity &&
+      result.decoder_generation == _output_decoder_generation;
+  const bool new_field = !_output_field_active || !same_stream ||
+      (row_zero_restart && (sequence_advanced || time_advanced || parity_advanced_same_decoder));
+
+  if (new_field) {
+    if (result.picture_row != 0) {
       _output_field_active = false;
       _fallback_source_locked = false;
       return;
@@ -109,9 +120,28 @@ void FusionLineRuntime::note_output_row(const FusionRuntimeResult &result) noexc
     _output_pal = result.pal;
     _output_field_parity = result.field_parity;
     _output_input_generation = result.input_generation;
+    _output_field_start_time = result.source_time_seconds;
+    _output_field_start_time_valid = std::isfinite(result.source_time_seconds);
+    _output_field_sequence = result.field_sequence;
+    _output_decoder_generation = result.decoder_generation;
     _output_next_row = 1;
-  } else if (same && result.picture_row == _output_next_row) {
+    return;
+  }
+
+  // The selected source may change its local parity during a field. Keep the output
+  // parity from row zero; a repeated row zero from the other decoder is still a duplicate.
+  result.field_parity = _output_field_parity;
+  if (result.picture_row == 0) return;
+  if (result.picture_row == _output_next_row) {
     ++_output_next_row;
+  } else if (result.picture_row > _output_next_row &&
+             result.picture_row - _output_next_row <= 32) {
+    // The decoder may omit a small number of rows while re-phasing its line grid.
+    // The frame assembler fills this bounded gap; do not abandon the whole field here.
+    _output_next_row = static_cast<int>(result.picture_row) + 1;
+  } else if (result.picture_row < _output_next_row) {
+    // Duplicate/late rows are ignored without losing the active output-field identity.
+    return;
   } else {
     _output_field_active = false;
     _fallback_source_locked = false;
@@ -245,10 +275,25 @@ FusionRuntimeResult FusionLineRuntime::fallback(double now, std::span<uint32_t> 
   discard_unusable(_a);
   discard_unusable(_b);
 
+  auto starts_new_output_field = [&](const FusionLineRecord *row) {
+    if (!row || !_output_field_active || row->picture_row != 0 ||
+        row->pal != _output_pal || row->input_generation != _output_input_generation) return false;
+    const double field_period_s = row->pal ? 0.020 : (1.0 / 59.94);
+    const bool sequence_advanced = row->decoder_generation == _output_decoder_generation &&
+        row->field_sequence != 0 && _output_field_sequence != 0 &&
+        row->field_sequence != _output_field_sequence;
+    const bool time_advanced = _output_field_start_time_valid &&
+        std::isfinite(row->arrival_time_s) &&
+        row->arrival_time_s - _output_field_start_time >= field_period_s * 0.75;
+    const bool parity_advanced_same_decoder = row->field_parity != _output_field_parity &&
+        row->decoder_generation == _output_decoder_generation;
+    return sequence_advanced || time_advanced || parity_advanced_same_decoder;
+  };
   auto same_output_field = [&](const FusionLineRecord *row) {
+    // Source-local parity can differ after an A/B switch; a real row-zero field boundary
+    // is detected separately using sequence progression or the common arrival clock.
     return row && _output_field_active && row->pal == _output_pal &&
-        row->field_parity == _output_field_parity &&
-        row->input_generation == _output_input_generation;
+        row->input_generation == _output_input_generation && !starts_new_output_field(row);
   };
   auto owned_queue = [&]() -> FusionLineQueue<kQueueCapacity> & {
     return _fallback_source_a ? _a : _b;
@@ -293,9 +338,9 @@ FusionRuntimeResult FusionLineRuntime::fallback(double now, std::span<uint32_t> 
   }
 
   auto matches_expected = [&](const FusionLineRecord *row) {
-    return _output_field_active
-        ? same_output_field(row) && row->picture_row == _output_next_row
-        : row && row->picture_row == 0;
+    if (!_output_field_active || starts_new_output_field(row)) return row && row->picture_row == 0;
+    return same_output_field(row) && row->picture_row >= _output_next_row &&
+        row->picture_row - _output_next_row <= 32;
   };
   if (_output_field_active) {
     while (const auto *row = _a.front()) {
@@ -371,6 +416,12 @@ FusionRuntimeResult FusionLineRuntime::process(double now, std::span<uint32_t> o
     _clock_a_epoch = a_epoch;
     _clock_b_epoch = b_epoch;
     _live_clock.reset();
+    _output_field_active = false;
+    _fallback_source_locked = false;
+    _output_next_row = 0;
+    _output_field_start_time_valid = false;
+    _output_field_sequence = 0;
+    _output_decoder_generation = 0;
     if (_diagnostics_enabled) _diagnostics.epoch_change_drops += static_cast<uint64_t>(_a.size() + _b.size());
     _a.clear_consumer();
     _b.clear_consumer();
@@ -385,7 +436,6 @@ FusionRuntimeResult FusionLineRuntime::process(double now, std::span<uint32_t> o
       const bool same_identity = a_head->pal == b_head->pal &&
           a_head->field_parity == b_head->field_parity &&
           a_head->picture_row == b_head->picture_row &&
-          a_head->pal_v_switched == b_head->pal_v_switched &&
           a_head->width == b_head->width;
       if (same_identity) {
         const bool clock_observed = _live_clock.observe(*a_head, *b_head, now);
@@ -490,7 +540,6 @@ FusionRuntimeResult FusionLineRuntime::process(double now, std::span<uint32_t> o
         a_head->pal == b_head->pal &&
         a_head->field_parity == b_head->field_parity &&
         a_head->picture_row == b_head->picture_row &&
-        a_head->pal_v_switched == b_head->pal_v_switched &&
         a_head->width == b_head->width) {
       const bool clock_observed = _live_clock.observe(*a_head, *b_head, now);
       if (_diagnostics_enabled && clock_observed) ++_diagnostics.clock_observations;

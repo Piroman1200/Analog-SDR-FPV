@@ -70,8 +70,8 @@ class MainActivity : Activity(), MenuView.Listener, UsbLink.Events {
     private lateinit var hint: MenuHint
     private var opticalOverlay: OpticalLatencyOverlay? = null
     private var opticalWasMenuOpen = false
-    // Drain dense decoder rows off the UI thread. Native consumes every row for optical analysis
-    // but returns only bounded per-bank summaries to Kotlin, keeping JSON work small.
+    // Drain dense selected-output raster rows off the UI thread. Native consumes every row for
+    // optical analysis but returns only bounded per-bank summaries to Kotlin.
     private val opticalPollBatchRows = 4096
     private var opticalPollThread: HandlerThread? = null
     private var opticalPollHandler: Handler? = null

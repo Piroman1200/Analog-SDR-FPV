@@ -737,7 +737,15 @@ private:
   void emit_frame(int y0, int y1, const LineTimes &t) {
     const int H = std_->window.frame_lines();
     if (y1 >= H) frames_out++;
-    if (sink) sink(Frame{frame.data(), o.width, H, y0, y1, t});
+    if (sink) {
+      Frame output{frame.data(), o.width, H, y0, y1, t};
+      output.field_sequence = field_sequence;
+      output.field_parity = cur_field;
+      output.input_stream_generation = line_identity.input_stream_generation;
+      output.decoder_instance_generation = line_identity.decoder_instance_generation;
+      output.identity_valid = line_identity.valid;
+      sink(output);
+    }
   }
 
   // The line in hand is closed, and the next begins at next_start. moved: its sync was at other levels than the

@@ -84,9 +84,14 @@ endif()
 # ---- desktop tools ----
 if(NOT ANDROID)
   find_package(Threads REQUIRED)
-  add_executable(kp_replay tools/kp_replay.cpp)
-  target_link_libraries(kp_replay PRIVATE fpvdroid_dsp)
+  add_executable(kp_replay tools/kp_replay.cpp radio/optical_line_capture.cpp)
+  target_include_directories(kp_replay PRIVATE radio)
+  target_link_libraries(kp_replay PRIVATE fpvdroid_dsp Threads::Threads)
   target_compile_options(kp_replay PRIVATE -O2 -Wall)
+  add_executable(kp_fusion_replay tools/kp_fusion_replay.cpp radio/optical_line_capture.cpp radio/frame_gate.cpp)
+  target_include_directories(kp_fusion_replay PRIVATE radio)
+  target_link_libraries(kp_fusion_replay PRIVATE fpvdroid_dsp fpvdroid_fusion Threads::Threads)
+  target_compile_options(kp_fusion_replay PRIVATE -O2 -Wall -Wextra)
   add_executable(kp_gen tools/kp_gen.cpp)  # a synthetic transmitter: recordings to test with, no hardware
   target_link_libraries(kp_gen PRIVATE fpvdroid_dsp hdz_dsp)  # the digital transmitter's FFT; HDZero's tables
   target_compile_options(kp_gen PRIVATE -O2 -Wall)
@@ -124,6 +129,16 @@ if(NOT ANDROID)
     file(GENERATE OUTPUT ${entries} CONTENT "kp_case_entries(${name} \"$<TARGET_FILE:${target}>\")\n")
     set_property(DIRECTORY APPEND PROPERTY TEST_INCLUDE_FILES ${entries})
   endfunction()
+  # Replay the committed 24 MiB SDFP capture through the real decoder, independently for RX A and RX B.
+  find_package(Python3 COMPONENTS Interpreter QUIET)
+  set(KP_RECORDED_SDFP "${FPVDROID_ROOT}/diagnostics/SDR-FPV-diagnostic-24MiB-20261218-214616.zip")
+  if(Python3_Interpreter_FOUND AND EXISTS "${KP_RECORDED_SDFP}")
+    add_test(NAME recorded_sdfp_replay
+      COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/sdfp_replay.py
+              --archive ${KP_RECORDED_SDFP} --kp-replay $<TARGET_FILE:kp_replay>
+              --kp-fusion-replay $<TARGET_FILE:kp_fusion_replay>)
+    set_tests_properties(recorded_sdfp_replay PROPERTIES TIMEOUT 180)
+  endif()
   # the radio's rules that need no adapter: the sources themselves, so this builds with FPVDROID_RADIO off too
   add_executable(kp_radio_tests tests/radio_tests.cpp radio/blind_spot_repair.cpp radio/combine.cpp
                  radio/fallback_policy.cpp radio/frame_gate.cpp radio/gain_control.cpp radio/recording.cpp
@@ -206,7 +221,8 @@ if(NOT ANDROID)
   target_compile_options(kp_fusion_quality_tests PRIVATE -O2 -Wall -Wextra)
   add_test(NAME fusion_quality COMMAND kp_fusion_quality_tests)
   # the decoder's sync tracking, on a signal the test makes itself
-  add_executable(kp_decoder_tests tests/decoder_tests.cpp)
+  add_executable(kp_decoder_tests tests/decoder_tests.cpp radio/optical_line_capture.cpp)
+  target_include_directories(kp_decoder_tests PRIVATE radio)
   target_link_libraries(kp_decoder_tests PRIVATE fpvdroid_dsp)
   target_compile_options(kp_decoder_tests PRIVATE -O2 -Wall -Wextra)
   add_test(NAME decoder COMMAND kp_decoder_tests)

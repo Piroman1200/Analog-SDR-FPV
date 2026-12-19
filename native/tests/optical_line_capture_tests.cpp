@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <iostream>
 #include <utility>
+#include <vector>
 
 namespace {
 bool check(bool ok, const char *what) {
@@ -215,12 +216,154 @@ bool sustained_pal_ntsc_rate_drain_has_headroom() {
   return sustained_rate_drain_has_headroom(kPalLinesPerSecond) &&
          sustained_rate_drain_has_headroom(kNtscLinesPerSecond);
 }
-bool fusion_mode_is_not_reported_as_optical_capture() {
+bool every_selected_mode_supports_final_raster_capture() {
   return check(kp::optical_line_capture_supported(kp::Diversity::Off), "Off supports single-raster optical capture") &&
          check(kp::optical_line_capture_supported(kp::Diversity::Combine), "Combine supports single-raster optical capture") &&
          check(kp::optical_line_capture_supported(kp::Diversity::Best), "Best supports single-raster optical capture") &&
-         check(!kp::optical_line_capture_supported(kp::Diversity::Fusion), "Fusion cannot report A-path capture as fused latency");
+         check(kp::optical_line_capture_supported(kp::Diversity::Fusion), "Fusion captures its assembled FrameSink raster");
 }
+
+bool captures_final_frame_strips_with_separate_clocks() {
+  kp::OpticalLineCapture capture;
+  capture.set_enabled(true);
+  std::vector<uint32_t> pixels(64u * 576u, 0xff202020u);
+  for (int y = 0; y < 576; ++y)
+    for (int x = 16; x < 48; ++x)
+      pixels[static_cast<size_t>(y) * 64u + static_cast<size_t>(x)] = 0xffeeeeeeu;
+  const kp::Frame first{reinterpret_cast<const uint8_t *>(pixels.data()), 64, 64, 0, 32, {1.0, 1.02}, 1, 0, 1, 1, true};
+  const kp::Frame second{reinterpret_cast<const uint8_t *>(pixels.data()), 64, 64, 32, 64, {1.02, 1.04}, 1, 0, 1, 1, true};
+  if (!check(capture.push_frame(first), "first final-output strip is captured")) return false;
+  if (!check(capture.push_frame(second), "next final-output strip is captured")) return false;
+  if (!check(capture.frames_detected() == 1 && capture.frames_rejected() == 0,
+             "one output field is counted independently from its two strips")) return false;
+  kp::OpticalLineSample sample;
+  size_t rows = 0;
+  bool source_clock = false, receiver_clock = false, same_field = true;
+  while (capture.pop(sample)) {
+    if (rows == 0) source_clock = sample.source_line_time_s >= 1.0 && sample.source_line_time_s <= 1.02;
+    receiver_clock = receiver_clock || sample.receiver_output_time_s > 0;
+    same_field = same_field && sample.field_sequence == 1 && sample.field_parity == 0;
+    ++rows;
+  }
+  return check(rows == 32 && source_clock && receiver_clock && same_field,
+               "all 32 rows retain source timestamps, receiver timestamps and one field identity");
+}
+
+
+
+bool keeps_one_output_field_across_a_b_decoder_switch() {
+  kp::OpticalLineCapture capture;
+  capture.set_enabled(true);
+  std::vector<uint32_t> pixels(64u * 64u, 0xff303030u);
+  const kp::Frame a{reinterpret_cast<const uint8_t *>(pixels.data()), 64, 64, 0, 32,
+                    {1.0, 1.02}, 10, 0, 7, 101, true};
+  // The replacement decoder's local parity can differ. The final output field identity
+  // remains anchored to the first strip; source-local parity must not split that field.
+  const kp::Frame b{reinterpret_cast<const uint8_t *>(pixels.data()), 64, 64, 32, 64,
+                    {1.02, 1.04}, 2, 1, 7, 202, true};
+  if (!check(capture.push_frame(a), "capture first strip from decoder A")) return false;
+  if (!check(capture.push_frame(b), "continue same output field from decoder B")) return false;
+  kp::OpticalLineSample sample;
+  size_t rows = 0;
+  bool stable_identity = true;
+  while (capture.pop(sample)) {
+    stable_identity = stable_identity && sample.input_stream_generation == 7 &&
+                      sample.decoder_instance_generation == 1 && sample.field_sequence == 1 &&
+                      sample.field_parity == 0;
+    ++rows;
+  }
+  return check(rows == 32 && stable_identity && capture.frames_detected() == 1 &&
+               capture.frames_rejected() == 0 && capture.dropped() == 0,
+               "A/B decoder-local sequence/parity changes do not split or reject the selected output field");
+}
+
+
+bool captures_consecutive_fields_with_alternating_parity() {
+  kp::OpticalLineCapture capture;
+  capture.set_enabled(true);
+  std::vector<uint32_t> pixels(64u * 64u, 0xff303030u);
+  const kp::Frame even_first{reinterpret_cast<const uint8_t *>(pixels.data()), 64, 64, 0, 32,
+                             {1.0, 1.02}, 1, 0, 7, 101, true};
+  const kp::Frame even_last{reinterpret_cast<const uint8_t *>(pixels.data()), 64, 64, 32, 64,
+                            {1.02, 1.04}, 1, 0, 7, 101, true};
+  const kp::Frame odd_first{reinterpret_cast<const uint8_t *>(pixels.data()), 64, 64, 0, 32,
+                            {1.02, 1.04}, 2, 1, 7, 202, true};
+  const kp::Frame odd_last{reinterpret_cast<const uint8_t *>(pixels.data()), 64, 64, 32, 64,
+                           {1.04, 1.06}, 2, 1, 7, 202, true};
+  if (!check(capture.push_frame(even_first) && capture.push_frame(even_last),
+             "first parity field is captured")) return false;
+  if (!check(capture.push_frame(odd_first) && capture.push_frame(odd_last),
+             "second parity field is captured")) return false;
+  kp::OpticalLineSample sample;
+  size_t even_rows = 0, odd_rows = 0;
+  bool identities_ordered = true;
+  while (capture.pop(sample)) {
+    if (sample.field_parity == 0 && sample.field_sequence == 1) ++even_rows;
+    else if (sample.field_parity == 1 && sample.field_sequence == 2) ++odd_rows;
+    else identities_ordered = false;
+  }
+  return check(even_rows == 32 && odd_rows == 32 && identities_ordered &&
+               capture.frames_detected() == 2 && capture.frames_rejected() == 0,
+               "two complete fields retain alternating parity and independent output identities");
+}
+
+
+
+bool captures_receiver_output_when_source_clock_is_unknown() {
+  kp::OpticalLineCapture capture;
+  capture.set_enabled(true);
+  std::vector<uint32_t> pixels(64u * 64u, 0xff404040u);
+  const kp::Frame frame{reinterpret_cast<const uint8_t *>(pixels.data()), 64, 64, 0, 64,
+                        {0.0, 0.0}, 3, 1, 0, 7, true};
+  if (!check(capture.push_frame(frame), "capture final output with unavailable source-line timing")) return false;
+  kp::OpticalLineSample sample;
+  if (!check(capture.pop(sample), "drain receiver-timed row with unknown source clock")) return false;
+  return check((sample.flags & 0x80u) != 0 && (sample.flags & 0x40u) != 0 && (sample.flags & 0x20u) == 0 &&
+               sample.receiver_output_time_s > 0 && sample.source_line_time_s == 0 &&
+               capture.frames_detected() == 1,
+               "receiver output timing remains usable while optional source timestamps stay explicitly absent");
+}
+
+
+bool capture_enable_mid_field_resynchronizes_at_next_row_zero() {
+  kp::OpticalLineCapture capture;
+  capture.begin_capture();
+  capture.set_enabled(true);
+  std::vector<uint32_t> pixels(64u * 64u, 0xff303030u);
+  const kp::Frame continuation_before_start{reinterpret_cast<const uint8_t *>(pixels.data()), 64, 64, 32, 64,
+                                             {1.0, 1.02}, 1, 0, 7, 11, true};
+  const kp::Frame first_strip{reinterpret_cast<const uint8_t *>(pixels.data()), 64, 64, 0, 32,
+                              {1.02, 1.04}, 2, 0, 7, 12, true};
+  const kp::Frame final_strip{reinterpret_cast<const uint8_t *>(pixels.data()), 64, 64, 32, 64,
+                              {1.04, 1.06}, 2, 0, 7, 12, true};
+  if (!check(!capture.push_frame(continuation_before_start),
+             "a mid-field continuation is rejected when capture starts without row zero")) return false;
+  if (!check(capture.push_frame(first_strip) && capture.push_frame(final_strip),
+             "capture resumes and completes the next row-zero field")) return false;
+  return check(capture.frame_callbacks() == 3 && capture.frame_starts() == 1 &&
+               capture.frame_continuations() == 2 && capture.frames_detected() == 1 &&
+               capture.continuation_rejections() == 1 && capture.rows_submitted() == 32 &&
+               capture.rows_enqueued() == 32 && capture.dropped() == 0,
+               "frame callbacks, starts, continuations, rejected prefix and queued rows are counted separately");
+}
+
+bool incomplete_output_fields_are_reported() {
+  kp::OpticalLineCapture capture;
+  capture.begin_capture();
+  capture.set_enabled(true);
+  std::vector<uint32_t> pixels(64u * 64u, 0xff303030u);
+  const kp::Frame first_a{reinterpret_cast<const uint8_t *>(pixels.data()), 64, 64, 0, 32,
+                          {1.0, 1.02}, 1, 0, 7, 11, true};
+  const kp::Frame first_b{reinterpret_cast<const uint8_t *>(pixels.data()), 64, 64, 0, 32,
+                          {1.02, 1.04}, 2, 1, 7, 12, true};
+  const kp::Frame final_b{reinterpret_cast<const uint8_t *>(pixels.data()), 64, 64, 32, 64,
+                          {1.04, 1.06}, 2, 1, 7, 12, true};
+  return check(capture.push_frame(first_a) && capture.push_frame(first_b) &&
+               capture.push_frame(final_b) && capture.incomplete_fields() == 1 &&
+               capture.frames_detected() == 1 && capture.rows_enqueued() == 48,
+               "a new row-zero field reports the prior incomplete field instead of hiding it");
+}
+
 bool disabled_capture_is_inert() {
   kp::OpticalLineCapture capture;
   std::array<uint32_t, 64> pixels{};
@@ -237,7 +380,11 @@ bool disabled_capture_is_inert() {
 int main() {
   if (!captures_luma_and_metadata() || !decode_queue_stamps_actual_enqueue_and_respects_opt_in() ||
       !bounded_overflow_and_invalid_rows() || !every_completed_line_is_preserved() ||
-      !sustained_pal_ntsc_rate_drain_has_headroom() || !fusion_mode_is_not_reported_as_optical_capture() || !disabled_capture_is_inert()) return 1;
+      !sustained_pal_ntsc_rate_drain_has_headroom() || !every_selected_mode_supports_final_raster_capture() ||
+      !captures_final_frame_strips_with_separate_clocks() || !keeps_one_output_field_across_a_b_decoder_switch() ||
+      !captures_consecutive_fields_with_alternating_parity() || !captures_receiver_output_when_source_clock_is_unknown() ||
+      !capture_enable_mid_field_resynchronizes_at_next_row_zero() || !incomplete_output_fields_are_reported() ||
+      !disabled_capture_is_inert()) return 1;
   std::cout << "Optical line capture tests passed\n";
   return 0;
 }

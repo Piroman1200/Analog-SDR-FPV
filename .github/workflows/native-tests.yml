@@ -78,10 +78,20 @@ jobs:
           -DFPVDROID_RADIO=OFF
 
       - name: Build generator and replay decoder
-        run: cmake --build build/replay --parallel 2 --target kp_gen kp_replay
+        run: cmake --build build/replay --parallel 2 --target kp_gen kp_replay kp_fusion_replay
 
       - name: Assert PAL and NTSC replay lock and frame output
         run: >-
           python3 scripts/replay_smoke.py
           --gen build/replay/kp_gen
           --replay build/replay/kp_replay
+
+      - name: Test recorded Fusion replay failure classification
+        run: python3 -m unittest discover -s native/tools -p 'test_*.py'
+
+      - name: Replay the affected tablet's recorded 24 MiB receiver capture
+        run: >-
+          python3 native/tools/sdfp_replay.py
+          --archive diagnostics/SDR-FPV-diagnostic-24MiB-20261218-214616.zip
+          --kp-replay build/replay/kp_replay
+          --kp-fusion-replay build/replay/kp_fusion_replay
