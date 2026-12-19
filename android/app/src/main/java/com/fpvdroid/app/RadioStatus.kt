@@ -138,10 +138,10 @@ class RadioStatus private constructor(s: JSONObject) {
         val decoderRowsB = o.optLong("decoder_rows_b").coerceAtLeast(0L)
         val queuedRowsA = o.optLong("queued_rows_a").coerceAtLeast(0L)
         val queuedRowsB = o.optLong("queued_rows_b").coerceAtLeast(0L)
-        val lastLineANs = o.optLong("last_line_a_ns").coerceAtLeast(0L)
-        val lastLineBNs = o.optLong("last_line_b_ns").coerceAtLeast(0L)
+        val lastLineAgeAMs = o.num("last_line_age_a_ms").takeIf { it >= 0.0 }
+        val lastLineAgeBMs = o.num("last_line_age_b_ms").takeIf { it >= 0.0 }
         val assembledFrames = o.optLong("assembled_frames").coerceAtLeast(0L)
-        val lastAssembledFrameNs = o.optLong("last_assembled_frame_ns").coerceAtLeast(0L)
+        val lastAssembledFrameAgeMs = o.num("last_assembled_frame_age_ms").takeIf { it >= 0.0 }
         val workerBudgetExhaustions = o.optLong("worker_budget_exhaustions").coerceAtLeast(0L)
         val assemblerAcceptedRows = o.optLong("assembler_accepted_rows").coerceAtLeast(0L)
         val assemblerRejectedRows = o.optLong("assembler_rejected_rows").coerceAtLeast(0L)
