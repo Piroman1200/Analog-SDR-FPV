@@ -324,9 +324,9 @@ FusionRuntimeResult FusionLineRuntime::fallback(double now, std::span<uint32_t> 
   }
 
   auto matches_expected = [&](const FusionLineRecord *row) {
-    return _output_field_active
-        ? same_output_field(row) && row->picture_row == _output_next_row
-        : row && row->picture_row == 0;
+    if (!_output_field_active) return row && row->picture_row == 0;
+    return same_output_field(row) && row->picture_row >= _output_next_row &&
+        row->picture_row - _output_next_row <= 32;
   };
   if (_output_field_active) {
     while (const auto *row = _a.front()) {
