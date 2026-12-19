@@ -481,6 +481,10 @@ JNIEXPORT void JNICALL Java_com_fpvdroid_app_Native_setOpticalCapture(JNIEnv *, 
       g_optical_frame_commit_head = g_optical_frame_commit_tail = g_optical_frame_commit_count = 0;
       g_optical_frame_commit_drops = 0;
     }
+    // Start clean at the next row-zero boundary. Enabling halfway through a field must
+    // not make its continuation look like a complete frame or poison the following fields.
+    g_optical_lines.set_enabled(false);
+    g_optical_lines.begin_capture();
     g_optical_lines.set_enabled(true);
   } else {
     {
@@ -561,6 +565,16 @@ JNIEXPORT jstring JNICALL Java_com_fpvdroid_app_Native_opticalLines(JNIEnv *env,
   std::string out = "{\"dropped\":" + std::to_string(g_optical_lines.dropped()) +
       ",\"outputFramesDetected\":" + std::to_string(g_optical_lines.frames_detected()) +
       ",\"rejectedOutputFrames\":" + std::to_string(g_optical_lines.frames_rejected()) +
+      ",\"frameCallbacks\":" + std::to_string(g_optical_lines.frame_callbacks()) +
+      ",\"frameStarts\":" + std::to_string(g_optical_lines.frame_starts()) +
+      ",\"frameContinuations\":" + std::to_string(g_optical_lines.frame_continuations()) +
+      ",\"rowsSubmitted\":" + std::to_string(g_optical_lines.rows_submitted()) +
+      ",\"rowsEnqueued\":" + std::to_string(g_optical_lines.rows_enqueued()) +
+      ",\"incompleteFields\":" + std::to_string(g_optical_lines.incomplete_fields()) +
+      ",\"geometryRejects\":" + std::to_string(g_optical_lines.geometry_rejections()) +
+      ",\"identityRejects\":" + std::to_string(g_optical_lines.identity_rejections()) +
+      ",\"continuationRejects\":" + std::to_string(g_optical_lines.continuation_rejections()) +
+      ",\"queueRejects\":" + std::to_string(g_optical_lines.queue_rejections()) +
       ",\"drainedRows\":" + std::to_string(drained_rows) +
       ",\"syncLockedRows\":" + std::to_string(sync_locked_rows) +
       ",\"validPixelRows\":" + std::to_string(valid_pixel_rows) +
@@ -727,6 +741,16 @@ JNIEXPORT jstring JNICALL Java_com_fpvdroid_app_Native_finishOpticalMeasurement(
   out += ",\"stats\":{\"linesIn\":" + std::to_string(stats.lines_in);
   out += ",\"outputFramesDetected\":" + std::to_string(g_optical_lines.frames_detected() - g_optical_frame_count_baseline);
   out += ",\"rejectedOutputFrames\":" + std::to_string(g_optical_lines.frames_rejected() - g_optical_rejected_frame_baseline);
+  out += ",\"frameCallbacks\":" + std::to_string(g_optical_lines.frame_callbacks());
+  out += ",\"frameStarts\":" + std::to_string(g_optical_lines.frame_starts());
+  out += ",\"frameContinuations\":" + std::to_string(g_optical_lines.frame_continuations());
+  out += ",\"rowsSubmitted\":" + std::to_string(g_optical_lines.rows_submitted());
+  out += ",\"rowsEnqueued\":" + std::to_string(g_optical_lines.rows_enqueued());
+  out += ",\"incompleteFields\":" + std::to_string(g_optical_lines.incomplete_fields());
+  out += ",\"geometryRejects\":" + std::to_string(g_optical_lines.geometry_rejections());
+  out += ",\"identityRejects\":" + std::to_string(g_optical_lines.identity_rejections());
+  out += ",\"continuationRejects\":" + std::to_string(g_optical_lines.continuation_rejections());
+  out += ",\"queueRejects\":" + std::to_string(g_optical_lines.queue_rejections());
   out += ",\"lineQueueDrops\":" +
       std::to_string(g_optical_lines.dropped() - g_optical_measurement_drop_baseline);
   out += ",\"firstObservations\":" + std::to_string(stats.first_observations);
