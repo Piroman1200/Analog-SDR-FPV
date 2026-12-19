@@ -1457,14 +1457,111 @@ static void diagnostic_raw_capture_reports_sequence_and_generation_gaps() {
   CHECK(regressed.discontinuity && regressed.missing == 1);
 }
 
-static void diagnostic_raw_capture_detects_sample_time_gaps() {
-  CHECK(diagnostic_sample_times_contiguous(100, 25, 125, 25));
-  CHECK(diagnostic_sample_times_contiguous(100, 25, 150, 25)); // one-sample delta is below hardware timestamp resolution
-  CHECK(!diagnostic_sample_times_contiguous(100, 25, 1150, 25)); // >1 us discontinuity
-  CHECK(!diagnostic_sample_times_contiguous(100, 25, 1126, 25)); // duplicate/overlap
-  CHECK(!diagnostic_sample_times_contiguous(100, 0, 125, 25));  // unknown prior period
+static void diagnostic_raw_capture_uses_sequence_timeline_not_callback_jitter() {
+  constexpr uint64_t bank_samples = 8192;
+  constexpr double sample_rate = 40'000'000.0;
+  constexpr int64_t bank_duration_ns = 204'800;
+  ReceiverSampleTimeline timeline;
+  bool contiguous = false;
+
+  // The first bank anchors the stream to the adapter-derived timestamp.
+  const int64_t first = timeline.normalize_first_sample_ns(
+      1'000'000, 3, 100, bank_samples, sample_rate, contiguous);
+  CHECK(first == 1'000'000);
+  CHECK(!contiguous);
+  timeline.commit(3, 100, bank_samples, sample_rate, first);
+
+  // Simulate 30 us of host USB callback scheduling jitter. The IQ bank is still
+  // the next sequence, so its timestamp must remain exactly one bank after the anchor.
+  const int64_t jittered = timeline.normalize_first_sample_ns(
+      1'234'800, 3, 101, bank_samples, sample_rate, contiguous);
+  CHECK(contiguous);
+  CHECK(jittered == first + bank_duration_ns);
+  timeline.commit(3, 101, bank_samples, sample_rate, jittered);
+
+  // A real sequence hole re-anchors because the missing banks' lengths are unknown.
+  const int64_t after_gap = timeline.normalize_first_sample_ns(
+      1'300'000, 3, 104, bank_samples, sample_rate, contiguous);
+  CHECK(!contiguous);
+  CHECK(after_gap == 1'300'000); // unknown missing-bank sizes: re-anchor, do not extrapolate
+  timeline.commit(3, 104, bank_samples, sample_rate, after_gap);
+
+  const int64_t after_gap_next = timeline.normalize_first_sample_ns(
+      1'900'000, 3, 105, bank_samples, sample_rate, contiguous);
+  CHECK(contiguous);
+  CHECK(after_gap_next == after_gap + bank_duration_ns);
+  timeline.commit(3, 105, bank_samples, sample_rate, after_gap_next);
+
+  // A rate change inside one generation is re-anchored and reported separately.
+  const int64_t rate_changed = timeline.normalize_first_sample_ns(
+      2'000'000, 3, 106, bank_samples, 20'000'000.0, contiguous);
+  CHECK(!contiguous);
+  CHECK(rate_changed == 2'000'000);
+
+  // A stream-generation change re-anchors the clock; sequence/generation
+  // discontinuity accounting remains responsible for marking the capture incomplete.
+  const int64_t restarted = timeline.normalize_first_sample_ns(
+      3'000'000, 4, 0, bank_samples, sample_rate, contiguous);
+  CHECK(!contiguous);
+  CHECK(restarted == 3'000'000);
+
   CHECK(diagnostic_raw_bank_size_valid(64 * 1024, 8192, 8));
   CHECK(!diagnostic_raw_bank_size_valid(64 * 1024 - 8, 8192, 8));
+}
+
+static void live_decoder_bank_timestamps_ignore_usb_callback_jitter() {
+  constexpr uint64_t bank_samples = 8192;
+  constexpr double sample_rate = 40'000'000.0;
+  constexpr int64_t sample_period_ns = 25;
+  constexpr int64_t bank_period_ns = static_cast<int64_t>(bank_samples) * sample_period_ns;
+  ReceiverSampleTimeline timeline;
+  bool contiguous = false;
+
+  // First bank anchors the decoder clock to the adapter-derived estimate.
+  const int64_t first_observed_last = 1'000'000 +
+      static_cast<int64_t>(bank_samples - 1) * sample_period_ns;
+  const int64_t first_last = normalize_bank_last_sample_ns(
+      timeline, first_observed_last, 8, 100, bank_samples, sample_rate, contiguous);
+  CHECK(first_last == first_observed_last);
+  CHECK(!contiguous);
+
+  // A 30 us USB callback delay must not stretch the next bank's source timeline.
+  const int64_t second_expected_last = first_last + bank_period_ns;
+  const int64_t second_last = normalize_bank_last_sample_ns(
+      timeline, second_expected_last + 30'000, 8, 101, bank_samples,
+      sample_rate, contiguous);
+  CHECK(contiguous);
+  CHECK(second_last == second_expected_last);
+  CHECK(second_last > first_last);
+
+  // Variable bank lengths are handled: the next bank begins after the previous bank's
+  // actual sample count, and its own count determines its last-sample timestamp.
+  constexpr uint64_t short_bank_samples = 4096;
+  const int64_t third_expected_last = second_last +
+      static_cast<int64_t>(short_bank_samples) * sample_period_ns;
+  const int64_t third_last = normalize_bank_last_sample_ns(
+      timeline, third_expected_last - 45'000, 8, 102, short_bank_samples,
+      sample_rate, contiguous);
+  CHECK(contiguous);
+  CHECK(third_last == third_expected_last);
+
+  // A sequence hole re-anchors from the adapter estimate and remains distinguishable
+  // from a contiguous bank so the decoder's existing gap path runs.
+  const int64_t after_gap_observed = third_last +
+      static_cast<int64_t>(2 * short_bank_samples + bank_samples) * sample_period_ns + 90'000;
+  const int64_t after_gap = normalize_bank_last_sample_ns(
+      timeline, after_gap_observed, 8, 105, bank_samples,
+      sample_rate, contiguous);
+  CHECK(!contiguous);
+  CHECK(after_gap == after_gap_observed); // gap re-anchors from adapter estimate
+  CHECK(after_gap > third_last);
+
+  // A new receiver generation re-anchors rather than inheriting the old clock.
+  const int64_t restarted_observed = after_gap + 1'000'000;
+  const int64_t restarted = normalize_bank_last_sample_ns(
+      timeline, restarted_observed, 9, 0, bank_samples, sample_rate, contiguous);
+  CHECK(!contiguous);
+  CHECK(restarted == restarted_observed);
 }
 
 static void diagnostic_sdfp_v2_preserves_packed_sample_words_and_bounds_capacity() {
@@ -1585,7 +1682,8 @@ int main(int argc, char **argv) {
   diagnostic_metrics_emit_embeddable_json();
   diagnostic_memory_preflight_falls_back_to_system_available_memory();
   diagnostic_raw_capture_clips_exact_sample_boundaries();
-  diagnostic_raw_capture_detects_sample_time_gaps();
+  diagnostic_raw_capture_uses_sequence_timeline_not_callback_jitter();
+  live_decoder_bank_timestamps_ignore_usb_callback_jitter();
   diagnostic_raw_capture_reports_sequence_and_generation_gaps();
   diagnostic_sdfp_v2_preserves_packed_sample_words_and_bounds_capacity();
   hdz_gain_follows_the_level();

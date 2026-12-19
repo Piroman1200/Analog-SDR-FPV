@@ -188,6 +188,7 @@ if(NOT ANDROID)
   # Independent A/B RF-path IQ replay through separate FrontEnds and the live fusion runtime.
   add_executable(kp_fusion_iq_replay_tests tests/fusion_iq_replay_tests.cpp)
   target_include_directories(kp_fusion_iq_replay_tests PRIVATE radio)
+  target_compile_definitions(kp_fusion_iq_replay_tests PRIVATE FPVDROID_CAPTURE_FIXTURE="${FPVDROID_ROOT}/diagnostics/SDR-FPV-diagnostic-24MiB-20261218-214616.zip")
   target_link_libraries(kp_fusion_iq_replay_tests PRIVATE fpvdroid_dsp fpvdroid_fusion)
   target_compile_options(kp_fusion_iq_replay_tests PRIVATE -O2 -Wall -Wextra)
   add_test(NAME fusion_iq_replay COMMAND kp_fusion_iq_replay_tests)

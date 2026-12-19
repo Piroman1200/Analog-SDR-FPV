@@ -5,6 +5,7 @@
 #include <array>
 #include <cmath>
 #include <cstring>
+#include <limits>
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
@@ -107,11 +108,111 @@ inline DiagnosticSequenceGap diagnostic_sequence_gap(
 inline bool diagnostic_sample_times_contiguous(
     int64_t previous_last_ns, int64_t previous_period_ns,
     int64_t next_first_ns, int64_t next_period_ns) noexcept {
-  if (previous_period_ns <= 0 || next_period_ns <= 0) return false;
+  if (previous_period_ns <= 0 || next_period_ns <= 0 ||
+      previous_last_ns > std::numeric_limits<int64_t>::max() - previous_period_ns)
+    return false;
   const int64_t expected = previous_last_ns + previous_period_ns;
   constexpr int64_t tolerance = 1'000;
-  const int64_t delta = next_first_ns >= expected ? next_first_ns - expected : expected - next_first_ns;
-  return delta <= tolerance;
+  const uint64_t delta = next_first_ns >= expected
+      ? static_cast<uint64_t>(next_first_ns) - static_cast<uint64_t>(expected)
+      : static_cast<uint64_t>(expected) - static_cast<uint64_t>(next_first_ns);
+  return delta <= static_cast<uint64_t>(tolerance);
+}
+
+// USB completion callbacks are not a sample clock: host scheduling and transfer latency
+// vary from bank to bank. Anchor the first bank to its adapter-derived timestamp, then derive
+// later bank times from receiver sequence and sample count. Sequence holes remain explicit gaps;
+// callback jitter can no longer make an otherwise contiguous IQ stream appear incomplete.
+struct ReceiverSampleTimeline {
+  bool valid = false;
+  uint32_t generation = 0;
+  uint64_t sequence = 0;
+  uint64_t samples = 0;
+  double sample_rate_hz = 0.0;
+  int64_t first_sample_ns = 0;
+
+  void reset() noexcept { *this = {}; }
+
+  int64_t normalize_first_sample_ns(
+      int64_t observed_first_sample_ns, uint32_t next_generation,
+      uint64_t next_sequence, uint64_t next_samples, double next_sample_rate_hz,
+      bool &same_generation_contiguous) const noexcept {
+    same_generation_contiguous = false;
+    if (!valid || next_generation != generation || next_sequence <= sequence ||
+        samples == 0 || next_samples == 0 || !(sample_rate_hz > 0.0) ||
+        std::abs(next_sample_rate_hz - sample_rate_hz) >
+            std::max(1.0, sample_rate_hz * 1e-9)) {
+      return observed_first_sample_ns;
+    }
+
+    const uint64_t sequence_delta = next_sequence - sequence;
+    // A sequence hole has unknown missing-bank lengths. Since bank sizes may vary,
+    // extrapolating the previous bank size across the hole would invent sample time.
+    // Re-anchor from the adapter estimate and let the existing gap path reacquire.
+    if (sequence_delta != 1) return observed_first_sample_ns;
+    const long double elapsed_ns =
+        static_cast<long double>(samples) * 1'000'000'000.0L /
+        static_cast<long double>(sample_rate_hz);
+    if (elapsed_ns > static_cast<long double>(INT64_MAX) || elapsed_ns < 0.0L)
+      return observed_first_sample_ns;
+    const int64_t elapsed_ns_rounded = static_cast<int64_t>(std::llround(elapsed_ns));
+    if (first_sample_ns > INT64_MAX - elapsed_ns_rounded) return observed_first_sample_ns;
+    same_generation_contiguous = true;
+    return first_sample_ns + elapsed_ns_rounded;
+  }
+
+  void commit(uint32_t next_generation, uint64_t next_sequence,
+              uint64_t next_samples, double next_sample_rate_hz,
+              int64_t normalized_first_sample_ns) noexcept {
+    valid = true;
+    generation = next_generation;
+    sequence = next_sequence;
+    samples = next_samples;
+    sample_rate_hz = next_sample_rate_hz;
+    first_sample_ns = normalized_first_sample_ns;
+  }
+};
+
+// Convert a callback-observed bank end timestamp into the receiver's sample timeline.
+// The first bank anchors the stream; contiguous banks advance by the previous bank's
+// sample count, independent of host USB callback scheduling jitter. Sequence holes remain
+// represented by the sequence delta and are separately reported to the decoder as gaps.
+inline int64_t normalize_bank_last_sample_ns(
+    ReceiverSampleTimeline &timeline, int64_t observed_last_sample_ns,
+    uint32_t generation, uint64_t sequence, uint64_t sample_count,
+    double sample_rate_hz, bool &same_generation_contiguous) noexcept {
+  same_generation_contiguous = false;
+  if (sample_count == 0 || !std::isfinite(sample_rate_hz) || sample_rate_hz <= 0.0) {
+    timeline.reset();
+    return observed_last_sample_ns;
+  }
+  const long double sample_span_ns =
+      static_cast<long double>(sample_count - 1) * 1'000'000'000.0L /
+      static_cast<long double>(sample_rate_hz);
+  const long double observed_first =
+      static_cast<long double>(observed_last_sample_ns) - sample_span_ns;
+  if (!std::isfinite(observed_first) ||
+      observed_first < static_cast<long double>(std::numeric_limits<int64_t>::min()) ||
+      observed_first > static_cast<long double>(std::numeric_limits<int64_t>::max())) {
+    timeline.reset();
+    return observed_last_sample_ns;
+  }
+  const int64_t observed_first_ns = static_cast<int64_t>(std::llround(observed_first));
+  const int64_t normalized_first_ns = timeline.normalize_first_sample_ns(
+      observed_first_ns, generation, sequence, sample_count, sample_rate_hz,
+      same_generation_contiguous);
+  const long double normalized_last =
+      static_cast<long double>(normalized_first_ns) + sample_span_ns;
+  if (!std::isfinite(normalized_last) ||
+      normalized_last < static_cast<long double>(std::numeric_limits<int64_t>::min()) ||
+      normalized_last > static_cast<long double>(std::numeric_limits<int64_t>::max())) {
+    timeline.reset();
+    same_generation_contiguous = false;
+    return observed_last_sample_ns;
+  }
+  timeline.commit(generation, sequence, sample_count, sample_rate_hz,
+                  normalized_first_ns);
+  return static_cast<int64_t>(std::llround(normalized_last));
 }
 
 // Append one SDFP v2 record without transforming the packed Bank.data payload.

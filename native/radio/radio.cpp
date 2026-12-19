@@ -362,6 +362,7 @@ std::string Radio::diagnostic_start(int mode) {
     _diagnostic_first_sample_ns = 0;
     _diagnostic_last_sample_ns = 0;
     _diagnostic_last_sample_period_ns = 0;
+    _diagnostic_sample_timeline.reset();
   } catch (const std::bad_alloc &) {
     KP_LOGI("diagnostics: start rejected: raw staging allocation failed (%llu bytes)",
             static_cast<unsigned long long>(capacity));
@@ -518,6 +519,7 @@ bool Radio::dead() const {
 void Radio::open(int fd) {
   _fusion_init_failed.store(false, std::memory_order_release);
   close();
+  _live_sample_timeline.reset();
   auto log = std::make_shared<Logger>();
   auto rx = std::make_unique<wsdr::Receiver>(log);
   wsdr::RxSettings s;
@@ -662,11 +664,20 @@ void Radio::on_bank(const uint8_t *b, size_t n, const wsdr::BankMeta &m) {
   timing.adapter_end_us = static_cast<double>(m.end_us);
   if (trace) timing.bank_callback_ns = steady_now_ns();
   const double now = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
-  // when its last sample was taken: now, less the adapter's own shipping time (the USB transfer is not counted)
-  const double t_sampled = now - m.end_us * 1e-6;
+  // Adapter end_us corrects device-side packet shipping, but callback arrival still contains
+  // variable host USB scheduling delay. Use it only to anchor/re-anchor the stream; sequence
+  // and bank sample count advance the live decoder clock between contiguous banks.
+  const double observed_t_sampled = now - m.end_us * 1e-6;
+  const int64_t observed_last_sample_ns =
+      static_cast<int64_t>(std::llround(observed_t_sampled * 1e9));
+  bool sample_clock_contiguous = false;
+  const int64_t normalized_last_sample_ns = normalize_bank_last_sample_ns(
+      _live_sample_timeline, observed_last_sample_ns, m.gen, m.seq, n / 8,
+      m.fs, sample_clock_contiguous);
+  const double t_sampled = static_cast<double>(normalized_last_sample_ns) * 1e-9;
   if (_diagnostic_active.load(std::memory_order_acquire))
     _diagnostic_last_bank_ns.store(static_cast<int64_t>(now * 1e9), std::memory_order_relaxed);
-  if (trace) timing.bank_sample_time_estimate_ns = static_cast<int64_t>(t_sampled * 1e9);
+  if (trace) timing.bank_sample_time_estimate_ns = normalized_last_sample_ns;
   thread_local StreamThread self;  // at this thread's first bank (every open's receiver has a thread of its own)
   if (ThreadCost cost; self.tick(now, &cost)) _stream_account.note(cost, now, _banks.load());
   std::vector<uint8_t> v;
@@ -715,7 +726,7 @@ void Radio::on_bank(const uint8_t *b, size_t n, const wsdr::BankMeta &m) {
       const int64_t end_ns = _diagnostic_end_ns.load(std::memory_order_relaxed);
       const bool byte_mode = _diagnostic_mode.load(std::memory_order_relaxed) == 1;
       const uint64_t payload_limit = _diagnostic_payload_limit_bytes.load(std::memory_order_relaxed);
-      const int64_t last_sample_ns = static_cast<int64_t>(t_sampled * 1e9);
+      const int64_t last_sample_ns = observed_last_sample_ns;
       if (!std::isfinite(m.fs) || m.fs <= 0.0 || m.fs > kDiagnosticMaxSampleRate || n == 0 ||
           !diagnostic_raw_bank_size_valid(n, kDiagnosticMaxBankSamples, kDiagnosticBytesPerSample) ||
           n > UINT32_MAX) {
@@ -723,9 +734,18 @@ void Radio::on_bank(const uint8_t *b, size_t n, const wsdr::BankMeta &m) {
         _diagnostic_dropped_bytes.fetch_add(n + kDiagnosticHeaderBytes, std::memory_order_relaxed);
       } else {
         const uint64_t sample_count = n / kDiagnosticBytesPerSample;
-        const int64_t clip_end_ns = byte_mode ? last_sample_ns + 1'000'000'000LL : end_ns;
+        const int64_t sample_period_ns = static_cast<int64_t>(1e9 / m.fs);
+        const int64_t observed_first_sample_ns = last_sample_ns - static_cast<int64_t>(
+            (static_cast<double>(sample_count - 1) * 1e9) / m.fs);
+        bool same_generation_contiguous = false;
+        const int64_t bank_first_sample_ns = _diagnostic_sample_timeline.normalize_first_sample_ns(
+            observed_first_sample_ns, m.gen, m.seq, sample_count, m.fs,
+            same_generation_contiguous);
+        const int64_t bank_last_sample_ns = bank_first_sample_ns + static_cast<int64_t>(
+            (static_cast<double>(sample_count - 1) * 1e9) / m.fs);
+        const int64_t clip_end_ns = byte_mode ? bank_last_sample_ns + 1'000'000'000LL : end_ns;
         const DiagnosticSampleWindow window = diagnostic_clip_sample_window(
-            sample_count, last_sample_ns, m.fs, start_ns, clip_end_ns);
+            sample_count, bank_last_sample_ns, m.fs, start_ns, clip_end_ns);
         const uint64_t first_index = window.first_index;
         uint64_t end_index = window.end_index;
         const uint64_t time_window_samples = end_index > first_index ? end_index - first_index : 0;
@@ -751,13 +771,16 @@ void Radio::on_bank(const uint8_t *b, size_t n, const wsdr::BankMeta &m) {
               _diagnostic_sequence_gaps.fetch_add(gap.missing, std::memory_order_relaxed);
             }
           }
-          const int64_t first_kept_ns = last_sample_ns - static_cast<int64_t>(
-              (static_cast<double>(sample_count - 1 - first_index) * 1e9) / m.fs);
-          const int64_t sample_period_ns = static_cast<int64_t>(1e9 / m.fs);
+          const int64_t first_kept_ns = bank_first_sample_ns + static_cast<int64_t>(
+              (static_cast<double>(first_index) * 1e9) / m.fs);
           if (budget_boundary) flags |= 4u;  // final record is clipped exactly at the 24 MiB payload boundary
-          if (_diagnostic_sample_count > 0 && !diagnostic_sample_times_contiguous(
-                  _diagnostic_last_sample_ns, _diagnostic_last_sample_period_ns,
-                  first_kept_ns, sample_period_ns)) {
+          // Sequence/generation changes are recorded independently below. Only a rate change
+          // inside one generation is an additional sample-clock discontinuity; callback timing
+          // jitter is deliberately not treated as missing IQ samples.
+          if (_diagnostic_sample_timeline.valid &&
+              _diagnostic_sample_timeline.generation == m.gen &&
+              m.seq == _diagnostic_sample_timeline.sequence + 1 &&
+              !same_generation_contiguous) {
             ++_diagnostic_sample_gaps;
             flags |= 2u;
           }
@@ -773,6 +796,8 @@ void Radio::on_bank(const uint8_t *b, size_t n, const wsdr::BankMeta &m) {
             _diagnostic_last_sample_ns = first_kept_ns + static_cast<int64_t>(
                 (static_cast<double>(kept_samples - 1) * 1e9) / m.fs);
             _diagnostic_last_sample_period_ns = sample_period_ns;
+            _diagnostic_sample_timeline.commit(
+                m.gen, m.seq, sample_count, m.fs, bank_first_sample_ns);
             _diagnostic_last_saved_seq = m.seq;
             _diagnostic_last_saved_gen = m.gen;
             _diagnostic_have_saved = true;
