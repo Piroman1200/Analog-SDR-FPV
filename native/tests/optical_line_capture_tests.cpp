@@ -324,6 +324,46 @@ bool captures_receiver_output_when_source_clock_is_unknown() {
                "receiver output timing remains usable while optional source timestamps stay explicitly absent");
 }
 
+
+bool capture_enable_mid_field_resynchronizes_at_next_row_zero() {
+  kp::OpticalLineCapture capture;
+  capture.begin_capture();
+  capture.set_enabled(true);
+  std::vector<uint32_t> pixels(64u * 64u, 0xff303030u);
+  const kp::Frame continuation_before_start{reinterpret_cast<const uint8_t *>(pixels.data()), 64, 64, 32, 64,
+                                             {1.0, 1.02}, 1, 0, 7, 11, true};
+  const kp::Frame first_strip{reinterpret_cast<const uint8_t *>(pixels.data()), 64, 64, 0, 32,
+                              {1.02, 1.04}, 2, 0, 7, 12, true};
+  const kp::Frame final_strip{reinterpret_cast<const uint8_t *>(pixels.data()), 64, 64, 32, 64,
+                              {1.04, 1.06}, 2, 0, 7, 12, true};
+  if (!check(!capture.push_frame(continuation_before_start),
+             "a mid-field continuation is rejected when capture starts without row zero")) return false;
+  if (!check(capture.push_frame(first_strip) && capture.push_frame(final_strip),
+             "capture resumes and completes the next row-zero field")) return false;
+  return check(capture.frame_callbacks() == 3 && capture.frame_starts() == 1 &&
+               capture.frame_continuations() == 2 && capture.frames_detected() == 1 &&
+               capture.continuation_rejections() == 1 && capture.rows_submitted() == 32 &&
+               capture.rows_enqueued() == 32 && capture.dropped() == 0,
+               "frame callbacks, starts, continuations, rejected prefix and queued rows are counted separately");
+}
+
+bool incomplete_output_fields_are_reported() {
+  kp::OpticalLineCapture capture;
+  capture.begin_capture();
+  capture.set_enabled(true);
+  std::vector<uint32_t> pixels(64u * 64u, 0xff303030u);
+  const kp::Frame first_a{reinterpret_cast<const uint8_t *>(pixels.data()), 64, 64, 0, 32,
+                          {1.0, 1.02}, 1, 0, 7, 11, true};
+  const kp::Frame first_b{reinterpret_cast<const uint8_t *>(pixels.data()), 64, 64, 0, 32,
+                          {1.02, 1.04}, 2, 1, 7, 12, true};
+  const kp::Frame final_b{reinterpret_cast<const uint8_t *>(pixels.data()), 64, 64, 32, 64,
+                          {1.04, 1.06}, 2, 1, 7, 12, true};
+  return check(capture.push_frame(first_a) && capture.push_frame(first_b) &&
+               capture.push_frame(final_b) && capture.incomplete_fields() == 1 &&
+               capture.frames_detected() == 1 && capture.rows_enqueued() == 48,
+               "a new row-zero field reports the prior incomplete field instead of hiding it");
+}
+
 bool disabled_capture_is_inert() {
   kp::OpticalLineCapture capture;
   std::array<uint32_t, 64> pixels{};
