@@ -15,6 +15,7 @@ struct Scene {
   double field_s = 0.02, line_s = 64e-6, delay_s = 0.150;
   double ramp_s = 0, flicker = 0;
   double second_delay_s = 0;
+  double receiver_output_delay_s = 0;
   bool split_target = false;
   int rows = 288;
   bool decoder_restart = false;
@@ -52,7 +53,7 @@ Run run(const Scene &sc) {
       s.flags = 2 | 4 | 16 | 32 | 64 | 128;
       s.source_line_time_s = now;
       s.row_completion_time_s = now + 50e-6;
-      s.receiver_output_time_s = now;
+      s.receiver_output_time_s = now + sc.receiver_output_delay_s;
       const double flicker = sc.flicker * std::sin(2.0 * 3.141592653589793 * 12.0 * now);
       // Correlated field noise survives the estimator's spatial bin/row averaging, so this
       // fixture measures the intended temporal plateau instability rather than averaging it away.
@@ -192,7 +193,21 @@ bool rejects_stale_opposite_field() {
   return ok;
 }
 
-bool rejects_invalid_raster_metadata() {
+
+bool uses_receiver_output_clock_not_source_sample_clock() {
+  Scene sourceOnly;
+  const Run source = run(sourceOnly);
+  Scene delayedOutput;
+  delayedOutput.receiver_output_delay_s = 0.030;
+  const Run output = run(delayedOutput);
+  const double difference = output.s.first_pixel.latest.delay_ms - source.s.first_pixel.latest.delay_ms;
+  const bool ok = source.s.first_pixel.latest.valid && output.s.first_pixel.latest.valid &&
+                  difference >= 28.0 && difference <= 32.0;
+  std::cout << (ok ? "ok   " : "FAIL ") << "receiver output timestamp adds 30 ms independently of source sample time (delta "
+            << difference << " ms)\\n";
+  return ok;
+}
+\nbool rejects_invalid_raster_metadata() {
   kp::OpticalMeasurement m;
   kp::OpticalLineSample s;
   s.flags = 2 | 4 | 16 | 32 | 64 | 128;
@@ -279,7 +294,7 @@ int main() {
   ok = rejects("decoder restart", decoderRestart) && ok;
   ok = characterizes_transitions() && ok;
   ok = rejects_ambiguous_transition_correlation() && ok;
-  ok = rejects_invalid_raster_metadata() && ok;
+  ok = uses_receiver_output_clock_not_source_sample_clock() && ok;\n  ok = rejects_invalid_raster_metadata() && ok;
   ok = keeps_state_safe() && ok;
   ok = rejects_invalid_presentation_timestamps() && ok;
   return ok ? 0 : 1;
