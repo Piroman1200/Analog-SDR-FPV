@@ -9,9 +9,11 @@ not a hardware latency calibration or a simulation of Android scheduling.
 from __future__ import annotations
 
 import argparse
+import math
 import pathlib
 import re
 import struct
+import subprocess
 import subprocess
 import tempfile
 import zipfile
@@ -152,10 +154,28 @@ def replay(kp_replay: pathlib.Path, recording: pathlib.Path, sample_rate: float,
     return count, standard, log
 
 
+def extend_for_fusion(source: pathlib.Path, destination: pathlib.Path,
+                      sample_rate: float, field_hz: float, duration_s: float = 0.5) -> None:
+    data = source.read_bytes()
+    field_samples = round(sample_rate / field_hz)
+    field_bytes = field_samples * 4  # signed int16 I/Q
+    if len(data) < field_bytes or len(data) % 4:
+        raise ValueError(f"{source} is too short or not sample-aligned for Fusion replay")
+    target_samples = round(sample_rate * duration_s)
+    sample_count = len(data) // 4
+    repeats = max(0, math.ceil((target_samples - sample_count) / field_samples))
+    tail = data[-field_bytes:]
+    with destination.open("wb") as output:
+        output.write(data)
+        for _ in range(repeats):
+            output.write(tail)
+
+
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--archive", required=True, type=pathlib.Path)
     parser.add_argument("--kp-replay", required=True, type=pathlib.Path)
+    parser.add_argument("--kp-fusion-replay", type=pathlib.Path)
     args = parser.parse_args()
 
     with zipfile.ZipFile(args.archive) as archive:
@@ -169,6 +189,27 @@ def main() -> int:
         )
         count_a, standard_a, log_a = replay(args.kp_replay, lane_a, sample_rate, shift_hz, "A", samples)
         count_b, standard_b, log_b = replay(args.kp_replay, lane_b, sample_rate, shift_hz, "B", samples)
+
+        fusion_log = ""
+        if args.kp_fusion_replay:
+            if standard_a != standard_b:
+                raise RuntimeError(f"receiver standards differ: A={standard_a}, B={standard_b}")
+            field_hz = 50.0 if standard_a == "PAL" else 59.94
+            lane_a_fusion = root / "receiver-a-fusion.cs16"
+            lane_b_fusion = root / "receiver-b-fusion.cs16"
+            extend_for_fusion(lane_a, lane_a_fusion, sample_rate, field_hz)
+            extend_for_fusion(lane_b, lane_b_fusion, sample_rate, field_hz)
+            command = [
+                str(args.kp_fusion_replay), str(lane_a_fusion), str(lane_b_fusion),
+                "--fs", str(sample_rate), "--offset", str(shift_hz),
+            ]
+            result = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                    check=False, timeout=180)
+            fusion_log = result.stderr.decode(errors="replace")
+            if result.returncode:
+                raise RuntimeError(
+                    f"recorded two-lane Fusion replay exited {result.returncode}: {fusion_log[-6000:]}"
+                )
 
     duration_ms = samples / sample_rate * 1000.0
     print(
@@ -184,6 +225,8 @@ def main() -> int:
         print(f"Receiver A decoder log: {log_a}")
     if log_b:
         print(f"Receiver B decoder log: {log_b}")
+    if fusion_log:
+        print(f"Recorded two-lane Fusion replay: {fusion_log.strip()}")
 
     if gaps:
         raise RuntimeError(f"raw capture contains {gaps} bank sequence discontinuities")
