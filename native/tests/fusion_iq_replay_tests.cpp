@@ -508,7 +508,7 @@ int main(int argc, char **argv) {
   const bool synthetic_only = argc == 2 && std::strcmp(argv[1], "--synthetic-only") == 0;
   const bool recorded_only = argc == 2 && std::strcmp(argv[1], "--recorded-only") == 0;
   if (argc > 2 || (argc == 2 && !synthetic_only && !recorded_only)) {
-    std::fprintf(stderr, "Usage: %s [--synthetic-only|--recorded-only]\\n", argv[0]);
+    std::fprintf(stderr, "Usage: %s [--synthetic-only|--recorded-only]\n", argv[0]);
     return 2;
   }
 
