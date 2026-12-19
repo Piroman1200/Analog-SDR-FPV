@@ -275,7 +275,7 @@ bool rejects_invalid_raster_metadata() {
       stats.rejected_missing_flags == 1 && stats.rejected_holdover == 1;
   const bool ok = stats.lines_in == 11 && stats.rejected_observations == 10 && reasons_ok;
   std::cout << (ok ? "ok   " : "FAIL ")
-            << "precise metadata, timestamp, holdover, duplicate-row and field-order rejection reasons\\n";
+            << "precise metadata, timestamp, holdover, duplicate-row and field-order rejection reasons\n";
   return ok;
 }
 
