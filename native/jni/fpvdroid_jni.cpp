@@ -541,7 +541,7 @@ JNIEXPORT jstring JNICALL Java_com_fpvdroid_app_Native_opticalLines(JNIEnv *env,
   // emitting bank. Serializing every raster row (including unused 32-bin luma arrays) made
   // megabytes of JSON per poll. Emit compact per-bank records; native analysis still sees all rows.
   const OpticalLineSample *latest = samples.empty() ? nullptr : &samples.back();
-  uint64_t drained_rows = 0, sync_locked_rows = 0, valid_pixel_rows = 0, timestamped_rows = 0;
+  uint64_t drained_rows = 0, sync_locked_rows = 0, valid_pixel_rows = 0, timestamped_rows = 0, source_timestamped_rows = 0;
   std::vector<const OpticalLineSample *> banks;
   std::set<std::pair<uint64_t, uint64_t>> seen_banks;
   if (latest) {
