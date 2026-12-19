@@ -17,6 +17,11 @@ struct OpticalMeasurementStats {
   uint64_t rejected_observations = 0;                      // lines refused (quality, order, capacity)
   uint64_t transitions_recorded = 0, transitions_rejected = 0;
   uint64_t invalidated_runs = 0;  // source/decoder restarted during a run
+  uint64_t rejected_invalid_metadata = 0, rejected_source_generation = 0;
+  uint64_t rejected_field_order = 0, rejected_duplicate_row = 0;
+  uint64_t rejected_capacity = 0, rejected_poisoned = 0;
+  uint64_t rejected_invalid_transition_time = 0, rejected_transition_order = 0;
+  uint64_t rejected_timestamp_source = 0, rejected_poisoned_transition = 0;
 };
 
 class OpticalMeasurement {
