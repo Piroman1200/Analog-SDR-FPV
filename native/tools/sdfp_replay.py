@@ -283,9 +283,15 @@ def main() -> int:
                                     check=False, timeout=180)
             fusion_log = result.stderr.decode(errors="replace")
 
-            # Validate the summary even when the executable exits zero. Otherwise a
-            # regression in the replay tool's own exit criteria could silently turn
-            # a broken recorded replay into a green CI job.
+            # Validate the summary even when the executable exits zero. Exit 4
+            # means only that an integrity-clean recording is shorter than the
+            # 15-field acceptance window. All other nonzero exits are hard failures:
+            # never let the tail-repeat diagnostic hide an I/O or replay error.
+            if result.returncode not in (0, 4):
+                raise RuntimeError(
+                    f"original Fusion replay failed with unexpected exit code {result.returncode}: "
+                    f"{fusion_log[-6000:]}"
+                )
             stats = validate_fusion_stats(
                 fusion_log, minimum_fields=0, context="original recorded capture"
             )
