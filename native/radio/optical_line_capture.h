@@ -1,4 +1,4 @@
-// Bounded decoder-line telemetry for the optical loopback diagnostic.
+// Bounded final-output raster telemetry for the optical loopback diagnostic.
 #pragma once
 #include <array>
 #include <atomic>
