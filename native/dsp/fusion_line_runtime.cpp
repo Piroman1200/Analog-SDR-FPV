@@ -393,6 +393,12 @@ FusionRuntimeResult FusionLineRuntime::process(double now, std::span<uint32_t> o
     _clock_a_epoch = a_epoch;
     _clock_b_epoch = b_epoch;
     _live_clock.reset();
+    _output_field_active = false;
+    _fallback_source_locked = false;
+    _output_next_row = 0;
+    _output_field_start_time_valid = false;
+    _output_field_sequence = 0;
+    _output_decoder_generation = 0;
     if (_diagnostics_enabled) _diagnostics.epoch_change_drops += static_cast<uint64_t>(_a.size() + _b.size());
     _a.clear_consumer();
     _b.clear_consumer();
