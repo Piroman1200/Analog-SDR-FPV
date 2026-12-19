@@ -185,6 +185,16 @@ def parse_fusion_stats(log: str) -> tuple[dict[str, int], re.Match[str] | None]:
     return stats, matches[0]
 
 
+def validate_fusion_exit_code(returncode: int, *, context: str, log: str) -> bool:
+    """Return True only for an expected short capture; reject all hard failures."""
+    if returncode not in (0, 4):
+        raise RuntimeError(
+            f"{context}: Fusion replay failed with unexpected exit code "
+            f"{returncode}: {log[-6000:]}"
+        )
+    return returncode == 4
+
+
 def validate_fusion_stats(log: str, *, minimum_fields: int, context: str) -> dict[str, int]:
     """Validate Fusion output independently of the replay executable's exit status."""
     stats, match = parse_fusion_stats(log)
@@ -287,15 +297,13 @@ def main() -> int:
             # means only that an integrity-clean recording is shorter than the
             # 15-field acceptance window. All other nonzero exits are hard failures:
             # never let the tail-repeat diagnostic hide an I/O or replay error.
-            if result.returncode not in (0, 4):
-                raise RuntimeError(
-                    f"original Fusion replay failed with unexpected exit code {result.returncode}: "
-                    f"{fusion_log[-6000:]}"
-                )
+            short_capture = validate_fusion_exit_code(
+                result.returncode, context="original recorded capture", log=fusion_log
+            )
             stats = validate_fusion_stats(
                 fusion_log, minimum_fields=0, context="original recorded capture"
             )
-            if result.returncode == 0:
+            if not short_capture:
                 if stats["completed_fields"] < 15:
                     raise RuntimeError(
                         "Fusion replay returned success without meeting its 15-field "
