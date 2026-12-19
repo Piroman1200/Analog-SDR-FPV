@@ -27,6 +27,7 @@
 #include <vector>
 
 #include "display_timing.h"
+#include "frame_damage.h"
 #include "front_buffer.h"
 #include "latency.h"
 #include "log.h"
@@ -98,12 +99,18 @@ public:
         _dirty_lo = 0;
         _dirty_hi = f.height;
       }
-      // the new lines; where the render thread took the buffer that had the rest (take_picture), all of them
-      const int y0 = _pending_behind ? 0 : f.y0, y1 = _pending_behind ? f.height : f.y1;
+      // take_picture() swaps the full pending buffer into _last and leaves _pending one
+      // complete frame behind. The next strip callback still carries the decoder's whole
+      // backing raster, so restore all rows and mark all rows dirty for the GPU upload.
+      const bool restore_full_frame = _pending_behind;
+      const int y0 = restore_full_frame ? 0 : f.y0;
+      const int y1 = restore_full_frame ? f.height : f.y1;
       std::memcpy(_pending.data() + y0 * rowb, f.data + y0 * rowb, (y1 - y0) * rowb);
       _pending_behind = false;
-      _dirty_lo = std::min(_dirty_lo, f.y0);
-      _dirty_hi = std::max(_dirty_hi, f.y1);
+      const FrameDamage damage = merge_frame_damage(
+          _dirty_lo, _dirty_hi, f.height, f.y0, f.y1, restore_full_frame);
+      _dirty_lo = damage.lo;
+      _dirty_hi = damage.hi;
       if (f.y0 == 0 && f.times.t_first > 0) _top_t = f.times.t_first;
       if (f.finished() && f.times.t_last > 0) _bottom_t = f.times.t_last;
       _have = true;
