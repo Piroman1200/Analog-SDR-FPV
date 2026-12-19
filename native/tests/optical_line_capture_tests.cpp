@@ -215,12 +215,39 @@ bool sustained_pal_ntsc_rate_drain_has_headroom() {
   return sustained_rate_drain_has_headroom(kPalLinesPerSecond) &&
          sustained_rate_drain_has_headroom(kNtscLinesPerSecond);
 }
-bool fusion_mode_is_not_reported_as_optical_capture() {
+bool every_selected_mode_supports_final_raster_capture() {
   return check(kp::optical_line_capture_supported(kp::Diversity::Off), "Off supports single-raster optical capture") &&
          check(kp::optical_line_capture_supported(kp::Diversity::Combine), "Combine supports single-raster optical capture") &&
          check(kp::optical_line_capture_supported(kp::Diversity::Best), "Best supports single-raster optical capture") &&
-         check(!kp::optical_line_capture_supported(kp::Diversity::Fusion), "Fusion cannot report A-path capture as fused latency");
+         check(kp::optical_line_capture_supported(kp::Diversity::Fusion), "Fusion captures its assembled FrameSink raster");
 }
+
+bool captures_final_frame_strips_with_separate_clocks() {
+  kp::OpticalLineCapture capture;
+  capture.set_enabled(true);
+  std::vector<uint32_t> pixels(64u * 576u, 0xff202020u);
+  for (int y = 0; y < 576; ++y)
+    for (int x = 16; x < 48; ++x)
+      pixels[static_cast<size_t>(y) * 64u + static_cast<size_t>(x)] = 0xffeeeeeeu;
+  const kp::Frame first{reinterpret_cast<const uint8_t *>(pixels.data()), 64, 576, 0, 32, {1.0, 1.02}};
+  const kp::Frame second{reinterpret_cast<const uint8_t *>(pixels.data()), 64, 576, 32, 64, {1.02, 1.04}};
+  if (!check(capture.push_frame(first), "first final-output strip is captured")) return false;
+  if (!check(capture.push_frame(second), "next final-output strip is captured")) return false;
+  if (!check(capture.frames_detected() == 1 && capture.frames_rejected() == 0,
+             "one output field is counted independently from its two strips")) return false;
+  kp::OpticalLineSample sample;
+  size_t rows = 0;
+  bool source_clock = false, receiver_clock = false, same_field = true;
+  while (capture.pop(sample)) {
+    if (rows == 0) source_clock = sample.source_line_time_s >= 1.0 && sample.source_line_time_s <= 1.02;
+    receiver_clock = receiver_clock || sample.receiver_output_time_s > 0;
+    same_field = same_field && sample.field_sequence == 1 && sample.field_parity == 0;
+    ++rows;
+  }
+  return check(rows == 32 && source_clock && receiver_clock && same_field,
+               "all 32 rows retain source timestamps, receiver timestamps and one field identity");
+}
+
 bool disabled_capture_is_inert() {
   kp::OpticalLineCapture capture;
   std::array<uint32_t, 64> pixels{};
@@ -237,7 +264,7 @@ bool disabled_capture_is_inert() {
 int main() {
   if (!captures_luma_and_metadata() || !decode_queue_stamps_actual_enqueue_and_respects_opt_in() ||
       !bounded_overflow_and_invalid_rows() || !every_completed_line_is_preserved() ||
-      !sustained_pal_ntsc_rate_drain_has_headroom() || !fusion_mode_is_not_reported_as_optical_capture() || !disabled_capture_is_inert()) return 1;
+      !sustained_pal_ntsc_rate_drain_has_headroom() || !every_selected_mode_supports_final_raster_capture() || !captures_final_frame_strips_with_separate_clocks() || !disabled_capture_is_inert()) return 1;
   std::cout << "Optical line capture tests passed\n";
   return 0;
 }
