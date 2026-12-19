@@ -1,4 +1,5 @@
 // kp_screen_tests: the screen's rules that need no GL (ctest: "screen"). Plain checks, as in radio_tests.cpp.
+#include <array>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -6,6 +7,7 @@
 #include <string>
 
 #include "latency.h"
+#include "frame_damage.h"
 
 using namespace kp;
 
@@ -23,6 +25,46 @@ static bool near(float a, double b) { return std::fabs(a - b) < 0.01; }
 
 // Whole fields: a present each, the picture's top line taken a field before its bottom; the display shows each
 // present 10 ms after it was handed over.
+static void restored_back_buffer_copies_full_raster_and_marks_it_dirty() {
+  constexpr int height = 8;
+  constexpr size_t row_bytes = 4;
+  std::array<uint8_t, height * row_bytes> pending{};
+  std::array<uint8_t, height * row_bytes> backing{};
+  pending.fill(0x11);
+  for (size_t i = 0; i < backing.size(); ++i) backing[i] = static_cast<uint8_t>(i + 1);
+
+  // A full take_picture() swap leaves pending one complete frame behind. The next
+  // callback may report only rows [3,5), but its data pointer is the whole backing raster.
+  const FrameUpdate restored = update_frame_buffer(
+      pending.data(), backing.data(), row_bytes, height, height, 0, 3, 5, true);
+  CHECK(restored.copied_lo == 0 && restored.copied_hi == height);
+  CHECK(restored.damage.lo == 0 && restored.damage.hi == height);
+  CHECK(pending == backing);  // including rows outside the callback's [3,5) strip
+}
+
+static void ordinary_strip_copies_and_marks_only_its_rows() {
+  constexpr int height = 8;
+  constexpr size_t row_bytes = 4;
+  std::array<uint8_t, height * row_bytes> pending{};
+  std::array<uint8_t, height * row_bytes> backing{};
+  pending.fill(0x11);
+  backing.fill(0x22);
+
+  const FrameUpdate first = update_frame_buffer(
+      pending.data(), backing.data(), row_bytes, height, height, 0, 2, 4, false);
+  CHECK(first.copied_lo == 2 && first.copied_hi == 4);
+  CHECK(first.damage.lo == 2 && first.damage.hi == 4);
+  for (int y = 0; y < height; ++y) {
+    const uint8_t expected = y >= 2 && y < 4 ? 0x22 : 0x11;
+    for (size_t x = 0; x < row_bytes; ++x)
+      CHECK(pending[static_cast<size_t>(y) * row_bytes + x] == expected);
+  }
+
+  const FrameUpdate second = update_frame_buffer(
+      pending.data(), backing.data(), row_bytes, height, first.damage.lo, first.damage.hi, 4, 6, false);
+  CHECK(second.damage.lo == 2 && second.damage.hi == 6);
+}
+
 static void whole_fields() {
   LatencyMeter m;
   std::map<uint64_t, int64_t> shown;  // what the display says of each present
@@ -116,6 +158,8 @@ static void the_window_for_the_app_and_the_log() {
 }
 
 int main() {
+  restored_back_buffer_copies_full_raster_and_marks_it_dirty();
+  ordinary_strip_copies_and_marks_only_its_rows();
   whole_fields();
   replaced_presents_go_up_with_the_next();
   the_window_for_the_app_and_the_log();
