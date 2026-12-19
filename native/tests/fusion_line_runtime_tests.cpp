@@ -129,6 +129,35 @@ bool test_fallback_can_change_lane_only_at_the_exact_next_row() {
                "lane takeover is allowed when and only when the alternate row is contiguous");
 }
 
+bool test_fallback_accepts_small_gap_for_assembler_reconstruction() {
+  kp::fusion::FusionLineRuntime runtime({0.001, 0.0, 0.0, 0.0001, true});
+  std::array<uint32_t, 720> a{}, b{}, output{};
+  a.fill(0x00112233u);
+  b.fill(0x00445566u);
+  if (!check(runtime.push_a(line(a, 4.0, 4.0002, 0), 4.0002), "enqueue row zero")) return false;
+  auto first = runtime.process(4.005, output);
+  if (!check(first.output == kp::fusion::FusionRuntimeOutput::SingleA && first.picture_row == 0,
+             "start output field")) return false;
+  if (!check(runtime.push_a(line(a, 4.025, 4.0252, 1), 4.0252), "enqueue row one")) return false;
+  auto second = runtime.process(4.030, output);
+  if (!check(second.output == kp::fusion::FusionRuntimeOutput::SingleA && second.picture_row == 1,
+             "continue output field")) return false;
+
+  if (!check(runtime.push_a(line(a, 4.050, 4.0502, 3), 4.0502), "enqueue row three after one-row gap")) return false;
+  auto after_gap = runtime.process(4.055, output);
+  if (!check(after_gap.output == kp::fusion::FusionRuntimeOutput::SingleA &&
+             after_gap.picture_row == 3,
+             "pass a bounded forward gap to the assembler for reconstruction")) return false;
+
+  if (!check(runtime.push_b(line(b, 4.075, 4.0752, 4), 4.0752), "enqueue alternate lane row four")) return false;
+  auto switched = runtime.process(4.080, output);
+  return check(switched.output == kp::fusion::FusionRuntimeOutput::SingleB &&
+               switched.picture_row == 4 && output[0] == b[0] &&
+               runtime.diagnostics().fallback_a_rows == 3 &&
+               runtime.diagnostics().fallback_b_rows == 1,
+               "small row gap does not prevent contiguous A/B fallback continuation");
+}
+
 bool test_fallback_recovers_after_missing_row_at_next_field_boundary() {
   kp::fusion::FusionLineRuntime runtime({0.001, 0.0, 0.0, 0.0001, true});
   std::array<uint32_t, 720> a{}, b{}, output{};
@@ -142,9 +171,9 @@ bool test_fallback_recovers_after_missing_row_at_next_field_boundary() {
   if (!check(second.output == kp::fusion::FusionRuntimeOutput::SingleA && second.picture_row == 1,
              "continue fallback field through row one")) return false;
 
-  // A jumps over the expected row two. The runtime must not publish row three or wait
-  // indefinitely for the abandoned field; it should restart only at the next row zero.
-  if (!check(runtime.push_a(line(a, 3.050, 3.0502, 3), 3.0502), "enqueue skipped row three")) return false;
+  // A jumps over more than the bounded reconstruction window. The runtime must not
+  // publish that row into the incomplete field; it should restart at the next row zero.
+  if (!check(runtime.push_a(line(a, 3.050, 3.0502, 40), 3.0502), "enqueue row beyond gap limit")) return false;
   auto gap = runtime.process(3.060, output);
   if (!check(gap.output == kp::fusion::FusionRuntimeOutput::None,
              "a skipped row is never emitted into the incomplete field")) return false;
@@ -465,6 +494,7 @@ int main() {
       !test_diagnostic_counters_are_dormant_but_live_contribution_remains() ||
       !test_fallback_keeps_one_source_for_the_remaining_field() ||
       !test_fallback_can_change_lane_only_at_the_exact_next_row() ||
+      !test_fallback_accepts_small_gap_for_assembler_reconstruction() ||
       !test_fallback_recovers_after_missing_row_at_next_field_boundary() ||
       !test_pair_registration_rejection_falls_back_to_freshest_source() ||
       !test_successful_pair_reports_registration_confidence() ||
