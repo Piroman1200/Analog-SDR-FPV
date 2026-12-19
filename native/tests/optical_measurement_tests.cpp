@@ -204,7 +204,7 @@ bool uses_receiver_output_clock_not_source_sample_clock() {
   const bool ok = source.s.first_pixel.latest.valid && output.s.first_pixel.latest.valid &&
                   difference >= 28.0 && difference <= 32.0;
   std::cout << (ok ? "ok   " : "FAIL ") << "receiver output timestamp adds 30 ms independently of source sample time (delta "
-            << difference << " ms)\\n";
+            << difference << " ms)\n";
   return ok;
 }
 
