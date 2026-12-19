@@ -134,8 +134,8 @@ class RadioStatus private constructor(s: JSONObject) {
         val qualitySamples = o.optLong("quality_samples").coerceAtLeast(0L)
         val bothUsableSamples = o.optLong("both_usable_samples").coerceAtLeast(0L)
         // Present only while a diagnostic capture is active; keep routine Fusion UI compact.
-        val windowAPixels = diagnostics?.optLong("window_a_pixels")?.coerceAtLeast(0L) ?: 0L
-        val windowBPixels = diagnostics?.optLong("window_b_pixels")?.coerceAtLeast(0L) ?: 0L
+        val diagnosticWindowAPixels = diagnostics?.optLong("window_a_pixels")?.coerceAtLeast(0L) ?: 0L
+        val diagnosticWindowBPixels = diagnostics?.optLong("window_b_pixels")?.coerceAtLeast(0L) ?: 0L
         val qualityASamples = diagnostics?.optLong("window_quality_a_samples")?.coerceAtLeast(0L) ?: 0L
         val qualityBSamples = diagnostics?.optLong("window_quality_b_samples")?.coerceAtLeast(0L) ?: 0L
         val qualityGainSamples = diagnostics?.optLong("window_quality_gain_samples")?.coerceAtLeast(0L) ?: 0L
