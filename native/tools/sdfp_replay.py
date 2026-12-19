@@ -202,8 +202,58 @@ def main() -> int:
                                     check=False, timeout=180)
             fusion_log = result.stderr.decode(errors="replace")
             if result.returncode:
-                # The original 78 ms capture can end during acquisition. Only then repeat
-                # one nominal field period to let the Fusion clock and assembler warm up.
+                # kp_fusion_replay uses a nonzero exit for both short captures and
+                # integrity failures. Only the former may use the tail-repeat warm-up.
+                # Require a complete stats record and reject every integrity counter
+                # before deciding that the only failure was the 15-field minimum.
+                stats_match = re.search(r"^fusion_replay\s+(.*)$", fusion_log, re.MULTILINE)
+                stats = {}
+                if stats_match:
+                    stats = {
+                        key: int(value)
+                        for key, value in re.findall(r"([a-zA-Z0-9_]+)=(-?\d+)", stats_match.group(1))
+                    }
+                required_stats = {
+                    "completed_fields", "complete_row_fields", "frame_callbacks",
+                    "rejected_frames", "queue_drops", "push_rejects_a", "push_rejects_b",
+                    "fused_rows", "lost_rows", "assembler_rejected_rows",
+                    "field_start_rejections", "row_order_rejections",
+                    "assembler_aborted_fields", "large_forward_gaps",
+                    "input_a_gaps", "input_b_gaps",
+                }
+                # input_*_gaps are printed as "count/large_count"; inspect the
+                # second value explicitly because the generic parser reads the first.
+                input_gap_match = re.search(
+                    r"input_a_gaps=(\d+)/(\d+).*?input_b_gaps=(\d+)/(\d+)",
+                    stats_match.group(1) if stats_match else "",
+                )
+                integrity_keys = (
+                    "rejected_frames", "queue_drops", "push_rejects_a", "push_rejects_b",
+                    "lost_rows", "assembler_rejected_rows", "field_start_rejections",
+                    "row_order_rejections", "assembler_aborted_fields", "large_forward_gaps",
+                )
+                clean_short_capture = (
+                    bool(stats_match)
+                    and required_stats.issubset(stats)
+                    and input_gap_match is not None
+                    and int(input_gap_match.group(2)) == 0
+                    and int(input_gap_match.group(4)) == 0
+                    and all(stats[key] == 0 for key in integrity_keys)
+                    and stats["fused_rows"] > 0
+                    and stats["frame_callbacks"] > 0
+                    and stats["completed_fields"] < 15
+                    and stats["complete_row_fields"] == stats["completed_fields"]
+                )
+                if not clean_short_capture:
+                    raise RuntimeError(
+                        "recorded two-lane Fusion replay failed its original-capture integrity "
+                        f"checks; refusing tail-repeat fallback (exit {result.returncode}): "
+                        f"{fusion_log[-6000:]}"
+                    )
+
+                # The original capture is integrity-clean but shorter than the 15-field
+                # acceptance window. Repeat one nominal field period only to extend
+                # playback for decoder/clock warm-up; preserve the original failure log.
                 field_hz = 50.0 if standard_a == "PAL" else 59.94
                 lane_a_fusion = root / "receiver-a-fusion.cs16"
                 lane_b_fusion = root / "receiver-b-fusion.cs16"
@@ -216,10 +266,15 @@ def main() -> int:
                 extended = subprocess.run(extended_command, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                                           check=False, timeout=180)
                 extended_log = extended.stderr.decode(errors="replace")
-                fusion_log = f"original capture did not yield two complete fields: {fusion_log[-2500:]}\\n" + extended_log
+                fusion_log = (
+                    "original capture was integrity-clean but shorter than 15 complete fields; "
+                    f"tail-repeat warm-up at {field_hz:g} fields/s. Original stats: "
+                    f"{fusion_log[-2500:]}\nExtended replay: {extended_log}"
+                )
                 if extended.returncode:
                     raise RuntimeError(
-                        f"recorded two-lane Fusion replay exited {extended.returncode}: {fusion_log[-6000:]}"
+                        f"recorded two-lane Fusion replay failed after permitted short-capture "
+                        f"extension (exit {extended.returncode}): {fusion_log[-6000:]}"
                     )
 
     duration_ms = samples / sample_rate * 1000.0
