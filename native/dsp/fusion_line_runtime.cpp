@@ -422,7 +422,7 @@ FusionRuntimeResult FusionLineRuntime::process(double now, std::span<uint32_t> o
       const bool same_identity = a_head->pal == b_head->pal &&
           a_head->field_parity == b_head->field_parity &&
           a_head->picture_row == b_head->picture_row &&
-          a_head->pal_v_switched == b_head->pal_v_switched &&
+          true &&
           a_head->width == b_head->width;
       if (same_identity) {
         const bool clock_observed = _live_clock.observe(*a_head, *b_head, now);
