@@ -376,7 +376,7 @@ internal class OpticalLatencyOverlay(
             append(metric("Paired first/full average", average, minOf(firstObserved, fullObserved))).append('\n')
             append(receivedPresentationSummary).append('\n')
             append("Capture counts: completed output frames/fields $outputFramesDetected; rejected output frames $rejectedOutputFrames; target transitions recorded $transitionsRecorded / rejected $transitionsRejected; valid first-change transitions $firstObserved; valid full-frame transitions $fullObserved; accepted measurement runs $completed.\n")
-            append("Timestamp domains: target transitions use display presentation timestamps; receiver observations use the final selected-mode FrameSink callback timestamp. Source sample timestamps remain separate capture metadata.\n")
+            append("Timestamp domains: target transitions use display presentation timestamps; receiver observations use the final selected-mode FrameSink callback timestamp. Source sample timestamps remain separate optional metadata when available.\n")
             if (rejectionReasons != null) {
                 append("Observation rejection reasons: ")
                 append("invalid metadata ").append(rejectionReasons.optInt("invalidMetadata"))
