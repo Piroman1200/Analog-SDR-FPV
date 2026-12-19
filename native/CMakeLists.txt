@@ -88,6 +88,10 @@ if(NOT ANDROID)
   target_include_directories(kp_replay PRIVATE radio)
   target_link_libraries(kp_replay PRIVATE fpvdroid_dsp Threads::Threads)
   target_compile_options(kp_replay PRIVATE -O2 -Wall)
+  add_executable(kp_fusion_replay tools/kp_fusion_replay.cpp radio/optical_line_capture.cpp radio/frame_gate.cpp)
+  target_include_directories(kp_fusion_replay PRIVATE radio)
+  target_link_libraries(kp_fusion_replay PRIVATE fpvdroid_dsp fpvdroid_fusion Threads::Threads)
+  target_compile_options(kp_fusion_replay PRIVATE -O2 -Wall -Wextra)
   add_executable(kp_gen tools/kp_gen.cpp)  # a synthetic transmitter: recordings to test with, no hardware
   target_link_libraries(kp_gen PRIVATE fpvdroid_dsp hdz_dsp)  # the digital transmitter's FFT; HDZero's tables
   target_compile_options(kp_gen PRIVATE -O2 -Wall)
@@ -131,7 +135,8 @@ if(NOT ANDROID)
   if(Python3_Interpreter_FOUND AND EXISTS "${KP_RECORDED_SDFP}")
     add_test(NAME recorded_sdfp_replay
       COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/sdfp_replay.py
-              --archive ${KP_RECORDED_SDFP} --kp-replay $<TARGET_FILE:kp_replay>)
+              --archive ${KP_RECORDED_SDFP} --kp-replay $<TARGET_FILE:kp_replay>
+              --kp-fusion-replay $<TARGET_FILE:kp_fusion_replay>)
     set_tests_properties(recorded_sdfp_replay PROPERTIES TIMEOUT 180)
   endif()
   # the radio's rules that need no adapter: the sources themselves, so this builds with FPVDROID_RADIO off too
