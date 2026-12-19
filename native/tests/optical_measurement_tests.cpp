@@ -207,7 +207,8 @@ bool uses_receiver_output_clock_not_source_sample_clock() {
             << difference << " ms)\\n";
   return ok;
 }
-\nbool rejects_invalid_raster_metadata() {
+
+bool rejects_invalid_raster_metadata() {
   kp::OpticalMeasurement m;
   kp::OpticalLineSample s;
   s.flags = 2 | 4 | 16 | 32 | 64 | 128;
