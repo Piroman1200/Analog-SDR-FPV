@@ -163,8 +163,10 @@ int main(int argc, char **argv) {
       "fusion_replay samples=%zu fs=%.0f offset=%+.0f kHz frame_callbacks=%llu "
       "completed_fields=%llu complete_row_fields=%llu rejected_frames=%llu rows=%llu queue_drops=%llu "
       "push_rejects_a=%llu push_rejects_b=%llu fused_rows=%llu fallback_a_rows=%llu fallback_b_rows=%llu "
-      "lost_rows=%llu clock_observations=%llu clock_rejections=%llu assembler_accepted_rows=%llu "
-      "assembler_rejected_rows=%llu assembler_completed_fields=%llu assembler_aborted_fields=%llu "
+      "lost_rows=%llu clock_observations=%llu clock_rejections=%llu pair_rejections=%llu skew_rejections=%llu "
+       "mismatch_rejections=%llu invalid_clock_rejections=%llu assembler_accepted_rows=%llu "
+      "assembler_rejected_rows=%llu field_start_rejections=%llu row_order_rejections=%llu "
+       "assembler_completed_fields=%llu assembler_aborted_fields=%llu frame_gate_forwarded=%llu frame_gate_hidden=%llu "
       "standard=%s size=%dx%d\n",
       done, fs, offset / 1000.0,
       static_cast<unsigned long long>(frame_callbacks),
