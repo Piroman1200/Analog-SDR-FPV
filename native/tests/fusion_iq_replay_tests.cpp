@@ -495,6 +495,8 @@ bool replay_diagnostic_capture() {
             "real decoded rows assemble into display strips") &&
       check(assembly.row_order_rejections == 0, "real capture has no field row-order discontinuities") &&
       check(queue_rejections == 0, "real capture rows are accepted by the bounded Fusion queues") &&
+      check(assembler_push_rejections == 0,
+            "real capture rows are accepted by the frame assembler") &&
       check(!bad_frame, "real capture replay has valid frame geometry");
   return ok;
 #endif
