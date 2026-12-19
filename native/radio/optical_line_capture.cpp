@@ -100,8 +100,7 @@ bool OpticalLineCapture::push_frame(const Frame &frame) {
     _last_field_parity = frame.field_parity;
     _last_input_generation = frame.input_stream_generation;
     _last_source_time = source_time_valid ? source_first : 0;
-  } else if (!_have_frame || frame.field_parity != _last_field_parity ||
-             frame.input_stream_generation != _last_input_generation) {
+  } else if (!_have_frame || frame.input_stream_generation != _last_input_generation) {
     _frames_rejected.fetch_add(1, std::memory_order_relaxed);
     return false;
   }
