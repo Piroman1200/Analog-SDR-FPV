@@ -237,13 +237,15 @@ bool fusion_audio_selection_uses_hysteresis_dwell_and_immediate_loss_fallback() 
   kp::FusionAudioSelector selector(0);
   if (!check(selector.update_fused(1000, 100, 103) == 0, "near-ties retain current source")) return false;
   if (!check(selector.update_fused(1100, 100, 140) == 0, "new lead starts confirmation")) return false;
-  if (!check(selector.update_fused(1200, 100, 140) == 0, "brief reversals do not switch")) return false;
-  if (!check(selector.update_fused(1450, 100, 140) == 1, "stable lead switches after confirmation")) return false;
-  if (!check(selector.update_fused(1500, 140, 100) == 1, "reverse lead starts a new confirmation interval")) return false;
-  if (!check(selector.update_fused(1850, 140, 100) == 1, "minimum dwell blocks a confirmed early reversal")) return false;
-  if (!check(selector.update_fused(1950, 140, 100) == 0, "reverse switch is allowed after minimum dwell")) return false;
-  if (!check(selector.update_single(1, 1960) == 1, "SingleB fallback is immediate")) return false;
-  return check(selector.update_single(0, 1970) == 0, "SingleA fallback is immediate");
+  if (!check(selector.update_fused(1200, 140, 100) == 0, "brief quality reversal cancels the candidate")) return false;
+  if (!check(selector.update_fused(1300, 100, 140) == 0, "new lead must restart confirmation")) return false;
+  if (!check(selector.update_fused(1600, 100, 140) == 0, "lead shorter than 350 ms does not switch")) return false;
+  if (!check(selector.update_fused(1650, 100, 140) == 1, "stable lead switches after confirmation")) return false;
+  if (!check(selector.update_fused(1700, 140, 100) == 1, "reverse lead starts a new confirmation interval")) return false;
+  if (!check(selector.update_fused(2050, 140, 100) == 1, "minimum dwell blocks a confirmed early reversal")) return false;
+  if (!check(selector.update_fused(2150, 140, 100) == 0, "reverse switch is allowed after minimum dwell")) return false;
+  if (!check(selector.update_single(1, 2160) == 1, "SingleB fallback is immediate")) return false;
+  return check(selector.update_single(0, 2170) == 0, "SingleA fallback is immediate");
 }
 }  // namespace
 
