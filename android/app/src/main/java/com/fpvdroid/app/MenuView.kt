@@ -942,12 +942,14 @@ class MenuView(ctx: Context, private val s: Settings, private val on: Listener) 
                 PillButton(context, title).apply {
                     isSingleLine = true
                     maxLines = 1
-                    ellipsize = TextUtils.TruncateAt.END
+                    // Shrink the text before layout rather than ellipsizing: the full capture size must stay visible.
+                    setAutoSizeTextTypeUniformWithConfiguration(
+                        11, 14, 1, android.util.TypedValue.COMPLEX_UNIT_SP)
                     gravity = Gravity.CENTER
                     includeFontPadding = false
                     minWidth = dpi(80f)
                     minHeight = dpi(44f)
-                    setPadding(dpi(12f), 0, dpi(12f), 0)
+                    setPadding(dpi(8f), 0, dpi(8f), 0)
                     setOnClickListener { on.onDiagnosticsExport(mode) }
                 }
 
@@ -960,7 +962,7 @@ class MenuView(ctx: Context, private val s: Settings, private val on: Listener) 
         }
         p.addView(SettingRow(context, "Diagnostic capture",
             "5 s captures the complete five-second raw stream. 24 MiB captures exactly 24 MiB of raw payload; duration depends on input rate. Both include synchronized telemetry and export one verified ZIP to Downloads.",
-            exportModes))
+            exportModes.apply { layoutParams = LinearLayout.LayoutParams(dpi(176f), dpi(44f)) }))
         return p
     }
 
