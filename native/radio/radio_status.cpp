@@ -159,6 +159,12 @@ std::string Radio::status_json() {
       << ",\"last_overflow_time_b_ns\":" << _fusion_status.last_overflow_time_b_ns
       << ",\"overflow_time_clock\":\"native_steady_clock_epoch_ns\""
       << ",\"counter_scope\":\"since_diagnostic_capture_start\""
+      << ",\"window_a_pixels\":" << fd.window_a_pixels
+      << ",\"window_b_pixels\":" << fd.window_b_pixels
+      << ",\"window_quality_a_samples\":" << fd.window_quality_a_samples
+      << ",\"window_quality_b_samples\":" << fd.window_quality_b_samples
+      << ",\"window_quality_gain_samples\":" << fd.window_quality_gain_samples
+      << ",\"window_both_usable_samples\":" << fd.window_both_usable_samples
       << ",\"decoder_rows_a\":" << _fusion_status.decoder_rows_a
       << ",\"decoder_rows_b\":" << _fusion_status.decoder_rows_b
       << ",\"queued_rows_a\":" << _fusion_status.queued_rows_a
