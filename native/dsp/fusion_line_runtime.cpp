@@ -134,6 +134,14 @@ void FusionLineRuntime::note_output_row(FusionRuntimeResult &result) noexcept {
   if (result.picture_row == 0) return;
   if (result.picture_row == _output_next_row) {
     ++_output_next_row;
+  } else if (result.picture_row > _output_next_row &&
+             result.picture_row - _output_next_row <= 32) {
+    // The decoder may omit a small number of rows while re-phasing its line grid.
+    // The frame assembler fills this bounded gap; do not abandon the whole field here.
+    _output_next_row = static_cast<int>(result.picture_row) + 1;
+  } else if (result.picture_row < _output_next_row) {
+    // Duplicate/late rows are ignored without losing the active output-field identity.
+    return;
   } else {
     _output_field_active = false;
     _fallback_source_locked = false;
@@ -268,8 +276,9 @@ FusionRuntimeResult FusionLineRuntime::fallback(double now, std::span<uint32_t> 
   discard_unusable(_b);
 
   auto same_output_field = [&](const FusionLineRecord *row) {
+    // Source-local parity can differ after an A/B switch; row order and shared stream
+    // generation identify the selected output field.
     return row && _output_field_active && row->pal == _output_pal &&
-        row->field_parity == _output_field_parity &&
         row->input_generation == _output_input_generation;
   };
   auto owned_queue = [&]() -> FusionLineQueue<kQueueCapacity> & {
