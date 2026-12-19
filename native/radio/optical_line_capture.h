@@ -18,7 +18,7 @@ struct OpticalLineSample {
   uint64_t decoder_line_index = 0;
   int32_t picture_row = -1;
   int8_t field_parity = -1;
-  uint8_t flags = 0;  // PAL, identity, sync lock, holdover, samples, source-time, completion-time
+  uint8_t flags = 0;  // PAL, identity, sync lock, holdover, samples, source-time, completion-time, receiver-time
   double source_line_time_s = 0;
   double row_completion_time_s = 0;
   double receiver_output_time_s = 0;
@@ -27,8 +27,8 @@ struct OpticalLineSample {
   std::array<uint8_t, kLumaBins> luma{};
 };
 
-// Single-producer (decoder thread), single serialized JNI-side consumer, fixed-capacity queue.
-// The decoder callback copies 32 luma summaries and metadata: no allocation, JNI call or waiting.
+// Single serialized final-output producer, single JNI-side consumer, fixed-capacity queue.
+// The frame callback copies 32 luma summaries per output row; capture is inert when disabled.
 class OpticalLineCapture {
  public:
   static constexpr size_t kCapacity = 4096;
