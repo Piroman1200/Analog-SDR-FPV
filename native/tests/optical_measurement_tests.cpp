@@ -224,7 +224,6 @@ bool accepts_receiver_timestamp_without_source_timestamp() {
   const bool ok = measurement.stats().lines_in == 1 &&
                   measurement.stats().rejected_observations == 0;
   std::cout << (ok ? "ok   " : "FAIL ")
-            << "receiver-side observation remains valid without source-line timing\\n";
             << "receiver-side observation remains valid without source-line timing\n";
 }
 
