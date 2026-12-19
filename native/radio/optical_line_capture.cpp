@@ -82,12 +82,14 @@ bool OpticalLineCapture::push_frame(const Frame &frame) {
                            source_first > 0 && source_last >= source_first;
   if (frame.y0 == 0) {
     const bool new_source = !_have_frame ||
-        frame.input_stream_generation != _last_input_generation ||
-        frame.decoder_instance_generation != _last_decoder_generation;
-    if (!new_source && frame.field_sequence <= _last_field_sequence) {
-      _frames_rejected.fetch_add(1, std::memory_order_relaxed);
-      return false;
+        frame.input_stream_generation != _last_input_generation;
+    if (new_source && _have_frame) {
+      ++_output_generation;
+      if (_output_generation == 0) ++_output_generation;
+      _output_field_sequence = 0;
     }
+    ++_output_field_sequence;
+    if (_output_field_sequence == 0) ++_output_field_sequence;
     // A source-clock regression invalidates only the optional source-time metadata. The
     // receiver output timestamp remains valid and is the clock used by the optical estimator.
     if (!new_source && source_time_valid && _last_source_time > 0 &&
@@ -95,15 +97,11 @@ bool OpticalLineCapture::push_frame(const Frame &frame) {
       source_time_valid = false;
     _last_captured_row = -1;
     _have_frame = true;
-    _last_field_sequence = frame.field_sequence;
     _last_field_parity = frame.field_parity;
     _last_input_generation = frame.input_stream_generation;
-    _last_decoder_generation = frame.decoder_instance_generation;
     _last_source_time = source_time_valid ? source_first : 0;
-  } else if (!_have_frame || frame.field_sequence != _last_field_sequence ||
-             frame.field_parity != _last_field_parity ||
-             frame.input_stream_generation != _last_input_generation ||
-             frame.decoder_instance_generation != _last_decoder_generation) {
+  } else if (!_have_frame || frame.field_parity != _last_field_parity ||
+             frame.input_stream_generation != _last_input_generation) {
     _frames_rejected.fetch_add(1, std::memory_order_relaxed);
     return false;
   }
@@ -132,8 +130,10 @@ bool OpticalLineCapture::push_frame(const Frame &frame) {
         frame.data + static_cast<std::size_t>(y) * static_cast<std::size_t>(frame.width) * 4u);
     OpticalLineSample sample;
     sample.input_stream_generation = frame.input_stream_generation;
-    sample.decoder_instance_generation = frame.decoder_instance_generation;
-    sample.field_sequence = frame.field_sequence;
+    // The final selected-mode stream can switch between independent A/B decoders. Use
+    // one monotonic output identity rather than letting source-local counters split a field.
+    sample.decoder_instance_generation = _output_generation;
+    sample.field_sequence = _output_field_sequence;
     sample.decoder_line_index = static_cast<uint64_t>(row);
     sample.picture_row = row;
     sample.field_parity = static_cast<int8_t>(frame.field_parity);
@@ -190,7 +190,7 @@ void OpticalLineCapture::clear() {
   _dropped.store(0, std::memory_order_relaxed);
   _frames_detected.store(0, std::memory_order_relaxed);
   _frames_rejected.store(0, std::memory_order_relaxed);
-  { std::lock_guard<std::mutex> lock(_frame_mutex); _last_field_sequence = 0; _last_input_generation = 0; _last_decoder_generation = 0; _last_field_parity = -1; _last_captured_row = -1; _last_source_time = 0; _have_frame = false; }
+  { std::lock_guard<std::mutex> lock(_frame_mutex); _output_generation = 1; _output_field_sequence = 0; _last_input_generation = 0; _last_field_parity = -1; _last_captured_row = -1; _last_source_time = 0; _have_frame = false; }
   _enabled.store(false, std::memory_order_relaxed);
 }
 
