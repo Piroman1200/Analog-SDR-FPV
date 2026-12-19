@@ -60,7 +60,7 @@ class RadioStatus private constructor(s: JSONObject) {
     }
 
     /** Live diagnostics for the independent same-frequency A/B fusion runtime. */
-    class Fusion(o: JSONObject) {
+    class Fusion(o: JSONObject, diagnostics: JSONObject?) {
         val active = o.optBoolean("active")
         val error = o.optString("error")
         val clockState = o.optString("clock_state", "unlocked").let { state ->
@@ -133,16 +133,16 @@ class RadioStatus private constructor(s: JSONObject) {
         val bothUsablePercent = o.num("both_usable_percent").toFloat().coerceIn(0f, 100f)
         val qualitySamples = o.optLong("quality_samples").coerceAtLeast(0L)
         val bothUsableSamples = o.optLong("both_usable_samples").coerceAtLeast(0L)
-        // Actual completed-line callbacks and successful queue insertions per decoder.
-        val decoderRowsA = o.optLong("decoder_rows_a").coerceAtLeast(0L)
-        val decoderRowsB = o.optLong("decoder_rows_b").coerceAtLeast(0L)
-        val queuedRowsA = o.optLong("queued_rows_a").coerceAtLeast(0L)
-        val queuedRowsB = o.optLong("queued_rows_b").coerceAtLeast(0L)
-        val lastLineAgeAMs = o.num("last_line_age_a_ms").takeIf { it >= 0.0 }
-        val lastLineAgeBMs = o.num("last_line_age_b_ms").takeIf { it >= 0.0 }
-        val assembledFrames = o.optLong("assembled_frames").coerceAtLeast(0L)
-        val lastAssembledFrameAgeMs = o.num("last_assembled_frame_age_ms").takeIf { it >= 0.0 }
-        val workerBudgetExhaustions = o.optLong("worker_budget_exhaustions").coerceAtLeast(0L)
+        // Present only while a diagnostic capture is active; keep routine Fusion UI compact.
+        val decoderRowsA = diagnostics?.optLong("decoder_rows_a")?.coerceAtLeast(0L) ?: 0L
+        val decoderRowsB = diagnostics?.optLong("decoder_rows_b")?.coerceAtLeast(0L) ?: 0L
+        val queuedRowsA = diagnostics?.optLong("queued_rows_a")?.coerceAtLeast(0L) ?: 0L
+        val queuedRowsB = diagnostics?.optLong("queued_rows_b")?.coerceAtLeast(0L) ?: 0L
+        val lastLineAgeAMs = diagnostics?.num("last_line_age_a_ms")?.takeIf { it >= 0.0 }
+        val lastLineAgeBMs = diagnostics?.num("last_line_age_b_ms")?.takeIf { it >= 0.0 }
+        val assembledFrames = diagnostics?.optLong("assembled_frames")?.coerceAtLeast(0L) ?: 0L
+        val lastAssembledFrameAgeMs = diagnostics?.num("last_assembled_frame_age_ms")?.takeIf { it >= 0.0 }
+        val workerBudgetExhaustions = diagnostics?.optLong("worker_budget_exhaustions")?.coerceAtLeast(0L) ?: 0L
         val assemblerAcceptedRows = o.optLong("assembler_accepted_rows").coerceAtLeast(0L)
         val assemblerRejectedRows = o.optLong("assembler_rejected_rows").coerceAtLeast(0L)
         val assemblerInvalidRows = o.optLong("assembler_invalid_rows").coerceAtLeast(0L)
@@ -269,7 +269,7 @@ class RadioStatus private constructor(s: JSONObject) {
     val undecodedMode: String? = s.optJSONObject("hdz")?.takeUnless { it.optBoolean("decoded", true) }?.optString("mode")
     val antennas: Antennas? = s.optJSONObject("antennas")?.let { Antennas(it) }
     /** null when the native build predates Fusion diagnostics. */
-    val fusion: Fusion? = s.optJSONObject("fusion")?.let { Fusion(it) }
+    val fusion: Fusion? = s.optJSONObject("fusion")?.let { Fusion(it, s.optJSONObject("fusion_diagnostics")) }
     val render: Render? = s.optJSONObject("render")?.let { Render(it) }
 
     // the scan
