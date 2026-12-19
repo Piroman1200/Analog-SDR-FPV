@@ -55,7 +55,7 @@ int main(int argc, char **argv) {
   picture.smooth_lines = true;
   picture.comb = true;
 
-  fusion::FusionLineRuntime runtime(fusion::FusionClockCalibration{});
+  fusion::FusionLineRuntime runtime(FusionClockCalibration{});
   runtime.set_diagnostics_enabled(true);
   fusion::FusionFieldAssembler assembler;
   assembler.prepare(decoder.width);
