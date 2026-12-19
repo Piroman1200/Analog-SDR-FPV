@@ -230,8 +230,8 @@ bool captures_final_frame_strips_with_separate_clocks() {
   for (int y = 0; y < 576; ++y)
     for (int x = 16; x < 48; ++x)
       pixels[static_cast<size_t>(y) * 64u + static_cast<size_t>(x)] = 0xffeeeeeeu;
-  const kp::Frame first{reinterpret_cast<const uint8_t *>(pixels.data()), 64, 576, 0, 32, {1.0, 1.02}};
-  const kp::Frame second{reinterpret_cast<const uint8_t *>(pixels.data()), 64, 576, 32, 64, {1.02, 1.04}};
+  const kp::Frame first{reinterpret_cast<const uint8_t *>(pixels.data()), 64, 576, 0, 32, {1.0, 1.02}, 1, 0, 1, 1, true};
+  const kp::Frame second{reinterpret_cast<const uint8_t *>(pixels.data()), 64, 576, 32, 64, {1.02, 1.04}, 1, 0, 1, 1, true};
   if (!check(capture.push_frame(first), "first final-output strip is captured")) return false;
   if (!check(capture.push_frame(second), "next final-output strip is captured")) return false;
   if (!check(capture.frames_detected() == 1 && capture.frames_rejected() == 0,
