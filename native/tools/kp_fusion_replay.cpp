@@ -100,6 +100,8 @@ int main(int argc, char **argv) {
   std::vector<LineMeta> line_meta_a, line_meta_b;
   int last_output_row = -1, last_output_parity = -1;
   uint64_t early_row_zero_restarts = 0, backwards_rows = 0, parity_changes_mid_field = 0;
+  uint64_t forward_gaps = 0, large_forward_gaps = 0;
+  int max_forward_gap = 0;
   uint64_t input_generation_changes_mid_field = 0, decoder_generation_changes_mid_field = 0;
   uint64_t field_sequence_changes_mid_field = 0;
   uint64_t last_input_generation = 0, last_decoder_generation = 0, last_field_sequence = 0;
@@ -137,6 +139,12 @@ int main(int argc, char **argv) {
       if (last_output_row >= 0) {
         if (result.picture_row == 0 && last_output_row < field_rows - 32) ++early_row_zero_restarts;
         if (result.picture_row > 0 && result.picture_row < last_output_row) ++backwards_rows;
+        if (result.picture_row > last_output_row + 1) {
+          const int gap = result.picture_row - last_output_row - 1;
+          ++forward_gaps;
+          max_forward_gap = std::max(max_forward_gap, gap);
+          if (gap > 32) ++large_forward_gaps;
+        }
         if (result.picture_row > 0 && result.field_parity != last_output_parity) ++parity_changes_mid_field;
         if (result.picture_row > 0 && result.input_generation != last_input_generation)
           ++input_generation_changes_mid_field;
@@ -200,6 +208,22 @@ int main(int argc, char **argv) {
     if (expected_rows > 0 && field.second.size() == static_cast<size_t>(expected_rows) &&
         !field.second.empty() && *field.second.begin() == 0 &&
         *field.second.rbegin() == expected_rows - 1) ++complete_fields;
+
+  const auto count_hsync = [](const std::vector<LineMeta> &lines) {
+    return static_cast<uint64_t>(std::count_if(lines.begin(), lines.end(),
+        [](const LineMeta &line) { return line.hsync_locked; }));
+  };
+  const auto count_holdover = [](const std::vector<LineMeta> &lines) {
+    return static_cast<uint64_t>(std::count_if(lines.begin(), lines.end(),
+        [](const LineMeta &line) { return line.holdover; }));
+  };
+  const auto count_samples = [](const std::vector<LineMeta> &lines) {
+    return static_cast<uint64_t>(std::count_if(lines.begin(), lines.end(),
+        [](const LineMeta &line) { return line.samples_valid; }));
+  };
+  const uint64_t input_a_hsync = count_hsync(line_meta_a), input_b_hsync = count_hsync(line_meta_b);
+  const uint64_t input_a_holdover = count_holdover(line_meta_a), input_b_holdover = count_holdover(line_meta_b);
+  const uint64_t input_a_samples = count_samples(line_meta_a), input_b_samples = count_samples(line_meta_b);
 
   uint64_t input_time_pairs = 0, input_identity_pairs = 0, input_row_mismatch = 0;
   uint64_t input_parity_mismatch = 0, input_hsync_both = 0, input_holdover_both = 0;
