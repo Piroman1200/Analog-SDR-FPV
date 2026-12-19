@@ -376,7 +376,7 @@ private:
   void demod_for_fusion_decoders(bool gap, const Bank &bank);
   void audio_loop();
   void kick_audio_worker() noexcept;
-  void process_audio(const std::vector<float> &discriminator, int source,
+  void process_audio(const std::vector<float> &discriminator, int source, bool fusion,
                      uint64_t audio_epoch, uint64_t source_epoch);
   void update_fusion_audio_source(int source) noexcept;
 
