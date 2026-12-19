@@ -146,16 +146,18 @@ struct ReceiverSampleTimeline {
     }
 
     const uint64_t sequence_delta = next_sequence - sequence;
+    // A sequence hole has unknown missing-bank lengths. Since bank sizes may vary,
+    // extrapolating the previous bank size across the hole would invent sample time.
+    // Re-anchor from the adapter estimate and let the existing gap path reacquire.
+    if (sequence_delta != 1) return observed_first_sample_ns;
     const long double elapsed_ns =
-        static_cast<long double>(sequence_delta) * static_cast<long double>(samples) *
-        1'000'000'000.0L / static_cast<long double>(sample_rate_hz);
-    if (elapsed_ns > static_cast<long double>(INT64_MAX) ||
-        elapsed_ns < 0.0L) {
+        static_cast<long double>(samples) * 1'000'000'000.0L /
+        static_cast<long double>(sample_rate_hz);
+    if (elapsed_ns > static_cast<long double>(INT64_MAX) || elapsed_ns < 0.0L)
       return observed_first_sample_ns;
-    }
     const int64_t elapsed_ns_rounded = static_cast<int64_t>(std::llround(elapsed_ns));
     if (first_sample_ns > INT64_MAX - elapsed_ns_rounded) return observed_first_sample_ns;
-    same_generation_contiguous = sequence_delta == 1;
+    same_generation_contiguous = true;
     return first_sample_ns + elapsed_ns_rounded;
   }
 

@@ -1483,7 +1483,7 @@ static void diagnostic_raw_capture_uses_sequence_timeline_not_callback_jitter() 
   const int64_t after_gap = timeline.normalize_first_sample_ns(
       1'300'000, 3, 104, bank_samples, sample_rate, contiguous);
   CHECK(!contiguous);
-  CHECK(after_gap == jittered + 3 * bank_duration_ns);
+  CHECK(after_gap == 1'300'000); // unknown missing-bank sizes: re-anchor, do not extrapolate
   timeline.commit(3, 104, bank_samples, sample_rate, after_gap);
 
   const int64_t after_gap_next = timeline.normalize_first_sample_ns(
@@ -1547,13 +1547,13 @@ static void live_decoder_bank_timestamps_ignore_usb_callback_jitter() {
 
   // A sequence hole advances over the missing bank intervals and remains
   // distinguishable from a contiguous bank so the decoder's existing gap path runs.
-  const int64_t after_gap_expected = third_last +
-      static_cast<int64_t>(2 * short_bank_samples + bank_samples) * sample_period_ns;
+  const int64_t after_gap_observed = third_last +
+      static_cast<int64_t>(2 * short_bank_samples + bank_samples) * sample_period_ns + 90'000;
   const int64_t after_gap = normalize_bank_last_sample_ns(
-      timeline, after_gap_expected + 90'000, 8, 105, bank_samples,
+      timeline, after_gap_observed, 8, 105, bank_samples,
       sample_rate, contiguous);
   CHECK(!contiguous);
-  CHECK(after_gap == after_gap_expected);
+  CHECK(after_gap == after_gap_observed); // gap re-anchors from adapter estimate
   CHECK(after_gap > third_last);
 
   // A new receiver generation re-anchors rather than inheriting the old clock.
