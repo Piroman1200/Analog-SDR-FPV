@@ -84,8 +84,9 @@ endif()
 # ---- desktop tools ----
 if(NOT ANDROID)
   find_package(Threads REQUIRED)
-  add_executable(kp_replay tools/kp_replay.cpp)
-  target_link_libraries(kp_replay PRIVATE fpvdroid_dsp)
+  add_executable(kp_replay tools/kp_replay.cpp radio/optical_line_capture.cpp)
+  target_include_directories(kp_replay PRIVATE radio)
+  target_link_libraries(kp_replay PRIVATE fpvdroid_dsp Threads::Threads)
   target_compile_options(kp_replay PRIVATE -O2 -Wall)
   add_executable(kp_gen tools/kp_gen.cpp)  # a synthetic transmitter: recordings to test with, no hardware
   target_link_libraries(kp_gen PRIVATE fpvdroid_dsp hdz_dsp)  # the digital transmitter's FFT; HDZero's tables

@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import argparse
 import pathlib
+import re
 import struct
 import subprocess
 import tempfile
@@ -91,7 +92,8 @@ def replay(kp_replay: pathlib.Path, recording: pathlib.Path, sample_rate: float,
         "--offset", str(shift_hz),
         "--fs", str(sample_rate),
         "--undc",
-        "--frames",
+        "--optical-capture",
+        "--strips",
     ]
 
     def run(args: list[str]):
@@ -102,18 +104,25 @@ def replay(kp_replay: pathlib.Path, recording: pathlib.Path, sample_rate: float,
                 f"{lane} replay exited {result.returncode}: "
                 f"{result.stderr.decode(errors='replace')[-4000:]}"
             )
-        frame_sizes = {720 * 576 * 4: "PAL", 720 * 484 * 4: "NTSC"}
-        matches = [(size, standard) for size, standard in frame_sizes.items()
-                   if len(result.stdout) % size == 0]
-        if not result.stdout:
-            return 0, "none", result.stderr.decode(errors='replace')[-1200:]
-        if len(matches) != 1:
+        stderr = result.stderr.decode(errors='replace')
+        match = re.search(
+            r"optical_capture fields=(\\d+) rejected=(\\d+) rows=(\\d+) drops=(\\d+) standard=(\\S+)",
+            stderr,
+        )
+        if not match:
+            raise RuntimeError(f"{lane} replay did not report optical capture statistics: {stderr[-2000:]}")
+        fields, rejected, rows, drops = (int(match.group(i)) for i in range(1, 5))
+        standard = match.group(5)
+        expected_rows = 288 if standard == "PAL" else 242 if standard == "NTSC" else 0
+        if fields and (rejected or drops or rows != fields * expected_rows):
             raise RuntimeError(
-                f"{lane} replay emitted {len(result.stdout)} bytes, not a whole number "
-                f"of PAL/NTSC fields; stderr: {result.stderr.decode(errors='replace')[-2000:]}"
+                f"{lane} optical capture mismatch: fields={fields}, rows={rows}, "
+                f"expected={fields * expected_rows}, rejected={rejected}, drops={drops}"
             )
-        size, standard = matches[0]
-        return len(result.stdout) // size, standard, result.stderr.decode(errors='replace')[-1200:]
+        return fields, standard, (
+            f"optical_rows={rows}, rejected_fields={rejected}, queue_drops={drops}; "
+            f"{stderr[-800:]}"
+        )
 
     count, standard, log = run(command)
     if count:
@@ -174,8 +183,11 @@ def main() -> int:
 
     if gaps:
         raise RuntimeError(f"raw capture contains {gaps} bank sequence discontinuities")
-    if count_a + count_b == 0:
-        raise RuntimeError("neither recorded receiver lane produced a decoded video field")
+    if count_a < 2 or count_b < 2:
+        raise RuntimeError(
+            "recorded two-lane capture must produce at least two complete optical-captured "
+            f"fields per receiver; got A={count_a}, B={count_b}"
+        )
     return 0
 
 
