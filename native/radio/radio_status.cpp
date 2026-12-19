@@ -141,7 +141,7 @@ std::string Radio::status_json() {
     << ",\"both_usable_percent\":" << num(fd.window_both_usable_samples ? fd.window_both_usable_percent_sum / static_cast<double>(fd.window_both_usable_samples) : 0.0)
     << ",\"quality_samples\":" << fd.window_quality_gain_samples
     << ",\"both_usable_samples\":" << fd.window_both_usable_samples
- << "}";
+    << "}";
   if (_diagnostic_active.load(std::memory_order_acquire)) {
     o << ",\"fusion_diagnostics\":{"
       << "\"queue_a\":" << _fusion_status.queue_depth_a << ",\"queue_b\":" << _fusion_status.queue_depth_b
