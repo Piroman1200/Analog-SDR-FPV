@@ -21,6 +21,19 @@ using namespace kp;
 
 namespace {
 constexpr size_t kBlockSamples = 65536;
+struct LineMeta {
+  int width = 0;
+  bool pal = false;
+  int parity = -1;
+  int64_t row = -1;
+  bool pal_v_switched = false;
+  bool samples_valid = false;
+  bool hsync_locked = false;
+  bool holdover = false;
+  uint64_t field_sequence = 0;
+  uint64_t stream_epoch = 0;
+  double source_time_s = 0;
+};
 
 bool read_iq(FILE *file, std::vector<int16_t> &raw, std::vector<cf> &iq, size_t want, size_t &count) {
   count = std::fread(raw.data(), 4, std::min(want, kBlockSamples), file);
@@ -84,6 +97,7 @@ int main(int argc, char **argv) {
   FrameGate frame_gate(output_sink);
   const FrameSink selected_output_sink = frame_gate.sink();
   double arrival_time_s = 0.0;
+  std::vector<LineMeta> line_meta_a, line_meta_b;
   int last_output_row = -1, last_output_parity = -1;
   uint64_t early_row_zero_restarts = 0, backwards_rows = 0, parity_changes_mid_field = 0;
   uint64_t input_generation_changes_mid_field = 0, decoder_generation_changes_mid_field = 0;
@@ -92,10 +106,18 @@ int main(int argc, char **argv) {
   const FrameSink unused_frames = [](const Frame &) {};
   FrontEnd fe_a(fs, offset, unused_frames, decoder, picture,
       [&](const CompletedLine &line) {
+        line_meta_a.push_back({line.width, line.pal, line.field_parity, line.picture_row,
+                               line.pal_v_switched, line.samples_valid, line.hsync_locked,
+                               line.holdover, line.field_sequence, line.stream_epoch,
+                               line.source_line_time_estimate});
         if (!runtime.push_a(line, arrival_time_s)) ++push_rejects_a;
       }, LineSinkIdentity{1, 1, true});
   FrontEnd fe_b(fs, offset, unused_frames, decoder, picture,
       [&](const CompletedLine &line) {
+        line_meta_b.push_back({line.width, line.pal, line.field_parity, line.picture_row,
+                               line.pal_v_switched, line.samples_valid, line.hsync_locked,
+                               line.holdover, line.field_sequence, line.stream_epoch,
+                               line.source_line_time_estimate});
         if (!runtime.push_b(line, arrival_time_s)) ++push_rejects_b;
       }, LineSinkIdentity{1, 2, true});
 
@@ -178,6 +200,41 @@ int main(int argc, char **argv) {
     if (expected_rows > 0 && field.second.size() == static_cast<size_t>(expected_rows) &&
         !field.second.empty() && *field.second.begin() == 0 &&
         *field.second.rbegin() == expected_rows - 1) ++complete_fields;
+
+  uint64_t input_time_pairs = 0, input_identity_pairs = 0, input_row_mismatch = 0;
+  uint64_t input_parity_mismatch = 0, input_hsync_both = 0, input_holdover_both = 0;
+  uint64_t input_samples_both = 0;
+  double input_max_skew_us = 0.0;
+  int input_min_row_delta = 0, input_max_row_delta = 0;
+  size_t meta_a = 0, meta_b = 0;
+  while (meta_a < line_meta_a.size() && meta_b < line_meta_b.size()) {
+    const auto &ma = line_meta_a[meta_a];
+    const auto &mb = line_meta_b[meta_b];
+    const double skew = ma.source_time_s - mb.source_time_s;
+    if (std::abs(skew) <= 0.0015) {
+      ++input_time_pairs;
+      input_max_skew_us = std::max(input_max_skew_us, std::abs(skew) * 1e6);
+      if (ma.width == mb.width && ma.pal == mb.pal && ma.parity == mb.parity &&
+          ma.row == mb.row && ma.pal_v_switched == mb.pal_v_switched) ++input_identity_pairs;
+      if (ma.row != mb.row) ++input_row_mismatch;
+      if (ma.parity != mb.parity) ++input_parity_mismatch;
+      if (ma.hsync_locked && mb.hsync_locked) ++input_hsync_both;
+      if (!ma.holdover && !mb.holdover) ++input_holdover_both;
+      if (ma.samples_valid && mb.samples_valid) ++input_samples_both;
+      const int delta = static_cast<int>(ma.row - mb.row);
+      if (input_time_pairs == 1) input_min_row_delta = input_max_row_delta = delta;
+      else {
+        input_min_row_delta = std::min(input_min_row_delta, delta);
+        input_max_row_delta = std::max(input_max_row_delta, delta);
+      }
+      ++meta_a;
+      ++meta_b;
+    } else if (skew < 0) {
+      ++meta_a;
+    } else {
+      ++meta_b;
+    }
+  }
 
   const auto &runtime_stats = runtime.diagnostics();
   const auto &assembler_stats = assembler.diagnostics();
