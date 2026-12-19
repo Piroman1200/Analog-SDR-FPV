@@ -383,12 +383,16 @@ int main(int argc, char **argv) {
       frame_height == 576 ? "PAL" : frame_height == 484 ? "NTSC" : "unknown",
       frame_width, frame_height);
 
-  if (read_error || complete_fields < 15 || optical.frames_detected() < 15 ||
+  // Keep input/processing failures distinct from a valid but short capture. The
+  // Python harness may extend only the latter; otherwise tail-repeat could hide
+  // an I/O or replay failure in the original recorded samples.
+  if (read_error) return 3;
+  if (complete_fields < 15 || optical.frames_detected() < 15 ||
       frame_gate.forwarded() < 15 || runtime_stats.fused_rows == 0 ||
       assembler_stats.completed_fields < 15 || assembler_stats.field_start_rejections != 0 ||
       assembler_stats.row_order_rejections != 0 || assembler_stats.aborted_fields != 0 ||
       large_forward_gaps != 0 || input_a_gaps.large_gaps != 0 || input_b_gaps.large_gaps != 0 ||
       optical.frames_rejected() != 0 || optical.dropped() != 0 ||
-      push_rejects_a != 0 || push_rejects_b != 0) return 1;
+      push_rejects_a != 0 || push_rejects_b != 0) return 4;
   return 0;
 }
