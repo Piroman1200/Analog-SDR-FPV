@@ -80,10 +80,7 @@ bool OpticalLineCapture::push_frame(const Frame &frame) {
 
   bool source_time_valid = std::isfinite(source_first) && std::isfinite(source_last) &&
                            source_first > 0 && source_last >= source_first;
-  // Interlaced fields begin on alternating raster rows: parity 0 starts at y=0,
-  // parity 1 at y=1. Waiting only for y=0 silently drops every odd field and leaves
-  // optical analysis with a single field (the historical one-frame symptom).
-  if (frame.y0 <= 1) {
+  if (frame.y0 == 0) {
     const bool new_source = !_have_frame ||
         frame.input_stream_generation != _last_input_generation;
     if (new_source && _have_frame) {
@@ -121,7 +118,6 @@ bool OpticalLineCapture::push_frame(const Frame &frame) {
   const double receiver_time = static_cast<double>(receiver_ns) * 1e-9;
   bool accepted_any = false;
   for (int y = frame.y0; y < frame.y1; ++y) {
-    if ((y & 1) != frame.field_parity) continue;
     const int row = y / 2;
     // A strip can start on the second line of a doubled row. Never emit that row twice.
     if (row <= _last_captured_row) continue;
