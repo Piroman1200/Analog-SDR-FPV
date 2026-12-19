@@ -1,0 +1,201 @@
+// Replay two recorded receiver lanes through the production Fusion line runtime and field assembler.
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <map>
+#include <set>
+#include <string>
+#include <vector>
+
+#include "dc_restore.h"
+#include "fusion_frame_assembler.h"
+#include "fusion_line_runtime.h"
+#include "optical_line_capture.h"
+#include "video.h"
+
+using namespace kp;
+
+namespace {
+constexpr size_t kBlockSamples = 65536;
+
+bool read_iq(FILE *file, std::vector<int16_t> &raw, std::vector<cf> &iq, size_t want, size_t &count) {
+  count = std::fread(raw.data(), 4, std::min(want, kBlockSamples), file);
+  for (size_t i = 0; i < count; ++i)
+    iq[i] = cf(raw[2 * i] / 16.f, raw[2 * i + 1] / 16.f);
+  return !std::ferror(file);
+}
+}
+
+int main(int argc, char **argv) {
+  if (argc != 5) {
+    std::fprintf(stderr, "usage: kp_fusion_replay RECEIVER_A.cs16 RECEIVER_B.cs16 --fs HZ --offset HZ\n");
+    return 2;
+  }
+  const std::string file_a = argv[1], file_b = argv[2];
+  if (std::string(argv[3]) != "--fs" || std::string(argv[4]) == "--offset") {
+    std::fprintf(stderr, "usage: kp_fusion_replay RECEIVER_A.cs16 RECEIVER_B.cs16 --fs HZ --offset HZ\n");
+    return 2;
+  }
+  // Accept the two numeric parameters as positional values after the two lane files.
+  // The wrapper supplies --fs=... and --offset=... as separate argv tokens.
+  if (argc != 6 || std::string(argv[4]) != "--offset") {
+    std::fprintf(stderr, "usage: kp_fusion_replay RECEIVER_A.cs16 RECEIVER_B.cs16 --fs HZ --offset HZ\n");
+    return 2;
+  }
+  const double fs = std::atof(argv[3]);
+  const double offset = std::atof(argv[5]);
+  if (!(fs > 0.0) || !std::isfinite(fs) || !std::isfinite(offset)) return 2;
+
+  FILE *a = std::fopen(file_a.c_str(), "rb");
+  FILE *b = std::fopen(file_b.c_str(), "rb");
+  if (!a || !b) {
+    std::perror("opening receiver lane recording");
+    if (a) std::fclose(a);
+    if (b) std::fclose(b);
+    return 1;
+  }
+
+  DecoderOpts decoder;
+  PictureOpts picture;
+  picture.strips = true;
+  picture.smooth_lines = true;
+  picture.comb = true;
+
+  fusion::FusionLineRuntime runtime(fusion::FusionClockCalibration{});
+  runtime.set_diagnostics_enabled(true);
+  fusion::FusionFieldAssembler assembler;
+  assembler.prepare(decoder.width);
+  assembler.set_output_generation(1);
+  assembler.set_max_gap_rows(32);
+  assembler.set_diagnostics_enabled(true);
+
+  OpticalLineCapture optical;
+  optical.begin_capture();
+  optical.set_enabled(true);
+  uint64_t frame_callbacks = 0, rows = 0, push_rejects_a = 0, push_rejects_b = 0;
+  int frame_width = 0, frame_height = 0;
+  std::map<uint64_t, std::set<int>> rows_by_field;
+  FrameSink output_sink = [&](const Frame &frame) {
+    ++frame_callbacks;
+    frame_width = frame.width;
+    frame_height = frame.height;
+    optical.push_frame(frame);
+    OpticalLineSample sample;
+    while (optical.pop(sample)) {
+      ++rows;
+      rows_by_field[sample.field_sequence].insert(sample.picture_row);
+    }
+  };
+
+  double arrival_time_s = 0.0;
+  const FrameSink unused_frames = [](const Frame &) {};
+  FrontEnd fe_a(fs, offset, unused_frames, decoder, picture,
+      [&](const CompletedLine &line) {
+        if (!runtime.push_a(line, arrival_time_s)) ++push_rejects_a;
+      }, LineSinkIdentity{1, 1, true});
+  FrontEnd fe_b(fs, offset, unused_frames, decoder, picture,
+      [&](const CompletedLine &line) {
+        if (!runtime.push_b(line, arrival_time_s)) ++push_rejects_b;
+      }, LineSinkIdentity{1, 2, true});
+
+  DcRestore dc_a(fs), dc_b(fs);
+  dc_a.measure(true);
+  dc_b.measure(true);
+  std::vector<int16_t> raw_a(2 * kBlockSamples), raw_b(2 * kBlockSamples);
+  std::vector<cf> iq_a(kBlockSamples), iq_b(kBlockSamples);
+  std::vector<float> discriminator_a, discriminator_b;
+  std::array<uint32_t, kFusionLineMaxWidth> fusion_pixels{};
+
+  auto drain_fusion = [&](double now_s) {
+    for (size_t budget = 0; budget < 512; ++budget) {
+      const auto result = runtime.process(now_s, std::span<uint32_t>(fusion_pixels.data(), fusion_pixels.size()));
+      if (result.output == fusion::FusionRuntimeOutput::None) break;
+      assembler.push(result,
+                     std::span<const uint32_t>(fusion_pixels.data(), fusion_pixels.size()),
+                     output_sink, picture.strips, picture.smooth_lines);
+    }
+  };
+
+  size_t done = 0;
+  bool read_error = false;
+  while (true) {
+    size_t count_a = 0, count_b = 0;
+    if (!read_iq(a, raw_a, iq_a, kBlockSamples, count_a) ||
+        !read_iq(b, raw_b, iq_b, kBlockSamples, count_b)) {
+      read_error = true;
+      break;
+    }
+    if (count_a != count_b) {
+      std::fprintf(stderr, "lane length mismatch at sample %zu: A=%zu B=%zu\n", done, count_a, count_b);
+      read_error = true;
+      break;
+    }
+    if (count_a == 0) break;
+
+    dc_a.run(iq_a.data(), count_a);
+    dc_b.run(iq_b.data(), count_b);
+    fe_a.demod(iq_a.data(), count_a, discriminator_a);
+    fe_b.demod(iq_b.data(), count_b, discriminator_b);
+    arrival_time_s = static_cast<double>(done + count_a) / fs;
+    fe_a.decode(discriminator_a, arrival_time_s);
+    fe_b.decode(discriminator_b, arrival_time_s);
+    done += count_a;
+    drain_fusion(arrival_time_s);
+  }
+
+  // Let the same bounded single-source fallback deadlines used by the live worker expire,
+  // then drain any final rows. The paired-lane replay should normally have no unmatched tail.
+  double flush_time_s = static_cast<double>(done) / fs;
+  for (int i = 0; i < 100; ++i) {
+    flush_time_s += 0.001;
+    drain_fusion(flush_time_s);
+    if (runtime.queue_depth_a() == 0 && runtime.queue_depth_b() == 0) break;
+  }
+  std::fclose(a);
+  std::fclose(b);
+
+  uint64_t complete_fields = 0;
+  const int expected_rows = frame_height > 0 ? frame_height / 2 : 0;
+  for (const auto &field : rows_by_field)
+    if (expected_rows > 0 && field.second.size() == static_cast<size_t>(expected_rows) &&
+        !field.second.empty() && *field.second.begin() == 0 &&
+        *field.second.rbegin() == expected_rows - 1) ++complete_fields;
+
+  const auto &runtime_stats = runtime.diagnostics();
+  const auto &assembler_stats = assembler.diagnostics();
+  std::fprintf(stderr,
+      "fusion_replay samples=%zu fs=%.0f offset=%+.0f kHz frame_callbacks=%llu "
+      "completed_fields=%llu complete_row_fields=%llu rejected_frames=%llu rows=%llu queue_drops=%llu "
+      "push_rejects_a=%llu push_rejects_b=%llu fused_rows=%llu fallback_a_rows=%llu fallback_b_rows=%llu "
+      "lost_rows=%llu clock_observations=%llu clock_rejections=%llu assembler_accepted_rows=%llu "
+      "assembler_rejected_rows=%llu assembler_completed_fields=%llu assembler_aborted_fields=%llu "
+      "standard=%s size=%dx%d\n",
+      done, fs, offset / 1000.0,
+      static_cast<unsigned long long>(frame_callbacks),
+      static_cast<unsigned long long>(optical.frames_detected()),
+      static_cast<unsigned long long>(complete_fields),
+      static_cast<unsigned long long>(optical.frames_rejected()),
+      static_cast<unsigned long long>(rows),
+      static_cast<unsigned long long>(optical.dropped()),
+      static_cast<unsigned long long>(push_rejects_a),
+      static_cast<unsigned long long>(push_rejects_b),
+      static_cast<unsigned long long>(runtime_stats.fused_rows),
+      static_cast<unsigned long long>(runtime_stats.fallback_a_rows),
+      static_cast<unsigned long long>(runtime_stats.fallback_b_rows),
+      static_cast<unsigned long long>(runtime_stats.lost_rows),
+      static_cast<unsigned long long>(runtime_stats.clock_observations),
+      static_cast<unsigned long long>(runtime_stats.clock_rejections),
+      static_cast<unsigned long long>(assembler_stats.accepted_rows),
+      static_cast<unsigned long long>(assembler_stats.rejected_rows),
+      static_cast<unsigned long long>(assembler_stats.completed_fields),
+      static_cast<unsigned long long>(assembler_stats.aborted_fields),
+      frame_height == 576 ? "PAL" : frame_height == 484 ? "NTSC" : "unknown",
+      frame_width, frame_height);
+
+  if (read_error || complete_fields < 2 || optical.frames_rejected() != 0 ||
+      optical.dropped() != 0 || push_rejects_a != 0 || push_rejects_b != 0) return 1;
+  return 0;
+}
