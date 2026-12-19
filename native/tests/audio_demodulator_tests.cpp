@@ -239,9 +239,11 @@ bool fusion_audio_selection_uses_hysteresis_dwell_and_immediate_loss_fallback() 
   if (!check(selector.update_fused(1100, 100, 140) == 0, "new lead starts confirmation")) return false;
   if (!check(selector.update_fused(1200, 100, 140) == 0, "brief reversals do not switch")) return false;
   if (!check(selector.update_fused(1450, 100, 140) == 1, "stable lead switches after confirmation")) return false;
-  if (!check(selector.update_fused(1500, 140, 100) == 1, "minimum dwell blocks immediate reversal")) return false;
-  if (!check(selector.update_single(0, 1510) == 0, "SingleA fallback is immediate")) return false;
-  return check(selector.update_single(1, 1520) == 1, "SingleB fallback is immediate");
+  if (!check(selector.update_fused(1500, 140, 100) == 1, "reverse lead starts a new confirmation interval")) return false;
+  if (!check(selector.update_fused(1850, 140, 100) == 1, "minimum dwell blocks a confirmed early reversal")) return false;
+  if (!check(selector.update_fused(1950, 140, 100) == 0, "reverse switch is allowed after minimum dwell")) return false;
+  if (!check(selector.update_single(1, 1960) == 1, "SingleB fallback is immediate")) return false;
+  return check(selector.update_single(0, 1970) == 0, "SingleA fallback is immediate");
 }
 }  // namespace
 
