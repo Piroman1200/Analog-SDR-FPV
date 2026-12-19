@@ -21,6 +21,19 @@ This PR is a diagnostics and observability change. It does **not** claim to fix 
 - Capture telemetry exposes per-lane queue depth, high-water mark, overflow count and last overflow timestamp, plus decoder/Fusion/frame-output stage timings and field-assembler counters.
 - PR #235 separately fixes a shared renderer copy/damage-range defect consistent with stale or moving raster bands. It does not establish the cause of the periodic Fusion stalls.
 
+
+## Existing device-capture evidence
+
+The repository capture `diagnostics/SDR-FPV-diagnostic-24MiB-20261218-214616.zip` was inspected (Samsung SM-X806B, Android 16, PAL, 40 MS/s, Fusion active):
+
+- The raw 24 MiB payload is complete and framing-valid, with zero bank drops and zero sequence gaps. The manifest nevertheless reports 382 sample-time gaps and marks the raw capture non-lossless.
+- The capture spans only 78.9 ms and contains one 100 ms-cadence telemetry snapshot. It cannot cover a reported 0.3–2 s freeze.
+- In that snapshot, Fusion A/B queues are empty, sampled high-water is 2/128 per lane, and queue overflow is zero.
+- Fusion processing timing: 27 samples, 2.99 µs average, 28.65 µs worst, approximate P95 32 µs. Frame-output timing: 3 samples, 1.74 µs average, 4.79 µs worst.
+- The receiver status reports a C2H-wedged fault, one stream restart, 17 unwedges and 12 stream-dropped blocks. DSP load was approximately 65.3% and decode load approximately 48.7%; thermal status was nominal.
+
+This evidence does not show Fusion queue pressure or an expensive Fusion worker during the captured interval. The USB/stream fault is an upstream lead, not a confirmed root cause. Because the capture is shorter than the reported freeze and has only one telemetry snapshot, it cannot establish whether the fault coincides with the stutter. A longer capture with a useful telemetry timeline is still required for root-cause attribution.
+
 ## Acceptance criteria for this PR
 
 1. A/B output contribution and quality telemetry remain independent, bounded and truthful; unavailable samples are not fabricated.
