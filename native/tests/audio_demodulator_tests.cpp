@@ -233,6 +233,57 @@ bool pcm_queue_is_bounded_and_reports_overflow() {
                queue.dropped_samples() == 32,
                "bounded PCM queue drops newest overflow and reports exact count");
 }
+bool keeps_both_fusion_audio_demodulators_warm_across_source_switches() {
+  constexpr std::size_t count = 1'000'000;
+  constexpr double deviation_hz = kp::AudioDemodulator::kDefaultDeviationHz;
+  auto make_signal = [&](double audio_hz, double carrier_hz) {
+    std::vector<float> input(count);
+    double phase = 0.0;
+    for (std::size_t i = 0; i < count; ++i) {
+      const double t = static_cast<double>(i) / kFs;
+      const double instantaneous = carrier_hz + deviation_hz * 0.25 *
+          std::sin(2.0 * kPi * audio_hz * t);
+      phase = std::remainder(phase + 2.0 * kPi * instantaneous / kFs, 2.0 * kPi);
+      input[i] = static_cast<float>(0.25 * std::cos(phase));
+    }
+    return input;
+  };
+  const auto input_a = make_signal(900.0, 6'500'000.0);
+  const auto input_b = make_signal(1400.0, 6'505'000.0);
+  const auto reference_b = decode(input_b);
+
+  kp::AudioDemodulator demod_a, demod_b;
+  demod_a.reset(kp::AudioDemodulator::kDefaultSubcarrierHz);
+  demod_b.reset(kp::AudioDemodulator::kDefaultSubcarrierHz);
+  std::vector<int16_t> selected_b_after_switch;
+  std::array<int16_t, 256> pcm_a{}, pcm_b{};
+  std::size_t b_output_index = 0;
+  constexpr std::size_t block_size = 32768;
+  for (std::size_t at = 0, block_index = 0; at < count; at += block_size, ++block_index) {
+    const std::size_t n_input = std::min(block_size, count - at);
+    const std::size_t n_a = demod_a.process(std::span<const float>(input_a).subspan(at, n_input), pcm_a);
+    const std::size_t n_b = demod_b.process(std::span<const float>(input_b).subspan(at, n_input), pcm_b);
+    // Simulate A being selected for the first half and B for the second half.
+    // B's DSP state is still advanced while its PCM is not selected.
+    if (block_index >= (count / block_size) / 2)
+      selected_b_after_switch.insert(selected_b_after_switch.end(), pcm_b.begin(),
+                                     pcm_b.begin() + static_cast<std::ptrdiff_t>(n_b));
+    b_output_index += n_b;
+    (void)n_a;
+  }
+  const std::size_t switch_sample = reference_b.size() / 2;
+  if (!check(selected_b_after_switch.size() > 400,
+             "B produces audio after being selected following a long unselected interval")) return false;
+  const std::size_t compare_count = std::min(selected_b_after_switch.size(),
+                                              reference_b.size() - switch_sample);
+  for (std::size_t i = 0; i < compare_count; ++i) {
+    if (selected_b_after_switch[i] != reference_b[switch_sample + i])
+      return check(false, "B output after switching matches a continuously running reference demodulator");
+  }
+  return check(b_output_index == reference_b.size(),
+               "both independent demodulators advance through every input block");
+}
+
 bool fusion_audio_selection_uses_hysteresis_dwell_and_immediate_loss_fallback() {
   kp::FusionAudioSelector selector(0);
   if (!check(selector.update_fused(1000, 100, 103) == 0, "near-ties retain current source")) return false;
@@ -259,7 +310,8 @@ int main() {
   const bool g = adaptive_channel_filter_preserves_the_configured_sound_subcarrier();
   const bool h = audio_gate_closes_when_a_detected_carrier_is_replaced_by_broadband_noise();
   const bool i = fusion_audio_selection_uses_hysteresis_dwell_and_immediate_loss_fallback();
-  const bool ok = a && b && c && d && e && f && g && h && i;
+  const bool j = keeps_both_fusion_audio_demodulators_warm_across_source_switches();
+  const bool ok = a && b && c && d && e && f && g && h && i && j;
   std::printf("audio demod: %s\n", ok ? "passed" : "failed");
   return ok ? 0 : 1;
 }
