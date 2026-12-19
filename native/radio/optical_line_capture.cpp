@@ -135,7 +135,7 @@ bool OpticalLineCapture::push_frame(const Frame &frame) {
     sample.field_sequence = _output_field_sequence;
     sample.decoder_line_index = static_cast<uint64_t>(row);
     sample.picture_row = row;
-    sample.field_parity = static_cast<int8_t>(frame.field_parity);
+    sample.field_parity = static_cast<int8_t>(_last_field_parity);
     sample.flags = static_cast<uint8_t>((frame.height == 576 ? 1u : 0u) |
         2u | 4u | 16u | 64u | 128u | (source_time_valid ? 32u : 0u));
     sample.source_line_time_s = source_time;
