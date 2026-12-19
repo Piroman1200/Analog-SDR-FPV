@@ -461,6 +461,7 @@ class MenuScreenshotTest {
         assertEquals("capture size remains single-line", 1, label.maxLines)
         val measuredLabelWidth = label.paint.measureText(label.text.toString())
         val availableLabelWidth = label.width - label.paddingLeft - label.paddingRight
+        assertTrue("capture control has a measured width: ${label.width}", label.width > 0)
         assertTrue("full 24 MiB label fits at font scale 2.0: measured=$measuredLabelWidth, available=$availableLabelWidth",
             measuredLabelWidth <= availableLabelWidth)
     }
