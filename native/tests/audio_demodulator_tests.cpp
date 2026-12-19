@@ -286,6 +286,19 @@ bool keeps_both_fusion_audio_demodulators_warm_across_source_switches() {
                "both independent demodulators advance through every input block");
 }
 
+bool non_fusion_audio_ignores_the_last_fusion_lane_selection() {
+  // A may be the only queued stream after Fusion -> Off/Best/Combine, even if Fusion
+  // previously selected B. The Fusion-only selector must not silence that legacy stream.
+  if (!check(kp::AudioDemodBlockQueue::accepts_pcm(false, 0, 1, 7, 7),
+             "Off/Best/Combine publish A even when the previous Fusion source was B")) return false;
+  if (!check(!kp::AudioDemodBlockQueue::accepts_pcm(true, 0, 1, 7, 7),
+             "Fusion still rejects non-selected A while B is selected")) return false;
+  if (!check(kp::AudioDemodBlockQueue::accepts_pcm(true, 1, 1, 7, 7),
+             "Fusion publishes the selected B lane")) return false;
+  return check(!kp::AudioDemodBlockQueue::accepts_pcm(false, 0, 1, 6, 7),
+               "stale source generations are rejected in every mode");
+}
+
 bool fusion_audio_selection_uses_hysteresis_dwell_and_immediate_loss_fallback() {
   kp::FusionAudioSelector selector(0);
   if (!check(selector.update_fused(1000, 100, 103) == 0, "near-ties retain current source")) return false;
@@ -313,7 +326,8 @@ int main() {
   const bool h = audio_gate_closes_when_a_detected_carrier_is_replaced_by_broadband_noise();
   const bool i = fusion_audio_selection_uses_hysteresis_dwell_and_immediate_loss_fallback();
   const bool j = keeps_both_fusion_audio_demodulators_warm_across_source_switches();
-  const bool ok = a && b && c && d && e && f && g && h && i && j;
+  const bool k = non_fusion_audio_ignores_the_last_fusion_lane_selection();
+  const bool ok = a && b && c && d && e && f && g && h && i && j && k;
   std::printf("audio demod: %s\n", ok ? "passed" : "failed");
   return ok ? 0 : 1;
 }
