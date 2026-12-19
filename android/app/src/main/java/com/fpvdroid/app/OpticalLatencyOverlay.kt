@@ -114,7 +114,7 @@ internal class OpticalLatencyOverlay(
             vsyncToPresentMs.clear()
             runStartedElapsedRealtimeMs = SystemClock.elapsedRealtime()
             if (!onStartMeasurement()) {
-                captureSummary = "Optical latency measurement is unavailable in Fusion mode: it would measure the A-path raster, not the assembled fused output. Switch diversity to Off, Combine or Best and try again."
+                captureSummary = "Unable to start optical latency measurement. Check that the receiver is open and a decoded output raster is available."
                 status.text = "$instructions\n\n$captureSummary"
                 return@setOnClickListener
             }
@@ -293,6 +293,11 @@ internal class OpticalLatencyOverlay(
         val stats = result.optJSONObject("stats")
         val firstObserved = stats?.optInt("firstObservations") ?: 0
         val fullObserved = stats?.optInt("fullObservations") ?: 0
+        val outputFramesDetected = stats?.optInt("outputFramesDetected") ?: 0
+        val rejectedOutputFrames = stats?.optInt("rejectedOutputFrames") ?: 0
+        val transitionsRecorded = stats?.optInt("transitionsRecorded") ?: 0
+        val transitionsRejected = stats?.optInt("transitionsRejected") ?: 0
+        val rejectionReasons = stats?.optJSONObject("rejectionReasons")
         fun metric(label: String, value: JSONObject?, observations: Int): String {
             if (value == null || !value.optBoolean("valid")) {
                 val reason = when {
@@ -370,6 +375,21 @@ internal class OpticalLatencyOverlay(
             append(metric("Full-frame change", full, fullObserved)).append('\n')
             append(metric("Paired first/full average", average, minOf(firstObserved, fullObserved))).append('\n')
             append(receivedPresentationSummary).append('\n')
+            append("Capture counts: output fields $outputFramesDetected; rejected output frames $rejectedOutputFrames; target transitions recorded $transitionsRecorded / rejected $transitionsRejected; valid first-change transitions $firstObserved; valid full-frame transitions $fullObserved; accepted measurement runs $completed.\n")
+            append("Timestamp domains: target transitions use display presentation timestamps; receiver observations use the final selected-mode FrameSink callback timestamp. Source sample timestamps remain separate capture metadata.\n")
+            if (rejectionReasons != null) {
+                append("Observation rejection reasons: ")
+                append("invalid metadata ").append(rejectionReasons.optInt("invalidMetadata"))
+                append(", source generation changed ").append(rejectionReasons.optInt("sourceGenerationChanged"))
+                append(", field order/parity ").append(rejectionReasons.optInt("fieldOrderOrParity"))
+                append(", duplicate row ").append(rejectionReasons.optInt("duplicateRow"))
+                append(", capacity ").append(rejectionReasons.optInt("capacity"))
+                append(", poisoned run ").append(rejectionReasons.optInt("poisonedRun"))
+                append("; transition invalid timestamp ").append(rejectionReasons.optInt("invalidTransitionTimestamp"))
+                append(", transition order/state ").append(rejectionReasons.optInt("transitionOrderOrState"))
+                append(", timestamp source changed ").append(rejectionReasons.optInt("timestampSourceChanged"))
+                append(", poisoned transition ").append(rejectionReasons.optInt("poisonedTransition")).append('\n')
+            }
             append("Full-frame completion intentionally includes the adjacent opposite-parity field.\n")
             if (!accepted) append("Reason: ").append(failureReasons.joinToString("; ")).append('\n')
             append(if (lastResultUsedPresentFence == true) "Timing source: display presentation" else "Timing source: frame-commit estimate").append('\n')
