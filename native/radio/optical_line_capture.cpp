@@ -72,6 +72,9 @@ bool OpticalLineCapture::push_frame(const Frame &frame) {
   if (!frame.data || frame.width < static_cast<int>(OpticalLineSample::kLumaBins) ||
       frame.width > 4096 || frame.height < 2 || frame.height > 576 ||
       frame.y0 < 0 || frame.y1 <= frame.y0 || frame.y1 > frame.height ||
+      !frame.identity_valid || frame.field_sequence == 0 ||
+      (frame.field_parity != 0 && frame.field_parity != 1) ||
+      frame.input_stream_generation == 0 || frame.decoder_instance_generation == 0 ||
       !std::isfinite(source_first) || !std::isfinite(source_last) ||
       source_first <= 0 || source_last < source_first) {
     _frames_rejected.fetch_add(1, std::memory_order_relaxed);
@@ -79,21 +82,26 @@ bool OpticalLineCapture::push_frame(const Frame &frame) {
   }
 
   if (frame.y0 == 0) {
-    if (_have_frame && (source_first <= _last_source_time ||
-                        source_first - _last_source_time > 1.0)) {
-      ++_frame_generation;
-      if (_frame_generation == 0) ++_frame_generation;
-      _frame_sequence = 0;
-      _frame_parity = -1;
+    const bool new_source = !_have_frame ||
+        frame.input_stream_generation != _last_input_generation ||
+        frame.decoder_instance_generation != _last_decoder_generation;
+    if (!new_source && (frame.field_sequence <= _last_field_sequence ||
+                        source_first <= _last_source_time)) {
+      _frames_rejected.fetch_add(1, std::memory_order_relaxed);
+      return false;
     }
-    if (!_have_frame || _frame_parity < 0) _frame_parity = 0;
-    else _frame_parity ^= 1;
-    ++_frame_sequence;
     _last_captured_row = -1;
     _have_frame = true;
+    _last_field_sequence = frame.field_sequence;
+    _last_field_parity = frame.field_parity;
+    _last_input_generation = frame.input_stream_generation;
+    _last_decoder_generation = frame.decoder_instance_generation;
     _last_source_time = source_first;
     _frames_detected.fetch_add(1, std::memory_order_relaxed);
-  } else if (!_have_frame) {
+  } else if (!_have_frame || frame.field_sequence != _last_field_sequence ||
+             frame.field_parity != _last_field_parity ||
+             frame.input_stream_generation != _last_input_generation ||
+             frame.decoder_instance_generation != _last_decoder_generation) {
     _frames_rejected.fetch_add(1, std::memory_order_relaxed);
     return false;
   }
@@ -120,12 +128,12 @@ bool OpticalLineCapture::push_frame(const Frame &frame) {
     const auto *pixels = reinterpret_cast<const uint32_t *>(
         frame.data + static_cast<std::size_t>(y) * static_cast<std::size_t>(frame.width) * 4u);
     OpticalLineSample sample;
-    sample.input_stream_generation = _frame_generation;
-    sample.decoder_instance_generation = _frame_generation;
-    sample.field_sequence = _frame_sequence;
+    sample.input_stream_generation = frame.input_stream_generation;
+    sample.decoder_instance_generation = frame.decoder_instance_generation;
+    sample.field_sequence = frame.field_sequence;
     sample.decoder_line_index = static_cast<uint64_t>(row);
     sample.picture_row = row;
-    sample.field_parity = static_cast<int8_t>(_frame_parity);
+    sample.field_parity = static_cast<int8_t>(frame.field_parity);
     sample.flags = static_cast<uint8_t>((frame.height == 576 ? 1u : 0u) |
         2u | 4u | 16u | 32u | 64u | 128u);
     sample.source_line_time_s = source_time;
@@ -178,7 +186,7 @@ void OpticalLineCapture::clear() {
   _dropped.store(0, std::memory_order_relaxed);
   _frames_detected.store(0, std::memory_order_relaxed);
   _frames_rejected.store(0, std::memory_order_relaxed);
-  { std::lock_guard<std::mutex> lock(_frame_mutex); _frame_generation = 1; _frame_sequence = 0; _frame_parity = -1; _last_captured_row = -1; _last_source_time = 0; _have_frame = false; }
+  { std::lock_guard<std::mutex> lock(_frame_mutex); _last_field_sequence = 0; _last_input_generation = 0; _last_decoder_generation = 0; _last_field_parity = -1; _last_captured_row = -1; _last_source_time = 0; _have_frame = false; }
   _enabled.store(false, std::memory_order_relaxed);
 }
 
