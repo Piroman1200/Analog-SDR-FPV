@@ -250,6 +250,30 @@ bool captures_final_frame_strips_with_separate_clocks() {
 }
 
 
+
+bool keeps_one_output_field_across_a_b_decoder_switch() {
+  kp::OpticalLineCapture capture;
+  capture.set_enabled(true);
+  std::vector<uint32_t> pixels(64u * 64u, 0xff303030u);
+  const kp::Frame a{reinterpret_cast<const uint8_t *>(pixels.data()), 64, 64, 0, 32,
+                    {1.0, 1.02}, 10, 0, 7, 101, true};
+  const kp::Frame b{reinterpret_cast<const uint8_t *>(pixels.data()), 64, 64, 32, 64,
+                    {1.02, 1.04}, 2, 0, 7, 202, true};
+  if (!check(capture.push_frame(a), "capture first strip from decoder A")) return false;
+  if (!check(capture.push_frame(b), "continue same output field from decoder B")) return false;
+  kp::OpticalLineSample sample;
+  size_t rows = 0;
+  bool stable_identity = true;
+  while (capture.pop(sample)) {
+    stable_identity = stable_identity && sample.input_stream_generation == 7 &&
+                      sample.decoder_instance_generation == 1 && sample.field_sequence == 1 &&
+                      sample.field_parity == 0;
+    ++rows;
+  }
+  return check(rows == 32 && stable_identity && capture.frames_detected() == 1,
+               "A/B decoder-local sequence changes do not split the selected output field");
+}
+
 bool captures_receiver_output_when_source_clock_is_unknown() {
   kp::OpticalLineCapture capture;
   capture.set_enabled(true);
@@ -281,7 +305,7 @@ bool disabled_capture_is_inert() {
 int main() {
   if (!captures_luma_and_metadata() || !decode_queue_stamps_actual_enqueue_and_respects_opt_in() ||
       !bounded_overflow_and_invalid_rows() || !every_completed_line_is_preserved() ||
-      !sustained_pal_ntsc_rate_drain_has_headroom() || !every_selected_mode_supports_final_raster_capture() || !captures_final_frame_strips_with_separate_clocks() || !captures_receiver_output_when_source_clock_is_unknown() || !disabled_capture_is_inert()) return 1;
+      !sustained_pal_ntsc_rate_drain_has_headroom() || !every_selected_mode_supports_final_raster_capture() || !captures_final_frame_strips_with_separate_clocks() || !keeps_one_output_field_across_a_b_decoder_switch() || !captures_receiver_output_when_source_clock_is_unknown() || !disabled_capture_is_inert()) return 1;
   std::cout << "Optical line capture tests passed\n";
   return 0;
 }
