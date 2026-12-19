@@ -13,6 +13,7 @@
 #include "dc_restore.h"
 #include "fusion_frame_assembler.h"
 #include "fusion_line_runtime.h"
+#include "frame_gate.h"
 #include "optical_line_capture.h"
 #include "video.h"
 
@@ -80,6 +81,8 @@ int main(int argc, char **argv) {
     }
   };
 
+  FrameGate frame_gate(output_sink);
+  const FrameSink selected_output_sink = frame_gate.sink();
   double arrival_time_s = 0.0;
   const FrameSink unused_frames = [](const Frame &) {};
   FrontEnd fe_a(fs, offset, unused_frames, decoder, picture,
@@ -105,7 +108,7 @@ int main(int argc, char **argv) {
       if (result.output == fusion::FusionRuntimeOutput::None) break;
       assembler.push(result,
                      std::span<const uint32_t>(fusion_pixels.data(), fusion_pixels.size()),
-                     output_sink, picture.strips, picture.smooth_lines);
+                     selected_output_sink, picture.strips, picture.smooth_lines);
     }
   };
 
