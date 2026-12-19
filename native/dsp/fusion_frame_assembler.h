@@ -170,11 +170,21 @@ class FusionFieldAssembler {
       if (_diagnostics_enabled) _diagnostics.waiting_for_row_zero = false;
     }
 
-    if (result.picture_row != _next_row) {
+    if (result.picture_row < _next_row) {
+      // A late/duplicate callback is not allowed to overwrite a row already selected.
+      // Ignore it without aborting the current field; the next in-order row can continue.
+      if (_diagnostics_enabled) {
+        ++_diagnostics.rejected_rows;
+        ++_diagnostics.row_order_rejections;
+        _diagnostics.last_reject_expected_row = _next_row;
+        _diagnostics.last_reject_received_row = result.picture_row;
+        _diagnostics.last_reject_output = result.output;
+      }
+      return false;
+    }
+    if (result.picture_row > _next_row) {
       // Only forward gaps within the current field identity can be reconstructed.
-      // Duplicates, backwards rows and larger gaps retain the strict abort behaviour.
-      if (result.picture_row < _next_row ||
-          result.picture_row - _next_row > _max_gap_rows || _next_row == 0) {
+      if (result.picture_row - _next_row > _max_gap_rows || _next_row == 0) {
         reject(3, _next_row, result.picture_row, result.output);
         return false;
       }
