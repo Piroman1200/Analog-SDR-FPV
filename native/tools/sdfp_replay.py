@@ -30,6 +30,7 @@ def extract_lanes(raw: bytes, paths: tuple[pathlib.Path, pathlib.Path]):
     records = 0
     samples = 0
     gaps = 0
+    sample_time_gaps = 0
     first = None
     previous = None
     rates = set()
@@ -45,6 +46,8 @@ def extract_lanes(raw: bytes, paths: tuple[pathlib.Path, pathlib.Path]):
              first_sample_ns, sample_rate, centre_hz, shift_hz, gain_db, flags) = fields
             if magic != MAGIC or version != 2 or header_size != HEADER.size:
                 raise ValueError(f"invalid SDFP v2 header at byte {offset}")
+            if flags & 2:
+                sample_time_gaps += 1
             payload_start = offset + header_size
             payload_end = payload_start + payload_size
             if payload_end > len(raw) or payload_size % 8:
@@ -82,7 +85,7 @@ def extract_lanes(raw: bytes, paths: tuple[pathlib.Path, pathlib.Path]):
         raise ValueError("SDFP stream did not end on a record boundary")
     if len(rates) != 1 or len(shifts) != 1:
         raise ValueError(f"capture changes rate/shift: rates={rates}, shifts={shifts}")
-    return records, samples, gaps, next(iter(rates)), next(iter(shifts)), first
+    return records, samples, gaps, sample_time_gaps, next(iter(rates)), next(iter(shifts)), first
 
 
 def replay(kp_replay: pathlib.Path, recording: pathlib.Path, sample_rate: float,
@@ -161,7 +164,7 @@ def main() -> int:
     with tempfile.TemporaryDirectory(prefix="sdfp-replay-") as directory:
         root = pathlib.Path(directory)
         lane_a, lane_b = root / "receiver-a.cs16", root / "receiver-b.cs16"
-        records, samples, gaps, sample_rate, shift_hz, first = extract_lanes(
+        records, samples, gaps, sample_time_gaps, sample_rate, shift_hz, first = extract_lanes(
             raw, (lane_a, lane_b)
         )
         count_a, standard_a, log_a = replay(args.kp_replay, lane_a, sample_rate, shift_hz, "A", samples)
@@ -170,9 +173,11 @@ def main() -> int:
     duration_ms = samples / sample_rate * 1000.0
     print(
         f"SDFP records={records}, samples={samples}, duration={duration_ms:.3f} ms, "
-        f"sequence_discontinuities={gaps}, fs={sample_rate:.0f} Hz, "
-        f"shift={shift_hz:.0f} Hz, first={first}"
+        f"sequence_discontinuities={gaps}, sample_time_discontinuities={sample_time_gaps}, "
+        f"fs={sample_rate:.0f} Hz, shift={shift_hz:.0f} Hz, first={first}"
     )
+    if sample_time_gaps:
+        print("WARNING: SDFP records flag sample-time discontinuities; replay preserves bank order but does not synthesize missing-time intervals.")
     print(f"Receiver A: decoded_fields={count_a}, standard={standard_a}")
     print(f"Receiver B: decoded_fields={count_b}, standard={standard_b}")
     if log_a:
