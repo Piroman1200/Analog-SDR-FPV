@@ -194,22 +194,33 @@ def main() -> int:
         if args.kp_fusion_replay:
             if standard_a != standard_b:
                 raise RuntimeError(f"receiver standards differ: A={standard_a}, B={standard_b}")
-            field_hz = 50.0 if standard_a == "PAL" else 59.94
-            lane_a_fusion = root / "receiver-a-fusion.cs16"
-            lane_b_fusion = root / "receiver-b-fusion.cs16"
-            extend_for_fusion(lane_a, lane_a_fusion, sample_rate, field_hz)
-            extend_for_fusion(lane_b, lane_b_fusion, sample_rate, field_hz)
             command = [
-                str(args.kp_fusion_replay), str(lane_a_fusion), str(lane_b_fusion),
+                str(args.kp_fusion_replay), str(lane_a), str(lane_b),
                 "--fs", str(sample_rate), "--offset", str(shift_hz),
             ]
             result = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                                     check=False, timeout=180)
             fusion_log = result.stderr.decode(errors="replace")
             if result.returncode:
-                raise RuntimeError(
-                    f"recorded two-lane Fusion replay exited {result.returncode}: {fusion_log[-6000:]}"
-                )
+                # The original 78 ms capture can end during acquisition. Only then repeat
+                # one nominal field period to let the Fusion clock and assembler warm up.
+                field_hz = 50.0 if standard_a == "PAL" else 59.94
+                lane_a_fusion = root / "receiver-a-fusion.cs16"
+                lane_b_fusion = root / "receiver-b-fusion.cs16"
+                extend_for_fusion(lane_a, lane_a_fusion, sample_rate, field_hz)
+                extend_for_fusion(lane_b, lane_b_fusion, sample_rate, field_hz)
+                extended_command = [
+                    str(args.kp_fusion_replay), str(lane_a_fusion), str(lane_b_fusion),
+                    "--fs", str(sample_rate), "--offset", str(shift_hz),
+                ]
+                extended = subprocess.run(extended_command, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                          check=False, timeout=180)
+                extended_log = extended.stderr.decode(errors="replace")
+                fusion_log = f"original capture did not yield two complete fields: {fusion_log[-2500:]}\\n" + extended_log
+                if extended.returncode:
+                    raise RuntimeError(
+                        f"recorded two-lane Fusion replay exited {extended.returncode}: {fusion_log[-6000:]}"
+                    )
 
     duration_ms = samples / sample_rate * 1000.0
     print(
