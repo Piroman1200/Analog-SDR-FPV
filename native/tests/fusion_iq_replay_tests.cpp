@@ -415,14 +415,12 @@ bool replay_diagnostic_capture() {
           sample_rate, centre_shift, [](const Frame &) {}, DecoderOpts{}, PictureOpts{},
           [&](const CompletedLine &line) {
             ++lines_a;
-            arrival_a += 0.000005;
             if (!runtime.push_a(line, arrival_a)) ++queue_rejections;
           }, LineSinkIdentity{stream_generation, 1, true});
       fe_b = std::make_unique<FrontEnd>(
           sample_rate, centre_shift, [](const Frame &) {}, DecoderOpts{}, PictureOpts{},
           [&](const CompletedLine &line) {
             ++lines_b;
-            arrival_b += 0.000005;
             if (!runtime.push_b(line, arrival_b)) ++queue_rejections;
           }, LineSinkIdentity{stream_generation, 2, true});
     }
