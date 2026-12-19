@@ -1,0 +1,157 @@
+#!/usr/bin/env python3
+"""Replay both 12-bit receiver lanes from a committed SDFP v2 diagnostic ZIP.
+
+The archive contains the adapter's original packed Bank.data payload. This tool
+extracts each lane as the signed CS16 stream consumed by kp_replay, then runs
+the real desktop decoder on each lane independently. It is a decoder replay,
+not a hardware latency calibration or a simulation of Android scheduling.
+"""
+from __future__ import annotations
+
+import argparse
+import pathlib
+import struct
+import subprocess
+import tempfile
+import zipfile
+
+HEADER = struct.Struct("<IHHIIQqdddfI")
+MAGIC = 0x50464453  # SDFP, little endian
+MASK12 = 0xFFF
+
+
+def signed12(value: int) -> int:
+    value &= MASK12
+    return value - 0x1000 if value & 0x800 else value
+
+
+def extract_lanes(raw: bytes, paths: tuple[pathlib.Path, pathlib.Path]):
+    records = 0
+    samples = 0
+    gaps = 0
+    first = None
+    previous = None
+    rates = set()
+    shifts = set()
+
+    with paths[0].open("wb") as out_a, paths[1].open("wb") as out_b:
+        offset = 0
+        while offset < len(raw):
+            if offset + HEADER.size > len(raw):
+                raise ValueError(f"truncated SDFP header at byte {offset}")
+            fields = HEADER.unpack_from(raw, offset)
+            (magic, version, header_size, payload_size, generation, sequence,
+             first_sample_ns, sample_rate, centre_hz, shift_hz, gain_db, flags) = fields
+            if magic != MAGIC or version != 2 or header_size != HEADER.size:
+                raise ValueError(f"invalid SDFP v2 header at byte {offset}")
+            payload_start = offset + header_size
+            payload_end = payload_start + payload_size
+            if payload_end > len(raw) or payload_size % 8:
+                raise ValueError(f"invalid payload size {payload_size} at byte {offset}")
+            if first is None:
+                first = (generation, sequence, first_sample_ns)
+            if previous is not None:
+                old_generation, old_sequence = previous
+                if generation != old_generation or sequence != old_sequence + 1:
+                    gaps += 1
+            previous = (generation, sequence)
+            rates.add(sample_rate)
+            shifts.add(shift_hz)
+
+            # Each uint64 packs A.I[11:0], A.Q[23:12], B.I[35:24], B.Q[47:36].
+            # kp_replay reads signed int16 I/Q and divides each by 16.
+            count = payload_size // 8
+            block_a = bytearray(count * 4)
+            block_b = bytearray(count * 4)
+            for i in range(count):
+                word = int.from_bytes(raw[payload_start + i * 8:payload_start + i * 8 + 8], "little")
+                ai = signed12(word)
+                aq = signed12(word >> 12)
+                bi = signed12(word >> 24)
+                bq = signed12(word >> 36)
+                struct.pack_into("<hh", block_a, i * 4, ai * 16, aq * 16)
+                struct.pack_into("<hh", block_b, i * 4, bi * 16, bq * 16)
+            out_a.write(block_a)
+            out_b.write(block_b)
+            samples += count
+            records += 1
+            offset = payload_end
+
+    if offset != len(raw):
+        raise ValueError("SDFP stream did not end on a record boundary")
+    if len(rates) != 1 or len(shifts) != 1:
+        raise ValueError(f"capture changes rate/shift: rates={rates}, shifts={shifts}")
+    return records, samples, gaps, next(iter(rates)), next(iter(shifts)), first
+
+
+def replay(kp_replay: pathlib.Path, recording: pathlib.Path, sample_rate: float,
+           shift_hz: float, lane: str):
+    command = [
+        str(kp_replay), str(recording),
+        "--offset", str(shift_hz),
+        "--fs", str(sample_rate),
+        "--undc",
+        "--frames",
+    ]
+    result = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                            check=False, timeout=120)
+    if result.returncode:
+        raise RuntimeError(
+            f"{lane} replay exited {result.returncode}: "
+            f"{result.stderr.decode(errors='replace')[-4000:]}"
+        )
+
+    frame_sizes = {720 * 576 * 4: "PAL", 720 * 484 * 4: "NTSC"}
+    matches = [(size, standard) for size, standard in frame_sizes.items()
+               if len(result.stdout) % size == 0]
+    if not result.stdout:
+        return 0, "none", result.stderr.decode(errors="replace")[-1200:]
+    if len(matches) != 1:
+        raise RuntimeError(
+            f"{lane} replay emitted {len(result.stdout)} bytes, not a whole number "
+            f"of PAL/NTSC fields; stderr: {result.stderr.decode(errors='replace')[-2000:]}"
+        )
+    size, standard = matches[0]
+    return len(result.stdout) // size, standard, result.stderr.decode(errors="replace")[-1200:]
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--archive", required=True, type=pathlib.Path)
+    parser.add_argument("--kp-replay", required=True, type=pathlib.Path)
+    args = parser.parse_args()
+
+    with zipfile.ZipFile(args.archive) as archive:
+        raw = archive.read("dongle-output.bin")
+
+    with tempfile.TemporaryDirectory(prefix="sdfp-replay-") as directory:
+        root = pathlib.Path(directory)
+        lane_a, lane_b = root / "receiver-a.cs16", root / "receiver-b.cs16"
+        records, samples, gaps, sample_rate, shift_hz, first = extract_lanes(
+            raw, (lane_a, lane_b)
+        )
+        count_a, standard_a, log_a = replay(args.kp_replay, lane_a, sample_rate, shift_hz, "A")
+        count_b, standard_b, log_b = replay(args.kp_replay, lane_b, sample_rate, shift_hz, "B")
+
+    duration_ms = samples / sample_rate * 1000.0
+    print(
+        f"SDFP records={records}, samples={samples}, duration={duration_ms:.3f} ms, "
+        f"sequence_discontinuities={gaps}, fs={sample_rate:.0f} Hz, "
+        f"shift={shift_hz:.0f} Hz, first={first}"
+    )
+    print(f"Receiver A: decoded_fields={count_a}, standard={standard_a}")
+    print(f"Receiver B: decoded_fields={count_b}, standard={standard_b}")
+    if log_a:
+        print(f"Receiver A decoder log: {log_a}")
+    if log_b:
+        print(f"Receiver B decoder log: {log_b}")
+
+    if gaps:
+        raise RuntimeError(f"raw capture contains {gaps} bank sequence discontinuities")
+    if count_a + count_b == 0:
+        raise RuntimeError("neither recorded receiver lane produced a decoded video field")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
