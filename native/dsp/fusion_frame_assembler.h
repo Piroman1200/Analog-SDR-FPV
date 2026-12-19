@@ -42,6 +42,7 @@ class FusionFieldAssembler {
   // Gaps up to this many missing rows are reconstructed from the last accepted row.
   // Larger gaps remain fatal. Configure before the decoder callback starts.
   void set_max_gap_rows(int rows) noexcept { _max_gap_rows = std::clamp(rows, 0, 32); }
+  void set_output_generation(uint64_t generation) noexcept { _output_generation = generation; }
   void set_diagnostics_enabled(bool enabled) noexcept { _diagnostics_enabled = enabled; }
   void reset_diagnostics() noexcept {
     _diagnostics = FusionAssemblerDiagnostics{};
@@ -223,7 +224,7 @@ class FusionFieldAssembler {
       frame.field_sequence = _output_field_sequence;
       frame.field_parity = _field_parity;
       frame.input_stream_generation = _input_generation;
-      frame.decoder_instance_generation = _input_generation;
+      frame.decoder_instance_generation = _output_generation;
       frame.identity_valid = true;
       sink(frame);
       if (_diagnostics_enabled) ++_diagnostics.published_batches;
@@ -375,7 +376,7 @@ class FusionFieldAssembler {
   bool _pal = false, _active = false, _strips = true, _smooth_lines = false;
   bool _timing_valid = true, _require_row_zero = false;
   double _last_source_time = 0;
-  uint64_t _input_generation = 0, _output_field_sequence = 0;
+  uint64_t _input_generation = 0, _output_field_sequence = 0, _output_generation = 0;
   int _max_gap_rows = 3;
   FusionRuntimeOutput _last_output = FusionRuntimeOutput::None;
   FusionAssemblerDiagnostics _diagnostics{};
