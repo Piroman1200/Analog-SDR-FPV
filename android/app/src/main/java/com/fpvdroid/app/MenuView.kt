@@ -297,8 +297,7 @@ class MenuView(ctx: Context, private val s: Settings, private val on: Listener) 
         updatePreviewPosition()
     }
 
-    /**
-     * Report the preview in window coordinates relative to this menu. Unlike descendant layout bounds,
+    /**     * Report the preview in window coordinates relative to this menu. Unlike descendant layout bounds,
      * getLocationInWindow includes the rail's animated translation and any scroll offset. The native renderer
      * uses this rectangle to clip the live picture, so leaving out a translation creates a visible displaced strip.
      */
@@ -597,8 +596,7 @@ class MenuView(ctx: Context, private val s: Settings, private val on: Listener) 
         // what the channel is watched as: analog video, or HDZero (its VTX on some of the same channels: with it, the
         // band picker offers HDZero's two bands, HdzBand, and the tiles their channels)
         val systems = listOf("Analog", "HDZero")
-        systemPicker = Segmented(context, systems, if (s.hdzero) 1 else 0) { i ->
-            s.clearExactFrequency()
+        systemPicker = Segmented(context, systems, if (s.hdzero) 1 else 0) { i ->            s.clearExactFrequency()
             s.hdzero = i == 1
             if (s.hdzero) spectrumPage.clearRetuneSelection()
             syncChannel()
@@ -897,8 +895,7 @@ class MenuView(ctx: Context, private val s: Settings, private val on: Listener) 
                 }.apply { spoken = { "${(it * 100f).roundToInt()} percent" } }.sized(dpi(184f)))
             content.addView(volumeRow)
             val scroll = ScrollView(context).apply {
-                isFillViewport = true
-                addView(content)
+                isFillViewport = true                addView(content)
             }
             AlertDialog.Builder(context)
                 .setTitle("Analog audio settings")
@@ -933,19 +930,33 @@ class MenuView(ctx: Context, private val s: Settings, private val on: Listener) 
         p.addView(divider(context))
         val exportModes = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
-            val fiveSeconds = PillButton(context, "5 s").apply {
-                setOnClickListener { on.onDiagnosticsExport(DiagnosticCaptureMode.FIVE_SECONDS) }
-            }
-            val twentyFourMiB = PillButton(context, "24 MiB").apply {
-                setOnClickListener { on.onDiagnosticsExport(DiagnosticCaptureMode.TWENTY_FOUR_MIB) }
-            }
-            addView(fiveSeconds, LinearLayout.LayoutParams(0, dpi(38f), 1f))
-            addView(twentyFourMiB, LinearLayout.LayoutParams(0, dpi(38f), 1f).apply {
-                marginStart = dpi(8f)
-            })
+            gravity = Gravity.CENTER_VERTICAL
+            weightSum = 2f
+
+            // Keep both actions on the same baseline and give them identical, predictable touch targets.
+            // A single line prevents "24 MiB" from changing the row height on narrow screens or large fonts.
+            fun captureButton(title: String, mode: DiagnosticCaptureMode) =
+                PillButton(context, title).apply {
+                    isSingleLine = true
+                    maxLines = 1
+                    ellipsize = TextUtils.TruncateAt.END
+                    gravity = Gravity.CENTER
+                    includeFontPadding = false
+                    minWidth = dpi(80f)
+                    minHeight = dpi(44f)
+                    setPadding(dpi(12f), 0, dpi(12f), 0)
+                    setOnClickListener { on.onDiagnosticsExport(mode) }
+                }
+
+            addView(captureButton("5 s", DiagnosticCaptureMode.FIVE_SECONDS),
+                LinearLayout.LayoutParams(0, dpi(44f), 1f))
+            addView(captureButton("24 MiB", DiagnosticCaptureMode.TWENTY_FOUR_MIB),
+                LinearLayout.LayoutParams(0, dpi(44f), 1f).apply {
+                    marginStart = dpi(8f)
+                })
         }
         p.addView(SettingRow(context, "Diagnostic capture",
-            "5 seconds records the complete five-second raw stream. 24 MiB records until exactly 24 MiB of raw payload is captured; duration depends on input rate. Both include synchronized telemetry and export one verified ZIP to Downloads.",
+            "5 s captures the complete five-second raw stream. 24 MiB captures exactly 24 MiB of raw payload; duration depends on input rate. Both include synchronized telemetry and export one verified ZIP to Downloads.",
             exportModes))
         return p
     }
