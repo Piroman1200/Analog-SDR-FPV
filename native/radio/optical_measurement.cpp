@@ -5,7 +5,7 @@
 
 namespace kp {
 namespace {
-constexpr uint8_t kRequired = 2 | 4 | 16 | 32 | 64;  // identity, sync lock, samples, both timestamps
+constexpr uint8_t kRequired = 2 | 4 | 16 | 32 | 64 | 128;  // identity, sync, pixels, source/completion/receiver timestamps
 constexpr uint8_t kHoldover = 8;
 constexpr double kMinDelay = 0.020, kMaxDelay = 1.000, kStep = 0.004, kExclude = 0.060;
 constexpr double kDrift = 1.0;       // half-width of the moving mean that removes exposure drift
@@ -60,13 +60,32 @@ void OpticalMeasurement::next_run() {
 }
 
 bool OpticalMeasurement::record_presented(double presented_s, bool white, bool present_fence) {
-  if (_transitions.empty()) _fence = present_fence;
-  if (present_fence != _fence) _poisoned = true;  // never mix timestamp sources
-  if (_poisoned || !std::isfinite(presented_s) || presented_s <= 0 ||
-      _transitions.size() == kMaxTransitions ||
-      (!_transitions.empty() &&
-       (presented_s <= _transitions.back().t || white == _transitions.back().white))) {
+  if (_poisoned) {
     ++_stats.transitions_rejected;
+    ++_stats.rejected_poisoned_transition;
+    return false;
+  }
+  if (_transitions.empty()) _fence = present_fence;
+  if (present_fence != _fence) {
+    _poisoned = true;
+    ++_stats.transitions_rejected;
+    ++_stats.rejected_timestamp_source;
+    return false;
+  }
+  if (!std::isfinite(presented_s) || presented_s <= 0) {
+    ++_stats.transitions_rejected;
+    ++_stats.rejected_invalid_transition_time;
+    return false;
+  }
+  if (_transitions.size() == kMaxTransitions) {
+    ++_stats.transitions_rejected;
+    ++_stats.rejected_capacity;
+    return false;
+  }
+  if (!_transitions.empty() &&
+      (presented_s <= _transitions.back().t || white == _transitions.back().white)) {
+    ++_stats.transitions_rejected;
+    ++_stats.rejected_transition_order;
     return false;
   }
   _transitions.push_back({presented_s, white});
@@ -76,17 +95,26 @@ bool OpticalMeasurement::record_presented(double presented_s, bool white, bool p
 
 void OpticalMeasurement::push_line(const OpticalLineSample &line) {
   ++_stats.lines_in;
+  if (_poisoned) {
+    ++_stats.rejected_observations;
+    ++_stats.rejected_poisoned;
+    return;
+  }
   if ((line.flags & kRequired) != kRequired || (line.flags & kHoldover) || line.picture_row < 0 ||
       line.picture_row >= kRows || (line.field_parity != 0 && line.field_parity != 1) ||
       !std::isfinite(line.source_line_time_s) || !std::isfinite(line.row_completion_time_s) ||
-      line.source_line_time_s <= 0 || line.row_completion_time_s < line.source_line_time_s) {
+      !std::isfinite(line.receiver_output_time_s) || line.source_line_time_s <= 0 ||
+      line.row_completion_time_s < line.source_line_time_s || line.receiver_output_time_s <= 0) {
     ++_stats.rejected_observations;
+    ++_stats.rejected_invalid_metadata;
     return;
   }
   if (_source_set && (line.input_stream_generation != _stream ||
                       line.decoder_instance_generation != _decoder)) {
     if (!_poisoned) ++_stats.invalidated_runs;
     _poisoned = true;
+    ++_stats.rejected_observations;
+    ++_stats.rejected_source_generation;
     return;
   }
   _source_set = true;
@@ -97,20 +125,28 @@ void OpticalMeasurement::push_line(const OpticalLineSample &line) {
     if (line.field_sequence < last.sequence ||
         (line.field_sequence == last.sequence && line.field_parity != last.parity)) {
       ++_stats.rejected_observations;
+      ++_stats.rejected_field_order;
       return;
     }
   }
   if (_fields.empty() || _fields.back().sequence != line.field_sequence) {
-    if (_fields.size() == kMaxFields) { ++_stats.rejected_observations; return; }
+    if (_fields.size() == kMaxFields) {
+      ++_stats.rejected_observations;
+      ++_stats.rejected_capacity;
+      return;
+    }
     _fields.push_back({line.field_sequence, line.field_parity});
   }
   const size_t c = cell(static_cast<int>(_fields.size()) - 1, line.picture_row);
-  if (_start[c] > 0) {  // A duplicated raster row must not overwrite an earlier observation.
+  if (_start[c] > 0) {
     ++_stats.rejected_observations;
+    ++_stats.rejected_duplicate_row;
     return;
   }
-  _start[c] = line.source_line_time_s;
-  _end[c] = line.row_completion_time_s;
+  // Correlate at the final selected-mode FrameSink boundary, not at the earlier RF sample
+  // timestamp. Keep source_line_time_s separately in the capture record for clock diagnostics.
+  _start[c] = line.receiver_output_time_s;
+  _end[c] = line.receiver_output_time_s;
   std::copy(line.luma.begin(), line.luma.end(), _luma.begin() + static_cast<long>(c * kBins));
 }
 
