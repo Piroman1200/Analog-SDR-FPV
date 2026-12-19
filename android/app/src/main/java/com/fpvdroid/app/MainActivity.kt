@@ -1044,7 +1044,11 @@ class MainActivity : Activity(), MenuView.Listener, UsbLink.Events {
                 }
                 append(" · decoder rows A/B ${f.decoderRowsA}/${f.decoderRowsB}")
                 append(" (queued ${f.queuedRowsA}/${f.queuedRowsB})")
+                if (f.lastLineAgeAMs != null && f.lastLineAgeBMs != null)
+                    append(" · row age A/B ${"%.0f".format(f.lastLineAgeAMs)}/${"%.0f".format(f.lastLineAgeBMs)} ms")
                 if (f.assembledFrames > 0L) append(" · assembled ${f.assembledFrames}")
+                if (f.lastAssembledFrameAgeMs != null)
+                    append(" · frame age ${"%.0f".format(f.lastAssembledFrameAgeMs)} ms")
                 if (f.workerBudgetExhaustions > 0L)
                     append(" · worker backlog ${f.workerBudgetExhaustions}")
                 if (f.clockUncertaintyValid) {
