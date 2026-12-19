@@ -20,6 +20,7 @@
 #include "rings.h"
 #include "sync_levels.h"
 #include "video.h"
+#include "optical_line_capture.h"
 
 // ---------------------------------------------------------------------------------------- the checks
 
@@ -122,12 +123,21 @@ static void frames_say_when_their_lines_were_taken() {
     if (i > 2) CHECK(f[i].times.t_first > f[i - 1].times.t_last);
   }
   int frames = 0, timed = 0;
+  kp::OpticalLineCapture optical_capture;
+  optical_capture.set_enabled(true);
   FrontEnd fe(kFs, 0, [&](const Frame &fr) {
     frames++;
+    optical_capture.push_frame(fr);
     timed += fr.times.t_first != 0 || fr.times.t_last != 0;
-  });
+  }, DecoderOpts{}, PictureOpts{}, {}, LineSinkIdentity{7, 11, true});
   fe.decode(s.d, {});
   CHECK(frames >= 8 && timed == 0);
+  CHECK(optical_capture.frames_detected() == static_cast<uint64_t>(frames));
+  CHECK(optical_capture.frames_rejected() == 0);
+  kp::OpticalLineSample optical_sample{};
+  size_t optical_rows = 0;
+  while (optical_capture.pop(optical_sample)) ++optical_rows;
+  CHECK(optical_rows >= static_cast<size_t>(frames) * 200);
 }
 
 // ---------------------------------------------------------------------------------------- the picture window
