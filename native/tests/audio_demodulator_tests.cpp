@@ -257,7 +257,8 @@ bool keeps_both_fusion_audio_demodulators_warm_across_source_switches() {
   demod_b.reset(kp::AudioDemodulator::kDefaultSubcarrierHz);
   std::vector<int16_t> selected_b_after_switch;
   std::array<int16_t, 256> pcm_a{}, pcm_b{};
-  std::size_t b_output_index = 0;
+  std::size_t b_output_index = 0, switch_sample = 0;
+  bool switched = false;
   constexpr std::size_t block_size = 32768;
   for (std::size_t at = 0, block_index = 0; at < count; at += block_size, ++block_index) {
     const std::size_t n_input = std::min(block_size, count - at);
@@ -265,13 +266,14 @@ bool keeps_both_fusion_audio_demodulators_warm_across_source_switches() {
     const std::size_t n_b = demod_b.process(std::span<const float>(input_b).subspan(at, n_input), pcm_b);
     // Simulate A being selected for the first half and B for the second half.
     // B's DSP state is still advanced while its PCM is not selected.
-    if (block_index >= (count / block_size) / 2)
+    if (block_index >= (count / block_size) / 2) {
+      if (!switched) { switch_sample = b_output_index; switched = true; }
       selected_b_after_switch.insert(selected_b_after_switch.end(), pcm_b.begin(),
                                      pcm_b.begin() + static_cast<std::ptrdiff_t>(n_b));
+    }
     b_output_index += n_b;
     (void)n_a;
   }
-  const std::size_t switch_sample = reference_b.size() / 2;
   if (!check(selected_b_after_switch.size() > 400,
              "B produces audio after being selected following a long unselected interval")) return false;
   const std::size_t compare_count = std::min(selected_b_after_switch.size(),
