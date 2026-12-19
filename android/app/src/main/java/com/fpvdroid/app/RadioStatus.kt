@@ -143,6 +143,12 @@ class RadioStatus private constructor(s: JSONObject) {
         val assembledFrames = diagnostics?.optLong("assembled_frames")?.coerceAtLeast(0L) ?: 0L
         val lastAssembledFrameAgeMs = diagnostics?.num("last_assembled_frame_age_ms")?.takeIf { it >= 0.0 }
         val workerBudgetExhaustions = diagnostics?.optLong("worker_budget_exhaustions")?.coerceAtLeast(0L) ?: 0L
+        val windowAPixels = diagnostics?.optLong("window_a_pixels")?.coerceAtLeast(0L) ?: 0L
+        val windowBPixels = diagnostics?.optLong("window_b_pixels")?.coerceAtLeast(0L) ?: 0L
+        val qualityASamples = diagnostics?.optLong("window_quality_a_samples")?.coerceAtLeast(0L) ?: 0L
+        val qualityBSamples = diagnostics?.optLong("window_quality_b_samples")?.coerceAtLeast(0L) ?: 0L
+        val qualityGainSamples = diagnostics?.optLong("window_quality_gain_samples")?.coerceAtLeast(0L) ?: 0L
+        val bothUsableWindowSamples = diagnostics?.optLong("window_both_usable_samples")?.coerceAtLeast(0L) ?: 0L
         val assemblerAcceptedRows = o.optLong("assembler_accepted_rows").coerceAtLeast(0L)
         val assemblerRejectedRows = o.optLong("assembler_rejected_rows").coerceAtLeast(0L)
         val assemblerInvalidRows = o.optLong("assembler_invalid_rows").coerceAtLeast(0L)
