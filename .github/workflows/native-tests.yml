@@ -85,3 +85,34 @@ jobs:
           python3 scripts/replay_smoke.py
           --gen build/replay/kp_gen
           --replay build/replay/kp_replay
+
+  recorded-sdr:
+    name: Recorded SDR A/B capture → decoder → Fusion → frame assembler
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Check out source and recorded diagnostic fixture
+        uses: actions/checkout@v4
+
+      - name: Verify the checked-in capture is present
+        run: |
+          test -s diagnostics/SDR-FPV-diagnostic-24MiB-20261218-214616.zip
+          sha256sum diagnostics/SDR-FPV-diagnostic-24MiB-20261218-214616.zip
+
+      - name: Configure hardware-free recorded-data replay
+        run: >-
+          cmake -S native -B build/recorded-sdr
+          -DCMAKE_BUILD_TYPE=Release
+          -DFPVDROID_RADIO=OFF
+
+      - name: Build the real-capture replay test
+        run: >-
+          cmake --build build/recorded-sdr --parallel 2
+          --target kp_fusion_iq_replay_tests
+
+      - name: Replay recorded A/B IQ through the production DSP and Fusion pipeline
+        run: >-
+          ctest --test-dir build/recorded-sdr
+          --output-on-failure
+          --timeout 120
+          -R '^fusion_iq_replay$'
