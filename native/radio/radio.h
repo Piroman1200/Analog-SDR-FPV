@@ -36,6 +36,7 @@
 #include "fallback_policy.h"
 #include "frame_gate.h"
 #include "../dsp/audio_demodulator.h"
+#include "fusion_audio_selector.h"
 #include "../dsp/fusion_frame_assembler.h"
 #include "../dsp/fusion_line_runtime.h"
 #include "gain_control.h"
@@ -375,7 +376,7 @@ private:
   void demod_for_fusion_decoders(bool gap, const Bank &bank);
   void audio_loop();
   void kick_audio_worker() noexcept;
-  void process_audio(const std::vector<float> &discriminator, int source,
+  void process_audio(const std::vector<float> &discriminator, int source, bool fusion,
                      uint64_t audio_epoch, uint64_t source_epoch);
   void update_fusion_audio_source(int source) noexcept;
 
@@ -554,7 +555,7 @@ private:
   std::vector<cf> _iq, _iqb;
   // Audio is produced only by the DSP thread and consumed by the Android AudioTrack thread.
   AudioPcmQueue _audio_pcm;
-  AudioDemodulator _audio_demod;
+  std::array<AudioDemodulator, 2> _audio_demod;
   std::atomic<bool> _audio_enabled{false}, _audio_streaming{false};
   std::atomic<uint64_t> _audio_underruns{0};
   std::atomic<int64_t> _audio_empty_since_ns{0};
@@ -567,6 +568,7 @@ private:
   uint64_t _audio_seen_epoch = ~0ull, _audio_seen_source_epoch = ~0ull;  // Audio-worker-owned generations.
   int _audio_last_source = -1;                // Audio-worker-owned source identity.
   int16_t _audio_last_pcm = 0;
+  int _audio_fade_in_remaining = 0;
   bool _iqb_fresh = false;    // _iqb is this bank's
   StampedGain _stamps;  // the gain each watched bank was taken at
   // Blind spot repair: the adapter's DC filter undone, each path's samples by a stage of their own. Its setters

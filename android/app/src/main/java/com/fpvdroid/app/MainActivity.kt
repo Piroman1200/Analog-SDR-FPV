@@ -348,9 +348,6 @@ class MainActivity : Activity(), MenuView.Listener, UsbLink.Events {
         engine.setDiversity(settings.diversity.code)
         engine.setBlindSpotRepair(settings.blindSpotRepair)
         engine.setAudioEnabled(settings.audioEnabled)
-        engine.setAudioSubcarrierHz(settings.audioSubcarrierMhz * 1e6)
-        engine.setAudioDeviationHz(settings.audioDeviationKhz * 1e3)
-        engine.setAudioDeemphasisUs(settings.audioDeemphasisUs.toDouble())
         audioPlayback.setVolume(settings.audioVolume)
         audioPlayback.setEnabled(foreground && settings.audioEnabled)
         return engine.setOffsetTuning(settings.offsetTune) || rate || gain

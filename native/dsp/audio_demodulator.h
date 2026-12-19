@@ -70,6 +70,7 @@ struct AudioDemodBlock {
   uint64_t audio_epoch = 0;
   uint64_t source_epoch = 0;
   int source = 0;
+  bool fusion = false;
 };
 
 // One SPSC queue per decoder lane. Moving the existing demod buffer avoids a second 20 MS/s copy.
@@ -78,7 +79,7 @@ class AudioDemodBlockQueue {
   static constexpr std::size_t kCapacity = 8;
 
   bool push(std::vector<float> &samples, uint64_t audio_epoch,
-            uint64_t source_epoch, int source) noexcept {
+            uint64_t source_epoch, int source, bool fusion) noexcept {
     const uint32_t head = _head.load(std::memory_order_relaxed);
     const uint32_t tail = _tail.load(std::memory_order_acquire);
     if (head - tail >= kCapacity) {
@@ -90,8 +91,16 @@ class AudioDemodBlockQueue {
     slot.audio_epoch = audio_epoch;
     slot.source_epoch = source_epoch;
     slot.source = source;
+    slot.fusion = fusion;
     _head.store(head + 1, std::memory_order_release);
     return true;
+  }
+
+  // The Fusion selector is a publication policy, not a global audio-source gate.
+  // Legacy Off/Best/Combine audio always comes from the already selected A/combined stream.
+  static bool accepts_pcm(bool fusion, int source, int selected,
+                          uint64_t block_source_epoch, uint64_t current_source_epoch) noexcept {
+    return block_source_epoch == current_source_epoch && (!fusion || source == selected);
   }
 
   uint64_t dropped_blocks() const noexcept { return _dropped.load(std::memory_order_relaxed); }
@@ -108,6 +117,7 @@ class AudioDemodBlockQueue {
     output.audio_epoch = slot.audio_epoch;
     output.source_epoch = slot.source_epoch;
     output.source = slot.source;
+    output.fusion = slot.fusion;
     _tail.store(tail + 1, std::memory_order_release);
     return true;
   }

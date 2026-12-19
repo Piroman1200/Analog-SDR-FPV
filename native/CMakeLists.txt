@@ -251,7 +251,7 @@ if(NOT ANDROID)
   add_test(NAME demod COMMAND kp_demod_tests)
   # Optional analog FPV sound-subcarrier demodulation, silence gating and bounded PCM handoff.
   add_executable(kp_audio_demod_tests tests/audio_demodulator_tests.cpp)
-  target_include_directories(kp_audio_demod_tests PRIVATE dsp)
+  target_include_directories(kp_audio_demod_tests PRIVATE dsp radio)
   target_link_libraries(kp_audio_demod_tests PRIVATE fpvdroid_dsp)
   target_compile_options(kp_audio_demod_tests PRIVATE -O2 -Wall -Wextra)
   add_test(NAME audio_demod COMMAND kp_audio_demod_tests)

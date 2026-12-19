@@ -2,7 +2,7 @@
 
 ## Status
 
-Software implementation is present on this PR. The native CMake/CTest suite, PAL/NTSC synthetic IQ replay, ASan/UBSan suite, Android unit tests/debug APK, LGPL runtime substitution, source bundle and compiler-resolved license checks passed on baseline head `66004d1b406de0c0ce3b36b33e4bd5543c3c0982`. Subsequent Android audio-focus recovery and AudioTrack dead-object recovery changes require a fresh exact-head CI run. Real-device and VTX validation remain pending; the initial subcarrier/deviation/de-emphasis assumptions are not hardware-verified.
+Software implementation is present on PR #233. Exact-head validation passed on `5df4934e82703face85b5e245fa52c17a1998b90`: native CMake/CTest, full ASan/UBSan, synthetic PAL/NTSC IQ replay, Android unit tests/debug APK, APK packaging, Android runtime substitution of modified LGPL libusb, reproducible source bundle and compiler-resolved Kestrel license include closure. Real-device and VTX validation remain pending; the initial subcarrier/deviation/de-emphasis assumptions are not hardware-verified.
 
 ### Verified signal path and important filter constraint
 
@@ -15,11 +15,11 @@ The decoder hands the existing discriminator vector to a separate audio worker b
 ### Implemented in this PR
 
 - Audio DSP: configurable sound-subcarrier downconversion, 4th-order low-pass filtering with deviation-dependent bandwidth, decimation by 32 to 625 kS/s, subcarrier FM discrimination, DC removal, audio low-pass filtering, configurable de-emphasis and 48 kHz mono PCM resampling.
-- Candidate defaults: 6.5 MHz subcarrier, 75 kHz deviation and 75 μs de-emphasis. These are starting assumptions, not a claim of universal FPV compatibility. Signal settings expose subcarrier (4.5–9 MHz), deviation (25–100 kHz) and de-emphasis (off/50/75 μs).
+- Internal candidate defaults: 6.5 MHz subcarrier, 75 kHz deviation and 75 μs de-emphasis. These remain provisional and are not exposed as routine user settings.
 - Detection gate: constant-envelope subcarrier quality check; video-only/noise input is driven to silence.
 - Android playback: foreground-only AudioTrack worker, mono 48 kHz PCM, mute/enable and volume settings, Android audio-focus request/ducking, transient-loss pause/resume and recovery after permanent focus loss by retrying on the next non-silent PCM block, and bounded AudioTrack recreation after `ERROR_DEAD_OBJECT`.
 - Off: A-only discriminator stream. Best: the existing Best-selected IQ path. Combine: the existing coherent pre-demodulator IQ combiner (measured path delay, complex phase alignment and SNR weighting) combines the composite video/audio signal before one discriminator. This avoids an independent, potentially misaligned post-demod audio mixer.
-- Fusion: use the actual one-second A/B pixel contribution totals. The higher contributor must remain ahead for 100 ms before switching; ties/unavailable counts retain the previous source. Source changes discard stale blocks and use a short fade/reset.
+- Fusion: continuously demodulate A and B with independent DSP state. Select the PCM lane using the same rolling A/B pixel contribution totals as the displayed video. Require a 5% lead, 350 ms confirmation and 500 ms minimum dwell; a SingleA/SingleB result switches immediately on source loss. Fade at the output boundary without resetting either demodulator.
 - Status JSON reports audio input/PCM queue depths, dropped blocks/samples, underruns and audio-worker load.
 - Native synthetic tests cover 1 kHz FM-tone recovery with carrier offset, clipping, noise rejection, queue bounds, stale-generation discard and channel-filter bandwidth preservation.
 
@@ -111,14 +111,14 @@ The audio source-selection/mixing path must never block or reset video/Fusion pr
 - [ ] Verify the actual sound-subcarrier frequency/deviation/bandwidth from at least one real VTX or verified reference capture. The current defaults remain provisional.
 - [x] Implement a bounded optional audio DSP branch without extra USB reads or a second high-rate sample copy.
 - [x] Add subcarrier detection/quality gating so video-only/noise input is driven to silence.
-- [x] Add Android mono AudioTrack playback, foreground lifecycle, enable/mute and volume.
+- [x] Add Android mono AudioTrack playback, foreground lifecycle, enable/mute and volume. The normal UI exposes only enable and volume; RF demodulation parameters are internal.
 - [x] Implement Off (A-only), Best (existing Best-selected IQ), Combine (existing coherent IQ combiner applied to the full composite signal), and Fusion (higher A/B video-contribution source).
-- [x] Retain the previous Fusion source on ties/unavailable percentages; require a stable majority and use a fade/reset on source changes.
+- [x] Retain the previous Fusion source on ties/unavailable percentages; require a 5% lead, 350 ms confirmation and 500 ms minimum dwell; switch immediately on SingleA/SingleB fallback. Keep both demodulators running and fade PCM at the output boundary without resetting either lane.
 - [ ] Validate Combine audio quality under real receiver timing/phase/level differences. The implementation reuses the existing IQ combiner rather than adding a second post-demod mixer.
 - [x] Add native tests for tone recovery, frequency offset, noise rejection, clipping, queue overflow, stale generations and filter bandwidth preservation.
-- [ ] Add Android tests for playback lifecycle and audio focus/device routing where feasible.
+- [ ] Add dedicated Android tests for playback lifecycle and audio focus/device routing. Android unit tests pass, but do not currently include focused AudioPlayback lifecycle coverage.
 - [ ] Measure incremental CPU, memory, queue depth, audio latency and video-filter impact on representative devices.
-- [ ] Run the relevant native, sanitizer, replay and Android build/test matrix on the exact PR head.
+- [x] Run the relevant native, sanitizer, replay and Android build/test matrix on the exact PR head (5df4934e82703face85b5e245fa52c17a1998b90).
 - [ ] Hardware acceptance: verify at least one audio-capable VTX and one video-only VTX; test PAL and NTSC if supported by the hardware.
 
 ## Acceptance criteria
