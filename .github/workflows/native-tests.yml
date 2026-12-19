@@ -86,6 +86,9 @@ jobs:
           --gen build/replay/kp_gen
           --replay build/replay/kp_replay
 
+      - name: Test recorded Fusion replay failure classification
+        run: python3 -m unittest discover -s native/tools -p 'test_*.py'
+
       - name: Replay the affected tablet's recorded 24 MiB receiver capture
         run: >-
           python3 native/tools/sdfp_replay.py
