@@ -121,6 +121,8 @@ class FusionFieldAssembler {
       _pal = result.pal;
       _field_parity = result.field_parity;
       _input_generation = result.input_generation;
+      ++_output_field_sequence;
+      if (_output_field_sequence == 0) ++_output_field_sequence;
       _next_row = 0;
       _part_y = 0;
       _last_source_time = 0;
@@ -218,6 +220,11 @@ class FusionFieldAssembler {
       if (!render_lines(_part_y, y1, field_rows)) { reject(1); return false; }
       Frame frame{reinterpret_cast<const uint8_t *>(_pixels.data()), _width, _height, _part_y, y1,
                   line_times(_part_y, y1, field_rows)};
+      frame.field_sequence = _output_field_sequence;
+      frame.field_parity = _field_parity;
+      frame.input_stream_generation = _input_generation;
+      frame.decoder_instance_generation = _input_generation;
+      frame.identity_valid = _input_generation != 0;
       sink(frame);
       if (_diagnostics_enabled) ++_diagnostics.published_batches;
       _part_y = y1;
@@ -228,6 +235,11 @@ class FusionFieldAssembler {
         if (!render_lines(0, _height, field_rows)) { reject(1); return false; }
         Frame frame{reinterpret_cast<const uint8_t *>(_pixels.data()), _width, _height, 0, _height,
                     line_times(0, _height, field_rows)};
+        frame.field_sequence = _output_field_sequence;
+        frame.field_parity = _field_parity;
+        frame.input_stream_generation = _input_generation;
+        frame.decoder_instance_generation = _input_generation;
+        frame.identity_valid = _input_generation != 0;
         sink(frame);
         if (_diagnostics_enabled) ++_diagnostics.published_batches;
       }
@@ -363,7 +375,7 @@ class FusionFieldAssembler {
   bool _pal = false, _active = false, _strips = true, _smooth_lines = false;
   bool _timing_valid = true, _require_row_zero = false;
   double _last_source_time = 0;
-  uint64_t _input_generation = 0;
+  uint64_t _input_generation = 0, _output_field_sequence = 0;
   int _max_gap_rows = 3;
   FusionRuntimeOutput _last_output = FusionRuntimeOutput::None;
   FusionAssemblerDiagnostics _diagnostics{};
