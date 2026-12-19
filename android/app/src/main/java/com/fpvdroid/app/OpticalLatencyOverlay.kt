@@ -58,7 +58,7 @@ internal class OpticalLatencyOverlay(
     private var targetWhite = false
     private val target = TargetView(context, ::updateActionTextContrast, onFrameCommit, ::completeRun, ::handleRunError)
     private val instructions = "OPTICAL LOOPBACK TEST\nThe full-screen target alternates black and white at a capped rate of no more than eight state changes per second. Do not use if photosensitive; stop at any time.\nAim the camera at the centre of the screen. Keep the target visible, avoid reflections and hold still. The lower-left live-video inset is masked from the target."
-    private var captureSummary = "Decoder telemetry: waiting for decoded raster rows."
+    private var captureSummary = "Selected-output capture: waiting for completed raster frames."
     @Volatile private var generation: Pair<Long, Long>? = null
     private var rowsSeen = 0L
     private var synchronizedRows = 0L
@@ -375,7 +375,7 @@ internal class OpticalLatencyOverlay(
             append(metric("Full-frame change", full, fullObserved)).append('\n')
             append(metric("Paired first/full average", average, minOf(firstObserved, fullObserved))).append('\n')
             append(receivedPresentationSummary).append('\n')
-            append("Capture counts: output fields $outputFramesDetected; rejected output frames $rejectedOutputFrames; target transitions recorded $transitionsRecorded / rejected $transitionsRejected; valid first-change transitions $firstObserved; valid full-frame transitions $fullObserved; accepted measurement runs $completed.\n")
+            append("Capture counts: completed output frames/fields $outputFramesDetected; rejected output frames $rejectedOutputFrames; target transitions recorded $transitionsRecorded / rejected $transitionsRejected; valid first-change transitions $firstObserved; valid full-frame transitions $fullObserved; accepted measurement runs $completed.\n")
             append("Timestamp domains: target transitions use display presentation timestamps; receiver observations use the final selected-mode FrameSink callback timestamp. Source sample timestamps remain separate capture metadata.\n")
             if (rejectionReasons != null) {
                 append("Observation rejection reasons: ")
