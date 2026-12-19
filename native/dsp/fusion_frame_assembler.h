@@ -176,9 +176,11 @@ class FusionFieldAssembler {
       if (_diagnostics_enabled) {
         ++_diagnostics.rejected_rows;
         ++_diagnostics.row_order_rejections;
-        _diagnostics.last_reject_expected_row = _next_row;
-        _diagnostics.last_reject_received_row = result.picture_row;
-        _diagnostics.last_reject_output = result.output;
+        _diagnostics.last_gap_expected = _next_row;
+        _diagnostics.last_gap_received = result.picture_row;
+        _diagnostics.last_gap_previous_output = static_cast<int>(_last_output);
+        _diagnostics.last_gap_current_output = static_cast<int>(result.output);
+        _diagnostics.last_reject = 3;
       }
       return false;
     }
