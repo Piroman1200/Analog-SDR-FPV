@@ -12,7 +12,6 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
-#include <chrono>
 #include <cmath>
 #include <cstddef>
 #include <condition_variable>
@@ -67,14 +66,7 @@ struct FusionDecodeContext {
           // generation. Serialize publication with deactivate(): after it returns, this context
           // can no longer publish a frame from the old watch.
           std::lock_guard<std::mutex> lock(output_mutex);
-          if (active.load(std::memory_order_acquire)) {
-            sink(frame);
-            if (frame.finished()) {
-              assembled_frames.fetch_add(1, std::memory_order_relaxed);
-              last_assembled_frame_ns.store(static_cast<int64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(
-                  std::chrono::steady_clock::now().time_since_epoch()).count()), std::memory_order_relaxed);
-            }
-          }
+          if (active.load(std::memory_order_acquire)) sink(frame);
         }) {
     assembler.prepare(DecoderOpts{}.width);
     // Live Fusion can tolerate short decoder-worker scheduling bursts by repeating the
@@ -86,11 +78,6 @@ struct FusionDecodeContext {
     active.store(false, std::memory_order_release);
   }
   std::atomic<bool> active{true};
-  std::atomic<uint64_t> decoded_rows_a{0}, decoded_rows_b{0};
-  std::atomic<uint64_t> queued_rows_a{0}, queued_rows_b{0};
-  std::atomic<int64_t> last_line_a_ns{0}, last_line_b_ns{0};
-  std::atomic<uint64_t> assembled_frames{0};
-  std::atomic<int64_t> last_assembled_frame_ns{0};
   std::mutex output_mutex;
   fusion::FusionLineRuntime runtime;
   fusion::FusionFieldAssembler assembler;
@@ -273,12 +260,6 @@ public:
     fusion::FusionRuntimeDiagnostics diagnostics{};
     fusion::FusionAssemblerDiagnostics assembler{};
     uint64_t frame_gate_forwarded = 0, frame_gate_hidden = 0;
-    uint64_t decoder_rows_a = 0, decoder_rows_b = 0;
-    uint64_t queued_rows_a = 0, queued_rows_b = 0;
-    int64_t last_line_a_ns = 0, last_line_b_ns = 0;
-    uint64_t assembled_frames = 0;
-    int64_t last_assembled_frame_ns = 0;
-    uint64_t worker_budget_exhaustions = 0;
   };
   ComboStatus combine_status();
   // Debug switches (the app's "env" extra: KP_CONCEAL, KP_FAST_CPUS, KP_APP_GAIN and the decoder's helps,
@@ -603,7 +584,6 @@ private:
   ComboStatus _comb_status;  // under _m
   FusionStatus _fusion_status;  // published by the decode worker, read under _m
   int64_t _fusion_status_t_ms = 0;  // decode worker only
-  uint64_t _fusion_worker_budget_exhaustions = 0;  // fusion worker only
   // scan, and sweep
   Steps _steps;  // the retunes of the scan or of the sweep's pass, and the capture of the one under way
   ScanPlan _scan;  // the scan's plan, and its extra steps for signals its steps see cut by an edge
