@@ -5,32 +5,34 @@
 - The image periodically stutters/freezes, with reported intervals around 0.3–2 seconds.
 - Fusion no longer crashes in the latest observed build, but visual output remains unstable.
 
-**Expected behaviour**
-- Independent A/B telemetry without fabricated fallback values.
-- Continuous Fusion output.
-- Diagnostics that distinguish receiver starvation, decoder backlog, field-assembly loss, synchronization loss and render/presentation stalls.
+**Scope of this PR**
+- Restore truthful A/B contribution and independent quality telemetry.
+- Keep detailed diagnostics dormant outside an explicit diagnostic capture.
+- Expose bounded queue pressure, stage timings and field-assembly counters needed to localize a later captured stall.
+- Add deterministic PAL/NTSC queue-pressure and timestamp-recovery regression coverage.
 
-## Findings on PR #234 head
+This PR is a diagnostics and observability change. It does **not** claim to fix the reported periodic stutter; the actual device-side cause must be identified from a capture and addressed in a focused follow-up if the evidence points to a source defect.
+
+## Findings
 
 - Rolling A/B output contribution and independent A/B quality sample counters are implemented.
 - Detailed queue, decoder, Fusion and field-assembly telemetry is emitted only during explicit diagnostic capture.
-- Fusion line queues are fixed at 128 records per lane (`kFusionLineQueueCapacity` in `native/dsp/fusion_line_runtime.h`). At nominal PAL line cadence (625 lines × 25 fields/s = 15,625 line callbacks/s), this is approximately 8.2 ms of buffering per lane. A 0.3–2 s worker pause would correspond to roughly 4,700–31,250 incoming lines per lane if callbacks continue at line cadence. This is a capacity calculation, not a measured device event.
+- Fusion line queues are fixed at 128 records per lane (`kFusionLineQueueCapacity`). At nominal PAL line cadence (625 × 25 = 15,625 line callbacks/s), this is approximately 8.2 ms of buffering per lane. A 0.3–2 s worker pause would exceed this capacity by a wide margin if callbacks continue at line cadence; this is a capacity calculation, not a measured device event.
 - Capture telemetry exposes per-lane queue depth, high-water mark, overflow count and last overflow timestamp, plus decoder/Fusion/frame-output stage timings and field-assembler counters.
-- PR #235 separately fixes a shared renderer copy/damage-range defect consistent with stale or moving raster bands. It does not prove or resolve the 0.3–2 s Fusion worker/output stalls.
+- PR #235 separately fixes a shared renderer copy/damage-range defect consistent with stale or moving raster bands. It does not establish the cause of the periodic Fusion stalls.
 
-## Acceptance criteria
+## Acceptance criteria for this PR
 
-1. Keep A/B quality and contribution telemetry valid, independent and bounded.
-2. Keep comprehensive counters and stage timings on the explicit capture-only path.
-3. Identify the reported stall from deterministic replay or capture evidence before changing queue capacity or scheduling policy.
-4. Add deterministic regression coverage for worker scheduling pauses, queue pressure, timestamp discontinuities and recovery.
-5. Demonstrate stable replay/automated output; separate physical-device validation from CI claims.
+1. A/B output contribution and quality telemetry remain independent, bounded and truthful; unavailable samples are not fabricated.
+2. Comprehensive counters and stage timings remain on the explicit capture-only path.
+3. Deterministic regression coverage exercises 300 ms producer bursts at nominal PAL and NTSC line rates, fixed-capacity overflow accounting, same-generation timestamp regression rejection and clean generation/timestamp-epoch recovery.
+4. Native and Android CI pass on the exact final code head.
+5. The PR description distinguishes automated evidence from physical-device acceptance.
 
-## Current status
+## Validation and limitations
 
-- Telemetry implementation and regression coverage are present.
-- Duplicate Android diagnostic property declarations were fixed.
-- Native and Android GitHub Actions passed on `577f6176ae5b446cf27eb57410f6587584a13ff3`; these runs predate this documentation-only commit.
-- Current tests do not reproduce the reported 0.3–2 s stall at realistic line cadence.
-- No root-cause fix for that stall is claimed. Increasing the queue blindly would impose substantial memory cost because each queued record carries a full decoded row.
-- Keep this PR draft / not ready for review until deterministic stall reproduction and a scoped root-cause fix are complete, or the user explicitly accepts a telemetry-only scope.
+- Existing runtime tests cover source fallback, field-boundary recovery, clock acquisition, generation races, A/B attribution and a 30-minute mixed fusion/fallback soak.
+- Added deterministic PAL/NTSC producer-burst tests model a descheduled consumer while callbacks continue, verify the 128-record bound and exact overflow count, then verify queue recovery after a decoder-generation/timestamp-epoch change.
+- The burst test is a deterministic queue-level model, not an actual Android scheduler pause, IQ replay or measurement of the reported 0.3–2 s device stall.
+- No root-cause fix for that stall is claimed. Increasing queue capacity blindly would impose substantial memory cost because each queued record carries a full decoded row.
+- Physical receiver/tablet validation remains post-merge acceptance and is not represented as CI evidence.
