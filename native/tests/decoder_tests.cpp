@@ -146,6 +146,7 @@ static void optical_capture_counts_pal_and_ntsc_fields() {
   for (const Tv *tv : kBothTv) {
     const Signal signal = moving_stripes(0.31, *tv);
     int callbacks = 0, completed_fields = 0;
+    size_t rows = 0;
     PictureOpts picture;
     picture.strips = true;
     kp::OpticalLineCapture capture;
@@ -154,16 +155,21 @@ static void optical_capture_counts_pal_and_ntsc_fields() {
       ++callbacks;
       if (frame.finished()) ++completed_fields;
       capture.push_frame(frame);
+      // The production JNI consumer drains this bounded queue while the decoder is running.
+      // Drain synchronously here so this integration test measures row coverage, not the
+      // deliberate 4096-row overflow behaviour of a consumer that never polls.
+      kp::OpticalLineSample sample{};
+      while (capture.pop(sample)) ++rows;
     }, DecoderOpts{}, picture, {}, LineSinkIdentity{17, 29, true});
     feed(fe, signal);
     const int expected_rows = tv->std.window.lines;
     kp::OpticalLineSample sample{};
-    size_t rows = 0;
     while (capture.pop(sample)) ++rows;
     CHECK(callbacks > completed_fields * 4);  // the real decoder delivered multiple strips per field
     CHECK(completed_fields >= 8);
     CHECK(capture.frames_detected() == static_cast<uint64_t>(completed_fields));
     CHECK(capture.frames_rejected() == 0);
+    CHECK(capture.dropped() == 0);
     CHECK(rows == static_cast<size_t>(completed_fields) * static_cast<size_t>(expected_rows));
   }
 }
