@@ -308,8 +308,18 @@ internal class OpticalLatencyOverlay(
         val stats = result.optJSONObject("stats")
         val firstObserved = stats?.optInt("firstObservations") ?: 0
         val fullObserved = stats?.optInt("fullObservations") ?: 0
-        val outputFramesDetected = stats?.optInt("outputFramesDetected") ?: 0
-        val rejectedOutputFrames = stats?.optInt("rejectedOutputFrames") ?: 0
+        val outputFramesDetected = stats?.optLong("outputFramesDetected") ?: 0L
+        val rejectedOutputFrames = stats?.optLong("rejectedOutputFrames") ?: 0L
+        val frameCallbacks = stats?.optLong("frameCallbacks") ?: 0L
+        val frameStarts = stats?.optLong("frameStarts") ?: 0L
+        val frameContinuations = stats?.optLong("frameContinuations") ?: 0L
+        val rowsSubmitted = stats?.optLong("rowsSubmitted") ?: 0L
+        val rowsEnqueued = stats?.optLong("rowsEnqueued") ?: 0L
+        val incompleteFields = stats?.optLong("incompleteFields") ?: 0L
+        val geometryRejects = stats?.optLong("geometryRejects") ?: 0L
+        val identityRejects = stats?.optLong("identityRejects") ?: 0L
+        val continuationRejects = stats?.optLong("continuationRejects") ?: 0L
+        val queueRejects = stats?.optLong("queueRejects") ?: 0L
         val transitionsRecorded = stats?.optInt("transitionsRecorded") ?: 0
         val transitionsRejected = stats?.optInt("transitionsRejected") ?: 0
         val rejectionReasons = stats?.optJSONObject("rejectionReasons")
@@ -355,14 +365,11 @@ internal class OpticalLatencyOverlay(
             if ((stats?.optInt("transitionsRecorded") ?: 0) < 2) add("fewer than two valid display presentation timestamps were recorded")
             if ((stats?.optInt("transitionsRejected") ?: 0) > 0) add("one or more presentation timestamps were rejected (ordering or timestamp-source mismatch)")
             if ((stats?.optInt("invalidatedRuns") ?: 0) > 0) add("the video source or decoder restarted during the run")
-            val frameCallbacks = stats?.optLong("frameCallbacks") ?: 0L
-            val completedFields = stats?.optLong("outputFramesDetected") ?: 0L
-            val rowsEnqueued = stats?.optLong("rowsEnqueued") ?: 0L
             if (frameCallbacks == 0L) add("no final selected-output FrameSink callbacks reached optical capture")
-            else if (completedFields == 0L) add("FrameSink callbacks arrived, but no complete output field was delivered")
-            else if (completedFields == 1L) add("only one complete output field was delivered; check frame-start/continuation/rejection counters")
+            else if (outputFramesDetected == 0L) add("FrameSink callbacks arrived, but no complete output field was delivered")
+            else if (outputFramesDetected == 1L) add("only one complete output field was delivered; check frame-start/continuation/rejection counters")
             if (frameCallbacks > 0L && rowsEnqueued == 0L) add("FrameSink callbacks arrived but no raster rows entered the optical queue")
-            if ((stats?.optLong("incompleteFields") ?: 0L) > 0L) add("${stats?.optLong("incompleteFields")} output fields were interrupted before completion")
+            if (incompleteFields > 0L) add("$incompleteFields output fields were interrupted before completion")
             if ((stats?.optLong("lineQueueDrops") ?: 0L) > 0L) add("decoder telemetry dropped ${stats?.optLong("lineQueueDrops")} rows; repeat the test with lower device load")
             if (first?.optBoolean("valid") != true && firstObserved < 16) add("first-change path timed $firstObserved/16 transitions")
             if (full?.optBoolean("valid") != true && fullObserved < 16) add("full-frame path timed $fullObserved/16 transitions")
