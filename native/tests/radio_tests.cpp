@@ -1479,7 +1479,7 @@ static void diagnostic_raw_capture_uses_sequence_timeline_not_callback_jitter() 
   CHECK(jittered == first + bank_duration_ns);
   timeline.commit(3, 101, bank_samples, sample_rate, jittered);
 
-  // A real sequence hole advances the sample timeline over the missing banks.
+  // A real sequence hole re-anchors because the missing banks' lengths are unknown.
   const int64_t after_gap = timeline.normalize_first_sample_ns(
       1'300'000, 3, 104, bank_samples, sample_rate, contiguous);
   CHECK(!contiguous);
@@ -1545,8 +1545,8 @@ static void live_decoder_bank_timestamps_ignore_usb_callback_jitter() {
   CHECK(contiguous);
   CHECK(third_last == third_expected_last);
 
-  // A sequence hole advances over the missing bank intervals and remains
-  // distinguishable from a contiguous bank so the decoder's existing gap path runs.
+  // A sequence hole re-anchors from the adapter estimate and remains distinguishable
+  // from a contiguous bank so the decoder's existing gap path runs.
   const int64_t after_gap_observed = third_last +
       static_cast<int64_t>(2 * short_bank_samples + bank_samples) * sample_period_ns + 90'000;
   const int64_t after_gap = normalize_bank_last_sample_ns(
