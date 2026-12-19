@@ -301,7 +301,7 @@ class FusionLinePairer {
         return FusionPairStatus::DroppedSkew;
       }
       if (a->pal != b->pal || a->field_parity != b->field_parity ||
-          a->picture_row != b->picture_row || a->pal_v_switched != b->pal_v_switched ||
+          a->picture_row != b->picture_row ||
           a->width != b->width) {
         // When both heads are in the same video standard/parity/width and their calibrated
         // source times are still within the pairing window, a small row-index mismatch is
