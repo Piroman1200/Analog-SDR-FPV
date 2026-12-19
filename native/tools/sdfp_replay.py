@@ -216,8 +216,9 @@ def main() -> int:
                 required_stats = {
                     "completed_fields", "complete_row_fields", "frame_callbacks",
                     "rejected_frames", "queue_drops", "push_rejects_a", "push_rejects_b",
-                    "fused_rows", "lost_rows", "assembler_rejected_rows",
-                    "field_start_rejections", "row_order_rejections",
+                    "fused_rows", "lost_rows", "assembler_accepted_rows",
+                    "assembler_rejected_rows", "assembler_completed_fields",
+                    "frame_gate_forwarded", "field_start_rejections", "row_order_rejections",
                     "assembler_aborted_fields", "large_forward_gaps",
                     "input_a_gaps", "input_b_gaps",
                 }
@@ -240,9 +241,11 @@ def main() -> int:
                     and int(input_gap_match.group(4)) == 0
                     and all(stats[key] == 0 for key in integrity_keys)
                     and stats["fused_rows"] > 0
-                    and stats["frame_callbacks"] > 0
+                    and stats["assembler_accepted_rows"] > 0
                     and stats["completed_fields"] < 15
                     and stats["complete_row_fields"] == stats["completed_fields"]
+                    and stats["assembler_completed_fields"] == stats["completed_fields"]
+                    and stats["frame_callbacks"] == stats["frame_gate_forwarded"]
                 )
                 if not clean_short_capture:
                     raise RuntimeError(
