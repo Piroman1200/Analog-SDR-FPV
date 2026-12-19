@@ -257,7 +257,8 @@ int main(int argc, char **argv) {
   const RowGapStats input_b_gaps = row_gap_stats(line_meta_b);
 
   uint64_t input_time_pairs = 0, input_identity_pairs = 0, input_row_mismatch = 0;
-  uint64_t input_parity_mismatch = 0, input_hsync_both = 0, input_holdover_both = 0;
+  uint64_t input_parity_mismatch = 0, input_pal_v_mismatch = 0;
+  uint64_t input_hsync_both = 0, input_holdover_both = 0;
   uint64_t input_samples_both = 0;
   double input_max_skew_us = 0.0;
   int input_min_row_delta = 0, input_max_row_delta = 0;
@@ -270,9 +271,10 @@ int main(int argc, char **argv) {
       ++input_time_pairs;
       input_max_skew_us = std::max(input_max_skew_us, std::abs(skew) * 1e6);
       if (ma.width == mb.width && ma.pal == mb.pal && ma.parity == mb.parity &&
-          ma.row == mb.row && ma.pal_v_switched == mb.pal_v_switched) ++input_identity_pairs;
+          ma.row == mb.row) ++input_identity_pairs;
       if (ma.row != mb.row) ++input_row_mismatch;
       if (ma.parity != mb.parity) ++input_parity_mismatch;
+      if (ma.pal_v_switched != mb.pal_v_switched) ++input_pal_v_mismatch;
       if (ma.hsync_locked && mb.hsync_locked) ++input_hsync_both;
       if (!ma.holdover && !mb.holdover) ++input_holdover_both;
       if (ma.samples_valid && mb.samples_valid) ++input_samples_both;
@@ -306,7 +308,7 @@ int main(int argc, char **argv) {
       "input_generation_changes_mid_field=%llu decoder_generation_changes_mid_field=%llu "
       "field_sequence_changes_mid_field=%llu input_meta_a=%llu input_meta_b=%llu "
       "input_time_pairs=%llu input_identity_pairs=%llu input_row_mismatch=%llu "
-      "input_parity_mismatch=%llu input_hsync_both=%llu input_holdover_both=%llu "
+      "input_parity_mismatch=%llu input_pal_v_mismatch=%llu input_hsync_both=%llu input_holdover_both=%llu "
       "input_samples_both=%llu input_a_hsync=%llu input_b_hsync=%llu "
        "input_a_holdover=%llu input_b_holdover=%llu input_a_samples=%llu input_b_samples=%llu "
        "input_a_gaps=%llu/%llu max=%d resets=%llu seq_changes=%llu epoch_changes=%llu "
@@ -355,6 +357,7 @@ int main(int argc, char **argv) {
       static_cast<unsigned long long>(input_identity_pairs),
       static_cast<unsigned long long>(input_row_mismatch),
       static_cast<unsigned long long>(input_parity_mismatch),
+      static_cast<unsigned long long>(input_pal_v_mismatch),
       static_cast<unsigned long long>(input_hsync_both),
       static_cast<unsigned long long>(input_holdover_both),
       static_cast<unsigned long long>(input_samples_both),
