@@ -106,7 +106,7 @@ def replay(kp_replay: pathlib.Path, recording: pathlib.Path, sample_rate: float,
             )
         stderr = result.stderr.decode(errors='replace')
         match = re.search(
-            r"optical_capture fields=(\d+) rejected=(\\d+) rows=(\\d+) drops=(\\d+) standard=(\\S+)",
+            r"optical_capture fields=(\d+) rejected=(\d+) rows=(\d+) drops=(\d+) standard=(\S+)",
             stderr,
         )
         if not match:
