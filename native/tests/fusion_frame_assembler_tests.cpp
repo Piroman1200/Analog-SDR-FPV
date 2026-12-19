@@ -90,17 +90,25 @@ bool source_switches_keep_one_logical_field_contiguous() {
   assembler.prepare(4);
   std::array<uint32_t, 4> pixels{};
   int calls = 0;
-  kp::FrameSink sink = [&](const kp::Frame &) { ++calls; };
+  std::vector<int> output_parities;
+  kp::FrameSink sink = [&](const kp::Frame &frame) {
+    ++calls;
+    output_parities.push_back(frame.field_parity);
+  };
 
   for (int i = 0; i < 242; ++i) {
     auto r = row(i, false, (i & 1) ? 501 : 101);
-    // These are intentionally different: A and B own independent field counters and
-    // decoder generations, but their matching row/parity belongs to one output field.
+    // These are intentionally different: A and B own independent field counters,
+    // decoder generations and local parity. Matching row order belongs to one output field.
     r.decoder_generation = (i & 1) ? 202 : 102;
+    r.field_parity = (i & 1) ? 1 : 0;
     pixels.fill(0xff000000u | static_cast<uint32_t>(i + 1));
     if (!check(assembler.push(r, std::span<const uint32_t>(pixels), sink), "accept row across A/B source switch")) return false;
   }
   if (!check(calls == 8, "source-local identity changes do not tear a field")) return false;
+  if (!check(std::all_of(output_parities.begin(), output_parities.end(),
+                         [](int parity) { return parity == 0; }),
+             "the output field retains parity from its first strip across A/B switches")) return false;
 
   auto next = row(0, false, 777);
   next.field_parity = 1;
