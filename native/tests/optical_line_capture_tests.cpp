@@ -257,8 +257,10 @@ bool keeps_one_output_field_across_a_b_decoder_switch() {
   std::vector<uint32_t> pixels(64u * 64u, 0xff303030u);
   const kp::Frame a{reinterpret_cast<const uint8_t *>(pixels.data()), 64, 64, 0, 32,
                     {1.0, 1.02}, 10, 0, 7, 101, true};
+  // The replacement decoder's local parity can differ. The final output field identity
+  // remains anchored to the first strip; source-local parity must not split that field.
   const kp::Frame b{reinterpret_cast<const uint8_t *>(pixels.data()), 64, 64, 32, 64,
-                    {1.02, 1.04}, 2, 0, 7, 202, true};
+                    {1.02, 1.04}, 2, 1, 7, 202, true};
   if (!check(capture.push_frame(a), "capture first strip from decoder A")) return false;
   if (!check(capture.push_frame(b), "continue same output field from decoder B")) return false;
   kp::OpticalLineSample sample;
