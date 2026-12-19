@@ -10,15 +10,17 @@
 - Explanatory copy remains readable and does not force the action row into an unstable layout.
 
 **Implementation**
-- `MenuView.kt`: both actions use equal weighted widths, matching 44 dp heights, centered single-line labels, matching padding and an 80 dp minimum width.
+- `MenuView.kt`: the action group has a stable 176 dp width; both actions use equal weighted widths, matching 44 dp heights, centered single-line labels and an 80 dp minimum width.
+- Labels auto-size down to 11 sp instead of ellipsizing, so `24 MiB` is not intentionally shortened at large font scales.
 - Capture callbacks and capture modes are unchanged.
 - The diagnostic description is shortened without changing the meaning of either capture mode.
 
 **Acceptance criteria**
-1. [x] Both labels are configured as single-line text.
+1. [x] Both labels are configured as single-line text and use bounded auto-sizing rather than ellipsizing.
 2. [x] Buttons have matching sizing, padding and touch-target height.
-3. [ ] Verify no clipping, overlap or layout shift in portrait/landscape on supported devices.
-4. [ ] Add or update UI/layout tests where available; record manual device checks separately.
+3. [x] The capture label is not ellipsized; the group reserves a fixed width and text can shrink to 11 sp.
+4. [ ] Verify no clipping, overlap or layout shift in portrait/landscape on supported devices.
+5. [ ] Add or update UI/layout tests where available; record manual device checks separately.
 
 **Status**
 Implementation is committed in PR #232. Automated checks on the final head and physical-device layout verification remain pending.
