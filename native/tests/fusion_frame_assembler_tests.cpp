@@ -313,21 +313,26 @@ bool backwards_source_timestamps_keep_video_but_invalidate_timing() {
 bool full_frame_mode_waits_for_complete_field() {
   kp::fusion::FusionFieldAssembler assembler;
   assembler.prepare(4);
+  assembler.set_output_generation(9);
   std::array<uint32_t, 4> pixels{0xff010203u, 0xff040506u, 0xff070809u, 0xff0a0b0cu};
   int calls = 0, y0 = -1, y1 = -1;
   kp::LineTimes times{};
+  bool identity_ok = false;
   kp::FrameSink sink = [&](const kp::Frame &f) {
     ++calls;
     y0 = f.y0;
     y1 = f.y1;
     times = f.times;
+    identity_ok = f.identity_valid && f.field_sequence == 1 && f.field_parity == 0 &&
+                  f.input_stream_generation == 2 && f.decoder_instance_generation == 9;
   };
   for (int i = 0; i < 241; ++i) {
     if (!check(assembler.push(row(i), std::span<const uint32_t>(pixels), sink, false), "accept row in full-frame mode")) return false;
     if (!check(calls == 0, "do not publish partial field in full-frame mode")) return false;
   }
   if (!check(assembler.push(row(241), std::span<const uint32_t>(pixels), sink, false), "complete full field")) return false;
-  return check(calls == 1 && y0 == 0 && y1 == 484 &&
+  return check(identity_ok, "full-frame Fusion output preserves stable output identity") &&
+         check(calls == 1 && y0 == 0 && y1 == 484 &&
                std::abs(times.t_first - 1.0) < 1e-12 &&
                std::abs(times.t_last - (1.0 + 241 * 0.000064)) < 1e-9,
                "publish one complete frame with first/last row timestamps");
