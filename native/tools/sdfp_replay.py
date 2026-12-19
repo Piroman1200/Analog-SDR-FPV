@@ -195,8 +195,9 @@ def validate_fusion_exit_code(returncode: int, *, context: str, log: str) -> boo
     return returncode == 4
 
 
-def validate_fusion_stats(log: str, *, minimum_fields: int, context: str) -> dict[str, int]:
-    """Validate Fusion output independently of the replay executable's exit status."""
+def validate_fusion_stats(log: str, *, minimum_fields: int, context: str,
+                          require_output: bool = True) -> dict[str, int]:
+    """Validate Fusion replay integrity; optionally allow a short uncalibrated source capture."""
     stats, match = parse_fusion_stats(log)
     required = {
         "completed_fields", "complete_row_fields", "frame_callbacks",
@@ -235,8 +236,14 @@ def validate_fusion_stats(log: str, *, minimum_fields: int, context: str) -> dic
     if bad:
         raise RuntimeError(f"{context}: Fusion replay integrity counters are nonzero {bad}: {log[-5000:]}")
 
-    if stats["fused_rows"] <= 0 or stats["assembler_accepted_rows"] <= 0:
-        raise RuntimeError(f"{context}: Fusion did not deliver accepted rows: {log[-5000:]}")
+    if stats["input_pal_v_mismatch"] > 1:
+        raise RuntimeError(
+            f"{context}: {stats['input_pal_v_mismatch']} paired rows disagree on PAL V-switch state"
+        )
+    if stats["assembler_accepted_rows"] <= 0:
+        raise RuntimeError(f"{context}: Fusion did not deliver any assembler-accepted rows: {log[-5000:]}")
+    if require_output and stats["fused_rows"] <= 0:
+        raise RuntimeError(f"{context}: Fusion did not produce any fused rows: {log[-5000:]}")
     if stats["input_time_pairs"] < 100:
         raise RuntimeError(
             f"{context}: only {stats['input_time_pairs']} time-paired decoder rows; "
@@ -301,7 +308,8 @@ def main() -> int:
                 result.returncode, context="original recorded capture", log=fusion_log
             )
             stats = validate_fusion_stats(
-                fusion_log, minimum_fields=0, context="original recorded capture"
+                fusion_log, minimum_fields=0, context="original recorded capture",
+                require_output=not short_capture,
             )
             if not short_capture:
                 if stats["completed_fields"] < 15:
