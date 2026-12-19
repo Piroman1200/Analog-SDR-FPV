@@ -2062,6 +2062,7 @@ void Radio::fusion_loop() {
       const bool context_changed = work.context != current;
       if (context_changed) {
         pending_audio_source = -1;
+        _fusion_worker_budget_exhaustions = 0;
         if (current) current->assembler.reset();
         current = work.context;
         if (current) {
