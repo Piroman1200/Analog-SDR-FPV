@@ -110,9 +110,9 @@ interface Engine {
     fun diagnosticSequenceGaps(): Long = 0L
     /** What the radio says of itself, as JSON: [RadioStatus.parse] reads it. */
     fun status(): String
-    /** Enable bounded decoder-line telemetry only while the optical diagnostic is running. */
+    /** Enable bounded final-output raster telemetry only while the optical diagnostic is running. */
     fun setOpticalCapture(enabled: Boolean) {}
-    /** Drain compact decoded-line and target frame-commit telemetry. */
+    /** Drain compact selected-output raster and target frame-commit telemetry. */
     fun opticalLines(maxRows: Int = 64): String = "{}"
     /** Record target-state request, vsync and presentation timestamps with the selected provider. */
     fun recordOpticalFrameCommit(white: Boolean, requestTimeNs: Long, frameTimeNs: Long, presentationTimeNs: Long, presentFence: Boolean) {}
