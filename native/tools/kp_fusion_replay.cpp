@@ -248,7 +248,11 @@ int main(int argc, char **argv) {
        "assembler_completed_fields=%llu assembler_aborted_fields=%llu frame_gate_forwarded=%llu frame_gate_hidden=%llu "
       "early_row_zero_restarts=%llu backwards_rows=%llu parity_changes_mid_field=%llu "
       "input_generation_changes_mid_field=%llu decoder_generation_changes_mid_field=%llu "
-      "field_sequence_changes_mid_field=%llu standard=%s size=%dx%d\n",
+      "field_sequence_changes_mid_field=%llu input_meta_a=%llu input_meta_b=%llu "
+      "input_time_pairs=%llu input_identity_pairs=%llu input_row_mismatch=%llu "
+      "input_parity_mismatch=%llu input_hsync_both=%llu input_holdover_both=%llu "
+      "input_samples_both=%llu input_max_skew_us=%.2f input_row_delta=%d..%d "
+      "standard=%s size=%dx%d\n",
       done, fs, offset / 1000.0,
       static_cast<unsigned long long>(frame_callbacks),
       static_cast<unsigned long long>(optical.frames_detected()),
@@ -282,6 +286,16 @@ int main(int argc, char **argv) {
       static_cast<unsigned long long>(input_generation_changes_mid_field),
       static_cast<unsigned long long>(decoder_generation_changes_mid_field),
       static_cast<unsigned long long>(field_sequence_changes_mid_field),
+      static_cast<unsigned long long>(line_meta_a.size()),
+      static_cast<unsigned long long>(line_meta_b.size()),
+      static_cast<unsigned long long>(input_time_pairs),
+      static_cast<unsigned long long>(input_identity_pairs),
+      static_cast<unsigned long long>(input_row_mismatch),
+      static_cast<unsigned long long>(input_parity_mismatch),
+      static_cast<unsigned long long>(input_hsync_both),
+      static_cast<unsigned long long>(input_holdover_both),
+      static_cast<unsigned long long>(input_samples_both),
+      input_max_skew_us, input_min_row_delta, input_max_row_delta,
       frame_height == 576 ? "PAL" : frame_height == 484 ? "NTSC" : "unknown",
       frame_width, frame_height);
 
