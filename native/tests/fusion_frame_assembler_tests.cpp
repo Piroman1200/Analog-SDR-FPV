@@ -33,11 +33,15 @@ kp::fusion::FusionRuntimeResult row(int index, bool pal = false, uint64_t sequen
 bool field_strips_match_decoder_batching_and_timestamps() {
   kp::fusion::FusionFieldAssembler assembler;
   assembler.prepare(4);
+  assembler.set_output_generation(9);
   std::array<uint32_t, 4> pixels{};
+  bool identity_ok = true;
   std::vector<int> y0, y1;
   std::vector<kp::LineTimes> times;
   std::vector<std::vector<uint32_t>> snapshots;
   kp::FrameSink sink = [&](const kp::Frame &f) {
+    identity_ok = identity_ok && f.identity_valid && f.field_sequence == 1 && f.field_parity == 0 &&
+                  f.input_stream_generation == 2 && f.decoder_instance_generation == 9;
     y0.push_back(f.y0);
     y1.push_back(f.y1);
     times.push_back(f.times);
@@ -75,7 +79,8 @@ bool field_strips_match_decoder_batching_and_timestamps() {
   const auto &diag = assembler.diagnostics();
   if (!check(y0.size() == 8 && assembler.next_row() == 242,
              "NTSC field emits eight strips rather than one callback per row")) return false;
-  return check(diag.accepted_rows == 242 && diag.published_batches == 8 &&
+  return check(identity_ok, "assembled output preserves stable output-field identity across strips") &&
+         check(diag.accepted_rows == 242 && diag.published_batches == 8 &&
                diag.completed_fields == 1 && diag.rejected_rows == 0,
                "assembly diagnostics count accepted rows, published strips and completed fields");
 }
