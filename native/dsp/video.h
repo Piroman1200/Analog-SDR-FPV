@@ -37,6 +37,11 @@ struct Frame {
   int width, height;    // DecoderOpts::width x PictureWindow::frame_lines(): 720 x 484 (NTSC) / 720 x 576 (PAL)
   int y0, y1;           // the lines that are new with this frame ...
   LineTimes times{};    // ... and when they were taken
+  // Identity of the output field, assigned by the decoder / Fusion assembler.
+  uint64_t field_sequence = 0;
+  int field_parity = -1;
+  uint64_t input_stream_generation = 0, decoder_instance_generation = 0;
+  bool identity_valid = false;
   bool finished() const { return y1 >= height; }
 };
 using FrameSink = std::function<void(const Frame &)>;
