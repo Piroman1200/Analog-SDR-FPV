@@ -189,7 +189,9 @@ int main(int argc, char **argv) {
        "mismatch_rejections=%llu invalid_clock_rejections=%llu assembler_accepted_rows=%llu "
       "assembler_rejected_rows=%llu field_start_rejections=%llu row_order_rejections=%llu "
        "assembler_completed_fields=%llu assembler_aborted_fields=%llu frame_gate_forwarded=%llu frame_gate_hidden=%llu "
-      "standard=%s size=%dx%d\n",
+      "early_row_zero_restarts=%llu backwards_rows=%llu parity_changes_mid_field=%llu "
+      "input_generation_changes_mid_field=%llu decoder_generation_changes_mid_field=%llu "
+      "field_sequence_changes_mid_field=%llu standard=%s size=%dx%d\n",
       done, fs, offset / 1000.0,
       static_cast<unsigned long long>(frame_callbacks),
       static_cast<unsigned long long>(optical.frames_detected()),
@@ -217,6 +219,12 @@ int main(int argc, char **argv) {
       static_cast<unsigned long long>(assembler_stats.aborted_fields),
       static_cast<unsigned long long>(frame_gate.forwarded()),
       static_cast<unsigned long long>(frame_gate.hidden()),
+      static_cast<unsigned long long>(early_row_zero_restarts),
+      static_cast<unsigned long long>(backwards_rows),
+      static_cast<unsigned long long>(parity_changes_mid_field),
+      static_cast<unsigned long long>(input_generation_changes_mid_field),
+      static_cast<unsigned long long>(decoder_generation_changes_mid_field),
+      static_cast<unsigned long long>(field_sequence_changes_mid_field),
       frame_height == 576 ? "PAL" : frame_height == 484 ? "NTSC" : "unknown",
       frame_width, frame_height);
 
