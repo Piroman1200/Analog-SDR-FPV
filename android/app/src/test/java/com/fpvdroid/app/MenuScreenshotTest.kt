@@ -431,6 +431,38 @@ class MenuScreenshotTest {
         }
     }
 
+    /** Capture labels remain complete on a narrow phone at an enlarged accessibility font scale. */
+    @Test
+    @Config(qualifiers = "w732dp-h360dp-land-xhdpi")
+    fun diagnosticCaptureLabelsDoNotEllipsizeAtLargeFontScale() {
+        val activity = Robolectric.buildActivity(Activity::class.java).setup().get()
+        val configuration = android.content.res.Configuration(activity.resources.configuration).apply {
+            fontScale = 1.5f
+        }
+        @Suppress("DEPRECATION")
+        activity.resources.updateConfiguration(configuration, activity.resources.displayMetrics)
+
+        val settings = Settings(activity.getSharedPreferences("diagnostic-label-fit", Context.MODE_PRIVATE))
+        val menu = MenuView(activity, settings, Quiet())
+        activity.setContentView(menu)
+        menu.showTab(Tab.SIGNAL, animate = false)
+        layout(menu, 1464, 720)
+        shadowOf(Looper.getMainLooper()).idle()
+        layout(menu, 1464, 720)
+
+        fun findLabel(view: View): android.widget.TextView? {
+            if (view is android.widget.TextView && view.text.toString() == "24 MiB") return view
+            if (view is ViewGroup) for (i in 0 until view.childCount) findLabel(view.getChildAt(i))?.let { return it }
+            return null
+        }
+
+        val label = findLabel(menu) ?: throw AssertionError("diagnostic capture size label is present")
+        assertEquals("capture size is not ellipsized", null, label.ellipsize)
+        assertEquals("capture size remains single-line", 1, label.maxLines)
+        assertTrue("full 24 MiB label fits at font scale 1.5: measured=${label.paint.measureText(label.text)}, available=${label.width - label.paddingLeft - label.paddingRight}",
+            label.paint.measureText(label.text) <= label.width - label.paddingLeft - label.paddingRight)
+    }
+
     /** Narrower still: the same screen with a camera cutout taking 68 dp of its width. */
     @Test @Config(qualifiers = "w732dp-h360dp-land-xhdpi")
     fun narrowView() = shoot("narrow_view", Tab.VIEW, MenuState(
