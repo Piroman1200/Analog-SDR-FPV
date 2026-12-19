@@ -2,44 +2,36 @@
 
 **Observed behaviour**
 - The top rows of the video image visibly move/wobble vertically.
-- This occurs in all diversity modes: Off, Best, Combine and Fusion.
-- Since it reproduces without Fusion, the defect is in a shared video timing/synchronization/rendering path or a common upstream dependency, not solely Fusion.
-- Vsync changes the symptom but has been reported to result in no visible video in one configuration.
+- The symptom has been reported in Off, Best, Combine and Fusion, so a Fusion-only workaround is not appropriate.
+- Vsync changes the symptom; one reported configuration produced no visible video.
 
 **Expected behaviour**
-- Stable, evenly spaced raster rows and stable vertical position in every mode.
-- Vsync on presents complete coherent frames; Vsync off may reduce latency but must not introduce vertical displacement or undocumented row tearing.
-- Mode changes do not alter common raster geometry or vertical origin.
+- Stable, evenly spaced raster rows and stable vertical position in every diversity mode.
+- Partial-strip updates must not leave stale rows in the displayed texture.
+- Vsync and non-Vsync presentation must preserve the same raster contents.
 
-**Investigation starting points**
-- Common analog decoder line/field timing and PAL/NTSC field assembly.
-- `native/render/video_renderer.cpp` and `native/render/screen.h` presentation path.
-- Front-buffer / band rendering and Vsync handling.
-- Compare all four modes using the same captured input.
-
-**Acceptance criteria**
-1. Reproduce the wobble from a deterministic capture/replay fixture.
-2. Identify the first stage where row/field timing or vertical origin changes.
-3. Fix shared timing/assembly/rendering rather than adding a Fusion-only workaround.
-4. Add regression coverage for row ordering, field boundaries and Vsync/band presentation.
-5. Verify all four modes with identical input; report hardware testing separately.
-
-**Root cause identified**
-
-`Screen::take_picture()` swaps the complete `_pending` and `_last` buffers when the accumulated dirty range covers the full raster. This intentionally leaves `_pending` one full frame behind. On the next callback, `Screen::post()` restores `_pending` by copying the decoder's complete backing raster, even when that callback is only a strip. However, the old code marked only `f.y0..f.y1` dirty. The GPU therefore uploaded only that strip while the rest of the texture remained from the previous frame. This creates stale raster bands and can present as moving/wobbling rows; the path is shared by all diversity modes.
+**Investigation**
+- Inspected the shared Android presentation path in `native/render/screen.h`.
+- `Screen::take_picture()` swaps the complete `_pending` and `_last` buffers when the accumulated dirty range covers the full raster. This leaves `_pending` one frame behind.
+- The next `Screen::post()` receives the decoder's complete backing raster, even when the callback describes only a strip. The old code restored the full raster into `_pending` but marked only `f.y0..f.y1` dirty. Consequently, the GPU upload refreshed only that strip while other texture rows remained from the previous frame.
+- This is a concrete shared renderer defect consistent with stale/moving bands. It is not yet proven to be the only cause of the reported on-device wobble.
 
 **Implementation**
+- `native/render/frame_damage.h`: shared `update_frame_buffer()` operation couples the rows copied with the rows marked dirty.
+- `native/render/screen.h`: `Screen::post()` uses that operation. A restore after the buffer swap copies the complete raster and marks the complete raster dirty; ordinary strip callbacks retain narrow copy/damage ranges.
+- `native/tests/screen_tests.cpp`: tests actual destination bytes and returned copy/damage ranges for full restoration and ordinary strip accumulation. The production post path and host regression test call the same helper.
+- The test covers the production copy/damage decision, not EGL upload, row/field assembly, Vsync scheduling or physical display presentation.
 
-- The post path now records the entire raster as dirty whenever it restores a buffer after the swap.
-- Ordinary strip callbacks still accumulate only their changed row range.
-- The copy-and-damage decision is factored into `update_frame_buffer()` in `native/render/frame_damage.h`; both Android `Screen::post()` and host tests call this exact operation.
-- Host regression tests verify that a strip callback after a buffer swap restores every row from the decoder's full backing raster and marks the full raster dirty, while ordinary strips copy and mark only their own rows.
-- These tests cover the copy/damage seam, not EGL upload, row/field assembly, Vsync scheduling or on-device presentation.
+**Software acceptance / validation**
+- Host screen regression is part of the existing `kp_screen_tests` CTest target.
+- Exact-head commit: `24fb2331fcde0a234f94dd7275a7863ea897a2a6`.
+- Native CMake/CTest and ASan/UBSan workflows passed on that exact head.
+- Android unit tests/debug APK, APK packaging, LGPL runtime substitution, Kestrel include-closure and reproducible source-bundle checks passed on that exact head.
+- Synthetic PAL/NTSC IQ replay passed on that exact head.
 
-**Validation**
+**Remaining device acceptance**
+- Compare Off, Best, Combine and Fusion with Vsync enabled and disabled using identical receiver input.
+- Verify row ordering, field boundaries, band presentation and vertical stability on the target device.
+- Record whether the original top-row wobble is resolved. No physical-device result is claimed by the host tests.
 
-- Host screen regression coverage is included in the existing `kp_screen_tests` target.
-- Exact-head native CI and Android build for the integration seam are pending.
-- Physical comparison in Off, Best, Combine and Fusion remains required.
-
-**Status:** implementation committed; awaiting exact-head CI and device verification.
+**Status:** software fix implemented and exact-head CI green; ready for independent review. Device symptom confirmation remains outstanding.
