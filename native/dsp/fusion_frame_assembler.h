@@ -143,6 +143,10 @@ class FusionFieldAssembler {
       _next_row = 0;
       _part_y = 0;
       _last_source_time = 0;
+      _field_start_time = result.source_time_seconds;
+      _field_start_time_valid = std::isfinite(result.source_time_seconds);
+      _field_sequence = result.field_sequence;
+      _decoder_generation = result.decoder_generation;
       _timing_valid = true;
       _strips = strips;
       _smooth_lines = smooth_lines;
@@ -280,6 +284,10 @@ class FusionFieldAssembler {
     if (_diagnostics_enabled) _diagnostics.active_rows = 0;
     _part_y = 0;
     _last_source_time = 0;
+    _field_start_time = 0;
+    _field_start_time_valid = false;
+    _field_sequence = 0;
+    _decoder_generation = 0;
     _timing_valid = true;
   }
   int next_row() const noexcept { return _next_row; }
@@ -391,8 +399,10 @@ class FusionFieldAssembler {
   bool _prepared = false;
   bool _pal = false, _active = false, _strips = true, _smooth_lines = false;
   bool _timing_valid = true, _require_row_zero = false;
-  double _last_source_time = 0;
+  double _last_source_time = 0, _field_start_time = 0;
+  uint64_t _field_sequence = 0, _decoder_generation = 0;
   uint64_t _input_generation = 0, _output_field_sequence = 0, _output_generation = 0;
+  bool _field_start_time_valid = false;
   int _max_gap_rows = 3;
   FusionRuntimeOutput _last_output = FusionRuntimeOutput::None;
   FusionAssemblerDiagnostics _diagnostics{};
