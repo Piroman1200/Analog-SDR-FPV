@@ -183,10 +183,18 @@ int main(int argc, char **argv) {
       static_cast<unsigned long long>(runtime_stats.lost_rows),
       static_cast<unsigned long long>(runtime_stats.clock_observations),
       static_cast<unsigned long long>(runtime_stats.clock_rejections),
+      static_cast<unsigned long long>(runtime_stats.pair_rejections),
+      static_cast<unsigned long long>(runtime_stats.skew_rejections),
+      static_cast<unsigned long long>(runtime_stats.mismatch_rejections),
+      static_cast<unsigned long long>(runtime_stats.invalid_clock_rejections),
       static_cast<unsigned long long>(assembler_stats.accepted_rows),
       static_cast<unsigned long long>(assembler_stats.rejected_rows),
+      static_cast<unsigned long long>(assembler_stats.field_start_rejections),
+      static_cast<unsigned long long>(assembler_stats.row_order_rejections),
       static_cast<unsigned long long>(assembler_stats.completed_fields),
       static_cast<unsigned long long>(assembler_stats.aborted_fields),
+      static_cast<unsigned long long>(frame_gate.forwarded()),
+      static_cast<unsigned long long>(frame_gate.hidden()),
       frame_height == 576 ? "PAL" : frame_height == 484 ? "NTSC" : "unknown",
       frame_width, frame_height);
 
