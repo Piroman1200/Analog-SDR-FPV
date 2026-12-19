@@ -12,6 +12,7 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <chrono>
 #include <cmath>
 #include <cstddef>
 #include <condition_variable>
@@ -70,7 +71,8 @@ struct FusionDecodeContext {
             sink(frame);
             if (frame.finished()) {
               assembled_frames.fetch_add(1, std::memory_order_relaxed);
-              last_assembled_frame_ns.store(steady_now_ns(), std::memory_order_relaxed);
+              last_assembled_frame_ns.store(static_cast<int64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(
+                  std::chrono::steady_clock::now().time_since_epoch()).count()), std::memory_order_relaxed);
             }
           }
         }) {
