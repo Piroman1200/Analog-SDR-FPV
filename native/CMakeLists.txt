@@ -124,6 +124,15 @@ if(NOT ANDROID)
     file(GENERATE OUTPUT ${entries} CONTENT "kp_case_entries(${name} \"$<TARGET_FILE:${target}>\")\n")
     set_property(DIRECTORY APPEND PROPERTY TEST_INCLUDE_FILES ${entries})
   endfunction()
+  # Replay the committed 24 MiB SDFP capture through the real decoder, independently for RX A and RX B.
+  find_package(Python3 COMPONENTS Interpreter QUIET)
+  set(KP_RECORDED_SDFP "${FPVDROID_ROOT}/diagnostics/SDR-FPV-diagnostic-24MiB-20261218-214616.zip")
+  if(Python3_Interpreter_FOUND AND EXISTS "${KP_RECORDED_SDFP}")
+    add_test(NAME recorded_sdfp_replay
+      COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/sdfp_replay.py
+              --archive ${KP_RECORDED_SDFP} --kp-replay $<TARGET_FILE:kp_replay>)
+    set_tests_properties(recorded_sdfp_replay PROPERTIES TIMEOUT 180)
+  endif()
   # the radio's rules that need no adapter: the sources themselves, so this builds with FPVDROID_RADIO off too
   add_executable(kp_radio_tests tests/radio_tests.cpp radio/blind_spot_repair.cpp radio/combine.cpp
                  radio/fallback_policy.cpp radio/frame_gate.cpp radio/gain_control.cpp radio/recording.cpp
