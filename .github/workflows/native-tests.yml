@@ -85,3 +85,9 @@ jobs:
           python3 scripts/replay_smoke.py
           --gen build/replay/kp_gen
           --replay build/replay/kp_replay
+
+      - name: Replay the affected tablet's recorded 24 MiB receiver capture
+        run: >-
+          python3 native/tools/sdfp_replay.py
+          --archive diagnostics/SDR-FPV-diagnostic-24MiB-20261218-214616.zip
+          --kp-replay build/replay/kp_replay
