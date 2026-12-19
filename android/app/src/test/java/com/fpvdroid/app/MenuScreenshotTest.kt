@@ -437,7 +437,7 @@ class MenuScreenshotTest {
     fun diagnosticCaptureLabelsDoNotEllipsizeAtLargeFontScale() {
         val activity = Robolectric.buildActivity(Activity::class.java).setup().get()
         val configuration = android.content.res.Configuration(activity.resources.configuration).apply {
-            fontScale = 1.5f
+            fontScale = 2.0f
         }
         @Suppress("DEPRECATION")
         activity.resources.updateConfiguration(configuration, activity.resources.displayMetrics)
@@ -461,7 +461,7 @@ class MenuScreenshotTest {
         assertEquals("capture size remains single-line", 1, label.maxLines)
         val measuredLabelWidth = label.paint.measureText(label.text.toString())
         val availableLabelWidth = label.width - label.paddingLeft - label.paddingRight
-        assertTrue("full 24 MiB label fits at font scale 1.5: measured=$measuredLabelWidth, available=$availableLabelWidth",
+        assertTrue("full 24 MiB label fits at font scale 2.0: measured=$measuredLabelWidth, available=$availableLabelWidth",
             measuredLabelWidth <= availableLabelWidth)
     }
 
