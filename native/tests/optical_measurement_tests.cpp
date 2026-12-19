@@ -212,12 +212,13 @@ bool uses_receiver_output_clock_not_source_sample_clock() {
 bool accepts_receiver_timestamp_without_source_timestamp() {
   kp::OpticalMeasurement measurement;
   kp::OpticalLineSample sample;
-  sample.flags = 2 | 4 | 16 | 128;
+  sample.flags = 2 | 4 | 16 | 64 | 128;
   sample.input_stream_generation = 1;
   sample.decoder_instance_generation = 1;
   sample.field_sequence = 1;
   sample.field_parity = 0;
   sample.picture_row = 20;
+  sample.row_completion_time_s = 1.25;
   sample.receiver_output_time_s = 1.25;
   sample.luma.fill(100);
   measurement.push_line(sample);
