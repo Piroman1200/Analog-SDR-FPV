@@ -1739,10 +1739,15 @@ void Radio::audio_loop() {
     _audio_wakeup_pending.store(false, std::memory_order_release);
     if (_stop) break;
     const auto work_start = std::chrono::steady_clock::now();
-    for (int path = 0; path < 2; ++path) {
-      auto &input = path == 0 ? _audio_blocks_a : _audio_blocks_b;
-      auto &pool = path == 0 ? _decq : _decq_b;
-      for (std::size_t drained = 0; drained < AudioDemodBlockQueue::kCapacity && input.pop(block); ++drained) {
+    // Drain the two lanes round-robin: the selected B stream must not wait behind
+    // an entire backlog of A blocks (and vice versa).
+    for (std::size_t round = 0; round < AudioDemodBlockQueue::kCapacity; ++round) {
+      bool drained_any = false;
+      for (int path = 0; path < 2; ++path) {
+        auto &input = path == 0 ? _audio_blocks_a : _audio_blocks_b;
+        auto &pool = path == 0 ? _decq : _decq_b;
+        if (!input.pop(block)) continue;
+        drained_any = true;
         const uint64_t audio_epoch = _audio_epoch.load(std::memory_order_acquire);
         if (_audio_enabled.load(std::memory_order_acquire) &&
             block.audio_epoch == audio_epoch && block.source == path) {
@@ -1750,6 +1755,7 @@ void Radio::audio_loop() {
         }
         pool.recycle(std::move(block.samples));
       }
+      if (!drained_any) break;
     }
     busy_seconds += std::chrono::duration<double>(std::chrono::steady_clock::now() - work_start).count();
     const int64_t now = now_ms();
