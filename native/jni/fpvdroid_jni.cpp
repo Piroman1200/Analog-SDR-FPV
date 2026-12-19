@@ -703,6 +703,16 @@ JNIEXPORT jstring JNICALL Java_com_fpvdroid_app_Native_finishOpticalMeasurement(
   stats.transitions_recorded = total_stats.transitions_recorded - g_optical_stats_baseline.transitions_recorded;
   stats.transitions_rejected = total_stats.transitions_rejected - g_optical_stats_baseline.transitions_rejected;
   stats.invalidated_runs = total_stats.invalidated_runs - g_optical_stats_baseline.invalidated_runs;
+  stats.rejected_invalid_metadata = total_stats.rejected_invalid_metadata - g_optical_stats_baseline.rejected_invalid_metadata;
+  stats.rejected_source_generation = total_stats.rejected_source_generation - g_optical_stats_baseline.rejected_source_generation;
+  stats.rejected_field_order = total_stats.rejected_field_order - g_optical_stats_baseline.rejected_field_order;
+  stats.rejected_duplicate_row = total_stats.rejected_duplicate_row - g_optical_stats_baseline.rejected_duplicate_row;
+  stats.rejected_capacity = total_stats.rejected_capacity - g_optical_stats_baseline.rejected_capacity;
+  stats.rejected_poisoned = total_stats.rejected_poisoned - g_optical_stats_baseline.rejected_poisoned;
+  stats.rejected_invalid_transition_time = total_stats.rejected_invalid_transition_time - g_optical_stats_baseline.rejected_invalid_transition_time;
+  stats.rejected_transition_order = total_stats.rejected_transition_order - g_optical_stats_baseline.rejected_transition_order;
+  stats.rejected_timestamp_source = total_stats.rejected_timestamp_source - g_optical_stats_baseline.rejected_timestamp_source;
+  stats.rejected_poisoned_transition = total_stats.rejected_poisoned_transition - g_optical_stats_baseline.rejected_poisoned_transition;
   out += ",\"stats\":{\"linesIn\":" + std::to_string(stats.lines_in);
   out += ",\"outputFramesDetected\":" + std::to_string(g_optical_lines.frames_detected() - g_optical_frame_count_baseline);
   out += ",\"rejectedOutputFrames\":" + std::to_string(g_optical_lines.frames_rejected() - g_optical_rejected_frame_baseline);
