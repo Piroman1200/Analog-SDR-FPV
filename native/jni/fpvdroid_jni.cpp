@@ -478,6 +478,10 @@ JNIEXPORT void JNICALL Java_com_fpvdroid_app_Native_setOpticalCapture(JNIEnv *, 
   std::lock_guard<std::mutex> poll_lock(g_optical_line_poll_mutex);
   if (enabled) {
     g_optical_new_session.store(true, std::memory_order_release);
+    // Quiesce the producer first, then wait for any in-flight FrameSink callback to leave
+    // the frame lock. Only after that is the old queue drained and the new epoch reset.
+    g_optical_lines.set_enabled(false);
+    g_optical_lines.begin_capture();
     OpticalLineSample discard;
     while (g_optical_lines.pop(discard)) {}
     {
@@ -486,10 +490,7 @@ JNIEXPORT void JNICALL Java_com_fpvdroid_app_Native_setOpticalCapture(JNIEnv *, 
       g_optical_frame_commit_head = g_optical_frame_commit_tail = g_optical_frame_commit_count = 0;
       g_optical_frame_commit_drops = 0;
     }
-    // Start clean at the next row-zero boundary. Enabling halfway through a field must
-    // not make its continuation look like a complete frame or poison the following fields.
-    g_optical_lines.set_enabled(false);
-    g_optical_lines.begin_capture();
+    // The first accepted field must begin at raster row zero. A mid-field start is discarded.
     g_optical_lines.set_enabled(true);
   } else {
     {
