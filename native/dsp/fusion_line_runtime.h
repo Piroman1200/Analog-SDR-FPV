@@ -156,7 +156,7 @@ class FusionLineRuntime {
   };
 
   Candidate candidate(const FusionLineRecord *row, double now) const noexcept;
-  void note_output_row(const FusionRuntimeResult &result) noexcept;
+  void note_output_row(FusionRuntimeResult &result) noexcept;
   void remember_output(const FusionRuntimeResult &result, std::span<const uint32_t> pixels,
                        bool from_b) noexcept;
   bool hold_previous_row(const FusionRuntimeResult &next_row, double now,
@@ -193,7 +193,10 @@ class FusionLineRuntime {
   bool _output_pal = false;
   int _output_field_parity = -1;
   int _output_next_row = 0;
+  double _output_field_start_time = 0;
+  uint64_t _output_field_sequence = 0, _output_decoder_generation = 0;
   uint64_t _output_input_generation = 0;
+  bool _output_field_start_time_valid = false;
   FusionRuntimeDiagnostics _diagnostics{};
   // Set by the fusion worker; detailed counters are dormant outside explicit capture.
   std::atomic<bool> _diagnostics_enabled{true};
