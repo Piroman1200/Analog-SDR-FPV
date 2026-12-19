@@ -1042,6 +1042,11 @@ class MainActivity : Activity(), MenuView.Listener, UsbLink.Events {
                 } else {
                     append(" · contribution unavailable")
                 }
+                append(" · decoder rows A/B ${f.decoderRowsA}/${f.decoderRowsB}")
+                append(" (queued ${f.queuedRowsA}/${f.queuedRowsB})")
+                if (f.assembledFrames > 0L) append(" · assembled ${f.assembledFrames}")
+                if (f.workerBudgetExhaustions > 0L)
+                    append(" · worker backlog ${f.workerBudgetExhaustions}")
                 if (f.clockUncertaintyValid) {
                     append(" · skew ${"%.1f".format(f.pairSkewUs)} µs · uncertainty ±${"%.1f".format(f.clockUncertaintyUs)} µs")
                 }
