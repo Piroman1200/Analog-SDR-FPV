@@ -64,6 +64,10 @@ internal class OpticalLatencyOverlay(
     private var synchronizedRows = 0L
     private var validPixelRows = 0L
     private var timestampedRows = 0L
+    private var sourceTimestampedRows = 0L
+    private var completionTimestampedRows = 0L
+    private var outputFramesDetected = 0L
+    private var rejectedOutputFrames = 0L
     private var frameCommits = 0L
     private var presentFenceCommits = 0L
     private var commitProxyCommits = 0L
@@ -329,7 +333,7 @@ internal class OpticalLatencyOverlay(
             val warningText = if (warnings.isEmpty()) "quality checks passed" else "WARNING: " + warnings.joinToString(", ")
             return String.format(
                 java.util.Locale.US,
-                "$label: %.1f ms median, %s, n=%d accepted runs; %s; %s; %s",
+                "$label: %.1f ms median, %s, n=%d accepted measurement runs; %s; %s; %s",
                 value.optDouble("medianMs"), dispersion, acceptedRuns, quality, characterization, warningText,
             )
         }
@@ -432,13 +436,17 @@ internal class OpticalLatencyOverlay(
         lastReportedDropped = dropped
         lastReportedPresentationDrops = currentPresentationDrops
         if (drainedRows > 0) {
-            val key = root.optLong("streamGeneration") to root.optLong("decoderGeneration")
+            val key = root.optLong("streamGeneration") to root.optLong("outputGeneration")
             if (generation != key) {
                 generation = key
                 rowsSeen = 0
                 synchronizedRows = 0
                 validPixelRows = 0
                 timestampedRows = 0
+                sourceTimestampedRows = 0
+                completionTimestampedRows = 0
+                outputFramesDetected = 0
+                rejectedOutputFrames = 0
                 pipelineSamples.clear()
                 adapterClockSamples.clear()
                 adapterClockBankKeys.clear()
@@ -447,6 +455,10 @@ internal class OpticalLatencyOverlay(
             synchronizedRows += root.optInt("syncLockedRows", 0).coerceAtLeast(0)
             validPixelRows += root.optInt("validPixelRows", 0).coerceAtLeast(0)
             timestampedRows += root.optInt("timestampedRows", 0).coerceAtLeast(0)
+            sourceTimestampedRows += root.optInt("sourceTimestampedRows", 0).coerceAtLeast(0)
+            completionTimestampedRows += root.optInt("completionTimestampedRows", 0).coerceAtLeast(0)
+            outputFramesDetected = root.optLong("outputFramesDetected", outputFramesDetected).coerceAtLeast(0L)
+            rejectedOutputFrames = root.optLong("rejectedOutputFrames", rejectedOutputFrames).coerceAtLeast(0L)
         }
         // Native sends one small record per unique emitting bank, not one JSON object per raster
         // row. The optical analyzer still receives every row directly from the native drain.
@@ -498,9 +510,10 @@ internal class OpticalLatencyOverlay(
         val stageSummary = stageNames.mapIndexedNotNull { index, name ->
             pipelineSamples.medianMs(index)?.let { "$name %.2f ms".format(java.util.Locale.US, it) }
         }.joinToString(" · ")
-        captureSummary = "Decoder raster telemetry: $rowsSeen decoded lines; " +
-            "$synchronizedRows sync-locked; $validPixelRows with valid pixels; " +
-            "$timestampedRows with both decoder timestamps; $dropped decoder queue drops. " +
+        captureSummary = "Selected-output raster telemetry: $rowsSeen rows; " +
+            "$outputFramesDetected completed output frames/fields; $rejectedOutputFrames rejected output fields; " +
+            "$timestampedRows receiver-timestamped; $sourceTimestampedRows with source timestamps; " +
+            "$completionTimestampedRows with completion timestamps; $dropped capture-queue drops. " +
             "$frameCommits target frame commits ($presentFenceCommits present fences, $commitProxyCommits commit proxies); $presentationDrops commit-queue drops. " +
             "Host stages (" + pipelineSamples.size() + " unique emitting banks): " +
             stageSummary.ifEmpty { "unavailable" } + ". " +
