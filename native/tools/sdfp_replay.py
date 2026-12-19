@@ -171,6 +171,87 @@ def extend_for_fusion(source: pathlib.Path, destination: pathlib.Path,
             output.write(tail)
 
 
+
+def parse_fusion_stats(log: str) -> tuple[dict[str, int], re.Match[str] | None]:
+    """Parse the single machine-readable Fusion summary; missing fields are fatal."""
+    matches = list(re.finditer(r"^fusion_replay\\s+(.*)$", log, re.MULTILINE))
+    if len(matches) != 1:
+        raise RuntimeError(f"expected exactly one fusion_replay stats record, found {len(matches)}")
+    line = matches[0].group(1)
+    stats = {
+        key: int(value)
+        for key, value in re.findall(r"([a-zA-Z0-9_]+)=(-?\\d+)", line)
+    }
+    return stats, matches[0]
+
+
+def validate_fusion_stats(log: str, *, minimum_fields: int, context: str) -> dict[str, int]:
+    """Validate Fusion output independently of the replay executable's exit status."""
+    stats, match = parse_fusion_stats(log)
+    required = {
+        "completed_fields", "complete_row_fields", "frame_callbacks",
+        "rejected_frames", "queue_drops", "push_rejects_a", "push_rejects_b",
+        "fused_rows", "lost_rows", "assembler_accepted_rows",
+        "assembler_rejected_rows", "assembler_completed_fields",
+        "frame_gate_forwarded", "field_start_rejections", "row_order_rejections",
+        "assembler_aborted_fields", "large_forward_gaps", "input_a_gaps", "input_b_gaps",
+        "input_time_pairs", "input_identity_pairs", "input_row_mismatch",
+        "input_parity_mismatch", "clock_observations", "early_row_zero_restarts",
+        "backwards_rows", "parity_changes_mid_field",
+        "input_generation_changes_mid_field", "decoder_generation_changes_mid_field",
+        "field_sequence_changes_mid_field",
+    }
+    missing = sorted(required - stats.keys())
+    if missing:
+        raise RuntimeError(f"{context}: Fusion replay stats missing required fields {missing}: {log[-5000:]}")
+
+    line = match.group(1)
+    gaps = re.search(r"input_a_gaps=(\\d+)/(\\d+).*?input_b_gaps=(\\d+)/(\\d+)", line)
+    if not gaps:
+        raise RuntimeError(f"{context}: malformed per-lane row-gap statistics: {log[-5000:]}")
+
+    zero_counters = (
+        "rejected_frames", "queue_drops", "push_rejects_a", "push_rejects_b",
+        "lost_rows", "assembler_rejected_rows", "field_start_rejections",
+        "row_order_rejections", "assembler_aborted_fields", "large_forward_gaps",
+        "input_row_mismatch", "input_parity_mismatch", "early_row_zero_restarts",
+        "backwards_rows", "parity_changes_mid_field",
+        "input_generation_changes_mid_field", "decoder_generation_changes_mid_field",
+        "field_sequence_changes_mid_field",
+    )
+    bad = {key: stats[key] for key in zero_counters if stats[key] != 0}
+    if int(gaps.group(2)) != 0 or int(gaps.group(4)) != 0:
+        bad["input_lane_large_gaps"] = (int(gaps.group(2)) << 32) | int(gaps.group(4))
+    if bad:
+        raise RuntimeError(f"{context}: Fusion replay integrity counters are nonzero {bad}: {log[-5000:]}")
+
+    if stats["fused_rows"] <= 0 or stats["assembler_accepted_rows"] <= 0:
+        raise RuntimeError(f"{context}: Fusion did not deliver accepted rows: {log[-5000:]}")
+    if stats["input_time_pairs"] < 100:
+        raise RuntimeError(
+            f"{context}: only {stats['input_time_pairs']} time-paired decoder rows; "
+            "the committed capture baseline is at least 100"
+        )
+    if stats["input_identity_pairs"] != stats["input_time_pairs"]:
+        raise RuntimeError(
+            f"{context}: only {stats['input_identity_pairs']}/{stats['input_time_pairs']} "
+            "paired rows agree on width/standard/parity/row"
+        )
+    if stats["clock_observations"] < 1:
+        raise RuntimeError(f"{context}: no common-clock observations were acquired")
+    if stats["complete_row_fields"] != stats["completed_fields"]:
+        raise RuntimeError(f"{context}: optical and output field counts disagree")
+    if stats["assembler_completed_fields"] != stats["completed_fields"]:
+        raise RuntimeError(f"{context}: assembler and output field counts disagree")
+    if stats["frame_callbacks"] != stats["frame_gate_forwarded"]:
+        raise RuntimeError(f"{context}: FrameGate did not forward every completed output frame")
+    if stats["completed_fields"] < minimum_fields:
+        raise RuntimeError(
+            f"{context}: only {stats['completed_fields']} complete output fields; "
+            f"need at least {minimum_fields}"
+        )
+    return stats
+
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--archive", required=True, type=pathlib.Path)
@@ -201,62 +282,32 @@ def main() -> int:
             result = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                                     check=False, timeout=180)
             fusion_log = result.stderr.decode(errors="replace")
-            if result.returncode:
-                # kp_fusion_replay uses a nonzero exit for both short captures and
-                # integrity failures. Only the former may use the tail-repeat warm-up.
-                # Require a complete stats record and reject every integrity counter
-                # before deciding that the only failure was the 15-field minimum.
-                stats_match = re.search(r"^fusion_replay\s+(.*)$", fusion_log, re.MULTILINE)
-                stats = {}
-                if stats_match:
-                    stats = {
-                        key: int(value)
-                        for key, value in re.findall(r"([a-zA-Z0-9_]+)=(-?\d+)", stats_match.group(1))
-                    }
-                required_stats = {
-                    "completed_fields", "complete_row_fields", "frame_callbacks",
-                    "rejected_frames", "queue_drops", "push_rejects_a", "push_rejects_b",
-                    "fused_rows", "lost_rows", "assembler_accepted_rows",
-                    "assembler_rejected_rows", "assembler_completed_fields",
-                    "frame_gate_forwarded", "field_start_rejections", "row_order_rejections",
-                    "assembler_aborted_fields", "large_forward_gaps",
-                    "input_a_gaps", "input_b_gaps",
-                }
-                # input_*_gaps are printed as "count/large_count"; inspect the
-                # second value explicitly because the generic parser reads the first.
-                input_gap_match = re.search(
-                    r"input_a_gaps=(\d+)/(\d+).*?input_b_gaps=(\d+)/(\d+)",
-                    stats_match.group(1) if stats_match else "",
-                )
-                integrity_keys = (
-                    "rejected_frames", "queue_drops", "push_rejects_a", "push_rejects_b",
-                    "lost_rows", "assembler_rejected_rows", "field_start_rejections",
-                    "row_order_rejections", "assembler_aborted_fields", "large_forward_gaps",
-                )
-                clean_short_capture = (
-                    bool(stats_match)
-                    and required_stats.issubset(stats)
-                    and input_gap_match is not None
-                    and int(input_gap_match.group(2)) == 0
-                    and int(input_gap_match.group(4)) == 0
-                    and all(stats[key] == 0 for key in integrity_keys)
-                    and stats["fused_rows"] > 0
-                    and stats["assembler_accepted_rows"] > 0
-                    and stats["completed_fields"] < 15
-                    and stats["complete_row_fields"] == stats["completed_fields"]
-                    and stats["assembler_completed_fields"] == stats["completed_fields"]
-                    and stats["frame_callbacks"] == stats["frame_gate_forwarded"]
-                )
-                if not clean_short_capture:
+
+            # Validate the summary even when the executable exits zero. Otherwise a
+            # regression in the replay tool's own exit criteria could silently turn
+            # a broken recorded replay into a green CI job.
+            stats = validate_fusion_stats(
+                fusion_log, minimum_fields=0, context="original recorded capture"
+            )
+            if result.returncode == 0:
+                if stats["completed_fields"] < 15:
                     raise RuntimeError(
-                        "recorded two-lane Fusion replay failed its original-capture integrity "
-                        f"checks; refusing tail-repeat fallback (exit {result.returncode}): "
-                        f"{fusion_log[-6000:]}"
+                        "Fusion replay returned success without meeting its 15-field "
+                        f"acceptance threshold: {fusion_log[-6000:]}"
+                    )
+                validate_fusion_stats(
+                    fusion_log, minimum_fields=15, context="original recorded capture"
+                )
+            else:
+                if stats["completed_fields"] >= 15:
+                    raise RuntimeError(
+                        "Fusion replay reported failure despite reaching the complete-field "
+                        f"threshold; refusing to hide the failure with tail-repeat: {fusion_log[-6000:]}"
                     )
 
-                # The original capture is integrity-clean but shorter than the 15-field
-                # acceptance window. Repeat one nominal field period only to extend
-                # playback for decoder/clock warm-up; preserve the original failure log.
+                # The original capture is integrity-clean but too short for the 15-field
+                # acceptance window. Extend only after the original capture independently
+                # proves the known 100+ paired-row / common-clock baseline and zero loss.
                 field_hz = 50.0 if standard_a == "PAL" else 59.94
                 lane_a_fusion = root / "receiver-a-fusion.cs16"
                 lane_b_fusion = root / "receiver-b-fusion.cs16"
@@ -269,16 +320,19 @@ def main() -> int:
                 extended = subprocess.run(extended_command, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                                           check=False, timeout=180)
                 extended_log = extended.stderr.decode(errors="replace")
-                fusion_log = (
-                    "original capture was integrity-clean but shorter than 15 complete fields; "
-                    f"tail-repeat warm-up at {field_hz:g} fields/s. Original stats: "
-                    f"{fusion_log[-2500:]}\nExtended replay: {extended_log}"
+                extended_stats = validate_fusion_stats(
+                    extended_log, minimum_fields=15, context="tail-repeat diagnostic replay"
                 )
-                if extended.returncode:
+                if extended.returncode != 0:
                     raise RuntimeError(
-                        f"recorded two-lane Fusion replay failed after permitted short-capture "
-                        f"extension (exit {extended.returncode}): {fusion_log[-6000:]}"
+                        "tail-repeat Fusion replay returned failure despite parsed statistics "
+                        f"{extended_stats}: {extended_log[-6000:]}"
                     )
+                fusion_log = (
+                    "original capture passed strict integrity/baseline checks but was shorter "
+                    f"than 15 complete fields; tail-repeat warm-up at {field_hz:g} fields/s. "
+                    f"Original stats: {fusion_log[-2500:]}\\nExtended replay: {extended_log}"
+                )
 
     duration_ms = samples / sample_rate * 1000.0
     print(
