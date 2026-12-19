@@ -249,6 +249,22 @@ bool captures_final_frame_strips_with_separate_clocks() {
                "all 32 rows retain source timestamps, receiver timestamps and one field identity");
 }
 
+
+bool captures_receiver_output_when_source_clock_is_unknown() {
+  kp::OpticalLineCapture capture;
+  capture.set_enabled(true);
+  std::vector<uint32_t> pixels(64u * 64u, 0xff404040u);
+  const kp::Frame frame{reinterpret_cast<const uint8_t *>(pixels.data()), 64, 64, 0, 64,
+                        {0.0, 0.0}, 3, 1, 0, 7, true};
+  if (!check(capture.push_frame(frame), "capture final output with unavailable source-line timing")) return false;
+  kp::OpticalLineSample sample;
+  if (!check(capture.pop(sample), "drain receiver-timed row with unknown source clock")) return false;
+  return check((sample.flags & 0x80u) != 0 && (sample.flags & 0x60u) == 0 &&
+               sample.receiver_output_time_s > 0 && sample.source_line_time_s == 0 &&
+               capture.frames_detected() == 1,
+               "receiver output timing remains usable while optional source timestamps stay explicitly absent");
+}
+
 bool disabled_capture_is_inert() {
   kp::OpticalLineCapture capture;
   std::array<uint32_t, 64> pixels{};
@@ -265,7 +281,7 @@ bool disabled_capture_is_inert() {
 int main() {
   if (!captures_luma_and_metadata() || !decode_queue_stamps_actual_enqueue_and_respects_opt_in() ||
       !bounded_overflow_and_invalid_rows() || !every_completed_line_is_preserved() ||
-      !sustained_pal_ntsc_rate_drain_has_headroom() || !every_selected_mode_supports_final_raster_capture() || !captures_final_frame_strips_with_separate_clocks() || !disabled_capture_is_inert()) return 1;
+      !sustained_pal_ntsc_rate_drain_has_headroom() || !every_selected_mode_supports_final_raster_capture() || !captures_final_frame_strips_with_separate_clocks() || !captures_receiver_output_when_source_clock_is_unknown() || !disabled_capture_is_inert()) return 1;
   std::cout << "Optical line capture tests passed\n";
   return 0;
 }
