@@ -224,6 +224,13 @@ bool test_successful_pair_reports_registration_confidence() {
              "textured corresponding rows fuse successfully")) return false;
   if (!check(diag.fused_a_pixels + diag.fused_b_pixels == static_cast<uint64_t>(result.width),
              "fused contribution counts include overlap selection and A-owned margins")) return false;
+  if (!check(diag.window_a_pixels + diag.window_b_pixels == static_cast<uint64_t>(result.width),
+             "live A/B contribution window accounts for every emitted pixel exactly once")) return false;
+  if (!check(diag.window_quality_a_samples == 1 && diag.window_quality_b_samples == 1 &&
+             diag.window_quality_gain_samples == 1,
+             "paired rows populate independent A/B quality and quality-gain samples")) return false;
+  if (!check(diag.window_both_usable_samples == 1,
+             "each paired-row attempt contributes to the both-usable denominator")) return false;
   return check(std::abs(result.source_time_seconds - 20.0003) < 1e-9,
                "fused frame timestamp uses common host callback-arrival time");
 }
