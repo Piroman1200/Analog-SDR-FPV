@@ -427,10 +427,10 @@ bool test_pal_ntsc_worker_pause_queue_pressure_and_timestamp_recovery() {
   pixels.fill(0xff123456u);
 
   // Decoder callbacks continue while the single Fusion consumer is descheduled.
-  // PAL: 625 * 25 = 15,625 lines/s. NTSC: 525 * 29.97 ~= 15,734 lines/s.
+  // Completed visible rows: PAL 288 * 50 fields/s; NTSC 242 * 59.94 fields/s.
   for (int standard = 0; standard < 2; ++standard) {
     const bool pal = standard == 0;
-    const double line_rate = pal ? 15625.0 : 15734.0;
+    const double line_rate = pal ? 288.0 * 50.0 : 242.0 * 59.94;
     const int callbacks = static_cast<int>(std::ceil(line_rate * 0.300));
     kp::FusionLineQueue<capacity> queue;
 
