@@ -24,5 +24,20 @@
 4. Add regression coverage for row ordering, field boundaries and Vsync/band presentation.
 5. Verify all four modes with identical input; report hardware testing separately.
 
-**Status**
-Draft tracking PR only. No implementation is included yet; this PR records the defect and acceptance criteria for a focused implementation.
+**Root cause identified**
+
+`Screen::take_picture()` swaps the complete `_pending` and `_last` buffers when the accumulated dirty range covers the full raster. This intentionally leaves `_pending` one full frame behind. On the next callback, `Screen::post()` restores `_pending` by copying the decoder's complete backing raster, even when that callback is only a strip. However, the old code marked only `f.y0..f.y1` dirty. The GPU therefore uploaded only that strip while the rest of the texture remained from the previous frame. This creates stale raster bands and can present as moving/wobbling rows; the path is shared by all diversity modes.
+
+**Implementation**
+
+- The post path now records the entire raster as dirty whenever it restores a buffer after the swap.
+- Ordinary strip callbacks still accumulate only their changed row range.
+- A host regression test covers restore-after-swap, ordinary strip accumulation and full-frame updates.
+
+**Validation**
+
+- Native screen regression test is included in the existing `kp_screen_tests` target.
+- Exact-head native CI and Android build are pending.
+- Physical comparison in Off, Best, Combine and Fusion remains required.
+
+**Status:** implementation committed; awaiting exact-head CI and device verification.
