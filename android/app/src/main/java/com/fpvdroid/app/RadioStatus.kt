@@ -134,15 +134,6 @@ class RadioStatus private constructor(s: JSONObject) {
         val qualitySamples = o.optLong("quality_samples").coerceAtLeast(0L)
         val bothUsableSamples = o.optLong("both_usable_samples").coerceAtLeast(0L)
         // Present only while a diagnostic capture is active; keep routine Fusion UI compact.
-        val decoderRowsA = diagnostics?.optLong("decoder_rows_a")?.coerceAtLeast(0L) ?: 0L
-        val decoderRowsB = diagnostics?.optLong("decoder_rows_b")?.coerceAtLeast(0L) ?: 0L
-        val queuedRowsA = diagnostics?.optLong("queued_rows_a")?.coerceAtLeast(0L) ?: 0L
-        val queuedRowsB = diagnostics?.optLong("queued_rows_b")?.coerceAtLeast(0L) ?: 0L
-        val lastLineAgeAMs = diagnostics?.num("last_line_age_a_ms")?.takeIf { it >= 0.0 }
-        val lastLineAgeBMs = diagnostics?.num("last_line_age_b_ms")?.takeIf { it >= 0.0 }
-        val assembledFrames = diagnostics?.optLong("assembled_frames")?.coerceAtLeast(0L) ?: 0L
-        val lastAssembledFrameAgeMs = diagnostics?.num("last_assembled_frame_age_ms")?.takeIf { it >= 0.0 }
-        val workerBudgetExhaustions = diagnostics?.optLong("worker_budget_exhaustions")?.coerceAtLeast(0L) ?: 0L
         val windowAPixels = diagnostics?.optLong("window_a_pixels")?.coerceAtLeast(0L) ?: 0L
         val windowBPixels = diagnostics?.optLong("window_b_pixels")?.coerceAtLeast(0L) ?: 0L
         val qualityASamples = diagnostics?.optLong("window_quality_a_samples")?.coerceAtLeast(0L) ?: 0L
