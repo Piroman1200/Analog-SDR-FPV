@@ -86,7 +86,7 @@ bool FusionLiveClockLock::observe(const FusionLineRecord &a, const FusionLineRec
   if (!std::isfinite(now_s) || !a.valid || !b.valid || !a.hsync_locked || !b.hsync_locked ||
       a.holdover || b.holdover || !a.samples_valid || !b.samples_valid ||
       a.pal != b.pal || a.field_parity != b.field_parity ||
-      a.picture_row != b.picture_row || a.pal_v_switched != b.pal_v_switched ||
+      a.picture_row != b.picture_row ||
       a.width != b.width || a.width < 96 || a.width > kFusionLineMaxWidth ||
       !std::isfinite(a.source_time_s) || !std::isfinite(b.source_time_s))
     return false;
