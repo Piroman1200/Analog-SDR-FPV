@@ -23,7 +23,7 @@
 - The measurement correlates against receiver output timestamps, not the earlier RF sample timestamp.
 - The UI reports output frames, target transitions, valid first/full observations, accepted runs and reason-coded rejections separately.
 - Live telemetry now keys resets from the actual JNI `outputGeneration` field (the previous UI read a nonexistent `decoderGeneration` key), and distinguishes completed output fields, rejected fields, receiver timestamps, optional source/completion timestamps and capture-queue drops. The metric label explicitly says `accepted measurement runs`, not frames.
-- Regression tests cover final-output strip capture, Fusion availability, actual field identity and independent source/receiver clocks.
+- Regression tests cover final-output strip capture, Fusion availability, actual field identity, independent source/receiver clocks, and real NTSC + PAL decoder-to-capture integration with strip output enabled (checking every completed field and row).
 
 ### Measurement boundary and validation
 
