@@ -116,7 +116,7 @@ The audio source-selection/mixing path must never block or reset video/Fusion pr
 - [x] Retain the previous Fusion source on ties/unavailable percentages; require a 5% lead, 350 ms confirmation and 500 ms minimum dwell; switch immediately on SingleA/SingleB fallback. Keep both demodulators running and fade PCM at the output boundary without resetting either lane.
 - [ ] Validate Combine audio quality under real receiver timing/phase/level differences. The implementation reuses the existing IQ combiner rather than adding a second post-demod mixer.
 - [x] Add native tests for tone recovery, frequency offset, noise rejection, clipping, queue overflow, stale generations and filter bandwidth preservation.
-- [x] Add Android tests for playback lifecycle and audio focus/device routing where feasible; Android unit tests pass on the exact PR head.
+- [ ] Add dedicated Android tests for playback lifecycle and audio focus/device routing. Android unit tests pass, but do not currently include focused AudioPlayback lifecycle coverage.
 - [ ] Measure incremental CPU, memory, queue depth, audio latency and video-filter impact on representative devices.
 - [x] Run the relevant native, sanitizer, replay and Android build/test matrix on the exact PR head (5df4934e82703face85b5e245fa52c17a1998b90).
 - [ ] Hardware acceptance: verify at least one audio-capable VTX and one video-only VTX; test PAL and NTSC if supported by the hardware.
