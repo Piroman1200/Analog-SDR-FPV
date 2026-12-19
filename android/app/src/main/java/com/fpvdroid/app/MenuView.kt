@@ -861,51 +861,6 @@ class MenuView(ctx: Context, private val s: Settings, private val on: Listener) 
         p.addView(gainRow)
         showGainRow()
         p.addView(divider(context))
-        fun showAudioSettings() {
-            val content = LinearLayout(context).apply {
-                orientation = LinearLayout.VERTICAL
-                setPadding(dpi(8f), dpi(8f), dpi(8f), dpi(8f))
-            }
-            lateinit var frequencyRow: SettingRow
-            frequencyRow = SettingRow(context, "Audio subcarrier", "${"%.1f".format(s.audioSubcarrierMhz)} MHz",
-                Slider(context, 4.5f, 9.0f, s.audioSubcarrierMhz.toFloat(), 0.1f) { value, done ->
-                    s.audioSubcarrierMhz = (value * 10f).roundToInt() / 10.0
-                    frequencyRow.detailView.text = "${"%.1f".format(s.audioSubcarrierMhz)} MHz"
-                    if (done) on.onSignal()
-                }.apply { spoken = { "${"%.1f".format(it)} MHz" } }.sized(dpi(184f)))
-            content.addView(frequencyRow)
-            lateinit var deviationRow: SettingRow
-            deviationRow = SettingRow(context, "Audio deviation", "${s.audioDeviationKhz.roundToInt()} kHz",
-                Slider(context, 25f, 100f, s.audioDeviationKhz, 5f) { value, done ->
-                    s.audioDeviationKhz = value
-                    deviationRow.detailView.text = "${s.audioDeviationKhz.roundToInt()} kHz"
-                    if (done) on.onSignal()
-                }.apply { spoken = { "${it.roundToInt()} kHz" } }.sized(dpi(184f)))
-            content.addView(deviationRow)
-            val deemphasisIndex = when (s.audioDeemphasisUs) { 50 -> 1; 75 -> 2; else -> 0 }
-            content.addView(SettingRow(context, "Audio de-emphasis", "Match the transmitter's audio pre-emphasis.",
-                Segmented(context, listOf("Off", "50 μs", "75 μs"), deemphasisIndex) { selected ->
-                    s.audioDeemphasisUs = when (selected) { 1 -> 50; 2 -> 75; else -> 0 }
-                    on.onSignal()
-                }))
-            lateinit var volumeRow: SettingRow
-            volumeRow = SettingRow(context, "Audio volume", "${(s.audioVolume * 100f).roundToInt()}%",
-                Slider(context, 0f, 1f, s.audioVolume, 0.05f) { value, done ->
-                    s.audioVolume = value.coerceIn(0f, 1f)
-                    volumeRow.detailView.text = "${(s.audioVolume * 100f).roundToInt()}%"
-                    if (done) on.onSignal()
-                }.apply { spoken = { "${(it * 100f).roundToInt()} percent" } }.sized(dpi(184f)))
-            content.addView(volumeRow)
-            val scroll = ScrollView(context).apply {
-                isFillViewport = true
-                addView(content)
-            }
-            AlertDialog.Builder(context)
-                .setTitle("Analog audio settings")
-                .setView(scroll)
-                .setPositiveButton("Done", null)
-                .show()
-        }
         val audioControls = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -921,12 +876,16 @@ class MenuView(ctx: Context, private val s: Settings, private val on: Listener) 
                 on.onSignal()
             }.apply { contentDescription = "Enable analog audio reception" },
                 LinearLayout.LayoutParams(dpi(56f), dpi(36f)))
-            addView(PillButton(context, "Tune").apply {
-                setOnClickListener { showAudioSettings() }
-                contentDescription = "Tune analog audio subcarrier, deviation, de-emphasis and volume"
-            }, LinearLayout.LayoutParams(-2, dpi(36f)).apply { marginStart = dpi(8f) })
         }
         p.addView(audioControls, LinearLayout.LayoutParams(-1, dpi(44f)))
+        lateinit var audioVolumeRow: SettingRow
+        audioVolumeRow = SettingRow(context, "Audio volume", "${(s.audioVolume * 100f).roundToInt()}%",
+            Slider(context, 0f, 1f, s.audioVolume, 0.05f) { value, done ->
+                s.audioVolume = value.coerceIn(0f, 1f)
+                audioVolumeRow.detailView.text = "${(s.audioVolume * 100f).roundToInt()}%"
+                if (done) on.onSignal()
+            }.apply { spoken = { "${(it * 100f).roundToInt()} percent" } }.sized(dpi(184f)))
+        p.addView(audioVolumeRow)
         p.addView(divider(context))
         stats.setLineSpacing(dp(3f), 1f)
         p.addView(stats, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dpi(12f) })
