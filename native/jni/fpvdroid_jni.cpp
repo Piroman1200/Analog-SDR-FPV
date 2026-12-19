@@ -541,7 +541,7 @@ JNIEXPORT jstring JNICALL Java_com_fpvdroid_app_Native_opticalLines(JNIEnv *env,
   // emitting bank. Serializing every raster row (including unused 32-bin luma arrays) made
   // megabytes of JSON per poll. Emit compact per-bank records; native analysis still sees all rows.
   const OpticalLineSample *latest = samples.empty() ? nullptr : &samples.back();
-  uint64_t drained_rows = 0, sync_locked_rows = 0, valid_pixel_rows = 0, timestamped_rows = 0, source_timestamped_rows = 0;
+  uint64_t drained_rows = 0, sync_locked_rows = 0, valid_pixel_rows = 0, timestamped_rows = 0, source_timestamped_rows = 0, completion_timestamped_rows = 0;
   std::vector<const OpticalLineSample *> banks;
   std::set<std::pair<uint64_t, uint64_t>> seen_banks;
   if (latest) {
@@ -550,7 +550,8 @@ JNIEXPORT jstring JNICALL Java_com_fpvdroid_app_Native_opticalLines(JNIEnv *env,
       if ((sample.flags & 0x04u) && !(sample.flags & 0x08u)) ++sync_locked_rows;
       if (sample.flags & 0x10u) ++valid_pixel_rows;
       if (sample.flags & 0x80u) ++timestamped_rows;
-      if ((sample.flags & 0x60u) == 0x60u) ++source_timestamped_rows;
+      if (sample.flags & 0x20u) ++source_timestamped_rows;
+      if (sample.flags & 0x40u) ++completion_timestamped_rows;
       const auto &timing = sample.pipeline_timing;
       const auto key = std::make_pair(timing.bank_generation, timing.bank_sequence);
       if (timing.bank_sequence > 0 && timing.bank_callback_ns > 0 && seen_banks.insert(key).second)
@@ -565,6 +566,7 @@ JNIEXPORT jstring JNICALL Java_com_fpvdroid_app_Native_opticalLines(JNIEnv *env,
       ",\"validPixelRows\":" + std::to_string(valid_pixel_rows) +
       ",\"timestampedRows\":" + std::to_string(timestamped_rows) +
       ",\"sourceTimestampedRows\":" + std::to_string(source_timestamped_rows) +
+      ",\"completionTimestampedRows\":" + std::to_string(completion_timestamped_rows) +
       ",\"streamGeneration\":" + std::to_string(latest ? latest->input_stream_generation : 0) +
       ",\"outputGeneration\":" + std::to_string(latest ? latest->decoder_instance_generation : 0) +
       ",\"banks\":[";
