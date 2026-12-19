@@ -239,15 +239,26 @@ bool rejects_invalid_raster_metadata() {
   s.receiver_output_time_s = 1.002;
 
   s.source_line_time_s = std::numeric_limits<double>::infinity();
-  m.push_line(s);
+  m.push_line(s);  // invalid source timestamp
   s.source_line_time_s = 1.0;
   s.row_completion_time_s = std::numeric_limits<double>::quiet_NaN();
-  m.push_line(s);
+  m.push_line(s);  // invalid completion timestamp
   s.row_completion_time_s = 1.001;
   s.field_parity = -1;
-  m.push_line(s);
-
+  m.push_line(s);  // invalid parity
   s.field_parity = 0;
+  s.picture_row = -1;
+  m.push_line(s);  // invalid raster row
+  s.picture_row = 10;
+  s.receiver_output_time_s = 0;
+  m.push_line(s);  // invalid receiver timestamp
+  s.receiver_output_time_s = 1.002;
+  s.flags = 2 | 4 | 16;
+  m.push_line(s);  // missing required receiver timestamp flag
+  s.flags = 2 | 4 | 16 | 128 | 8;
+  m.push_line(s);  // holdover row
+  s.flags = 2 | 4 | 16 | 32 | 64 | 128;
+
   m.push_line(s);  // first valid observation for this row
   m.push_line(s);  // duplicate row
   s.picture_row = 11;
@@ -257,8 +268,14 @@ bool rejects_invalid_raster_metadata() {
   s.field_parity = 0;
   m.push_line(s);  // field sequence cannot move backwards
 
-  const bool ok = m.stats().lines_in == 7 && m.stats().rejected_observations == 6;
-  std::cout << (ok ? "ok   " : "FAIL ") << "non-finite timestamps, invalid parity, duplicate rows and field order\n";
+  const auto stats = m.stats();
+  const bool reasons_ok = stats.rejected_invalid_source_timestamp == 1 &&
+      stats.rejected_invalid_completion_timestamp == 1 && stats.rejected_invalid_parity == 1 &&
+      stats.rejected_invalid_row == 1 && stats.rejected_invalid_receiver_timestamp == 1 &&
+      stats.rejected_missing_flags == 1 && stats.rejected_holdover == 1;
+  const bool ok = stats.lines_in == 11 && stats.rejected_observations == 10 && reasons_ok;
+  std::cout << (ok ? "ok   " : "FAIL ")
+            << "precise metadata, timestamp, holdover, duplicate-row and field-order rejection reasons\\n";
   return ok;
 }
 
