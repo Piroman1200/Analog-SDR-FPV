@@ -566,7 +566,7 @@ JNIEXPORT jstring JNICALL Java_com_fpvdroid_app_Native_opticalLines(JNIEnv *env,
       ",\"timestampedRows\":" + std::to_string(timestamped_rows) +
       ",\"sourceTimestampedRows\":" + std::to_string(source_timestamped_rows) +
       ",\"streamGeneration\":" + std::to_string(latest ? latest->input_stream_generation : 0) +
-      ",\"decoderGeneration\":" + std::to_string(latest ? latest->decoder_instance_generation : 0) +
+      ",\"outputGeneration\":" + std::to_string(latest ? latest->decoder_instance_generation : 0) +
       ",\"banks\":[";
   for (size_t index = 0; index < banks.size(); ++index) {
     if (index) out += ",";
