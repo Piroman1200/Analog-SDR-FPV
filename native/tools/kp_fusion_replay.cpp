@@ -309,6 +309,8 @@ int main(int argc, char **argv) {
       "input_parity_mismatch=%llu input_hsync_both=%llu input_holdover_both=%llu "
       "input_samples_both=%llu input_a_hsync=%llu input_b_hsync=%llu "
        "input_a_holdover=%llu input_b_holdover=%llu input_a_samples=%llu input_b_samples=%llu "
+       "input_a_gaps=%llu/%llu max=%d resets=%llu seq_changes=%llu epoch_changes=%llu "
+       "input_b_gaps=%llu/%llu max=%d resets=%llu seq_changes=%llu epoch_changes=%llu "
        "input_max_skew_us=%.2f input_row_delta=%d..%d "
       "standard=%s size=%dx%d\n",
       done, fs, offset / 1000.0,
@@ -362,6 +364,18 @@ int main(int argc, char **argv) {
       static_cast<unsigned long long>(input_b_holdover),
       static_cast<unsigned long long>(input_a_samples),
       static_cast<unsigned long long>(input_b_samples),
+      static_cast<unsigned long long>(input_a_gaps.gaps),
+      static_cast<unsigned long long>(input_a_gaps.large_gaps),
+      input_a_gaps.max_gap,
+      static_cast<unsigned long long>(input_a_gaps.early_row_resets),
+      static_cast<unsigned long long>(input_a_gaps.field_sequence_changes),
+      static_cast<unsigned long long>(input_a_gaps.stream_epoch_changes),
+      static_cast<unsigned long long>(input_b_gaps.gaps),
+      static_cast<unsigned long long>(input_b_gaps.large_gaps),
+      input_b_gaps.max_gap,
+      static_cast<unsigned long long>(input_b_gaps.early_row_resets),
+      static_cast<unsigned long long>(input_b_gaps.field_sequence_changes),
+      static_cast<unsigned long long>(input_b_gaps.stream_epoch_changes),
       input_max_skew_us, input_min_row_delta, input_max_row_delta,
       frame_height == 576 ? "PAL" : frame_height == 484 ? "NTSC" : "unknown",
       frame_width, frame_height);
