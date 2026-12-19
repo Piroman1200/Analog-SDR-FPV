@@ -1970,7 +1970,6 @@ void Radio::decode_loop(unsigned path) {
       // with the new epoch and allowing it to leak into the newly selected audio path.
       const uint64_t audio_epoch = _audio_epoch.load(std::memory_order_acquire);
       const uint64_t source_epoch = _audio_source_epoch.load(std::memory_order_acquire);
-      const Diversity diversity = _diversity.load(std::memory_order_acquire);
       const bool generation_current =
           audio_epoch == _audio_epoch.load(std::memory_order_acquire) &&
           source_epoch == _audio_source_epoch.load(std::memory_order_acquire);
