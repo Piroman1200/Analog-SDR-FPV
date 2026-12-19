@@ -479,6 +479,63 @@ class MenuScreenshotTest {
             listener.diagnosticExports)
     }
 
+    /** Capture actions stack on a compact portrait phone and remain inside the clipped settings card. */
+    @Test
+    @Config(qualifiers = "w360dp-h800dp-port-mdpi")
+    fun diagnosticCaptureActionsFitCompactPortraitCard() {
+        val activity = Robolectric.buildActivity(Activity::class.java).setup().get()
+        val configuration = android.content.res.Configuration(activity.resources.configuration).apply {
+            fontScale = 2.0f
+        }
+        @Suppress("DEPRECATION")
+        activity.resources.updateConfiguration(configuration, activity.resources.displayMetrics)
+
+        val menu = MenuView(activity,
+            Settings(activity.getSharedPreferences("diagnostic-portrait-fit", Context.MODE_PRIVATE)), Quiet())
+        activity.setContentView(menu)
+        menu.showTab(Tab.SIGNAL, animate = false)
+        layout(menu, 360, 800)
+        shadowOf(Looper.getMainLooper()).idle()
+        layout(menu, 360, 800)
+
+        fun findActions(view: View): LinearLayout? {
+            if (view.contentDescription == "Diagnostic capture actions" && view is LinearLayout) return view
+            if (view is ViewGroup) for (i in 0 until view.childCount) {
+                findActions(view.getChildAt(i))?.let { return it }
+            }
+            return null
+        }
+        val actions = findActions(menu) ?: throw AssertionError("diagnostic capture actions are present")
+        assertEquals("compact portrait uses a vertical action stack", LinearLayout.VERTICAL, actions.orientation)
+        assertEquals("both capture actions remain present", 2, actions.childCount)
+
+        var clippedCard: FrameLayout? = null
+        var ancestor: View? = actions.parent as? View
+        while (ancestor != null) {
+            if (ancestor is FrameLayout && ancestor.clipToOutline) {
+                clippedCard = ancestor
+                break
+            }
+            ancestor = ancestor.parent as? View
+        }
+        val card = clippedCard ?: throw AssertionError("diagnostic actions are inside the clipped settings card")
+        val actionBounds = IntArray(2).also { actions.getLocationInWindow(it) }
+        val cardBounds = IntArray(2).also { card.getLocationInWindow(it) }
+        assertTrue("action group starts inside the card", actionBounds[0] >= cardBounds[0])
+        assertTrue("action group ends inside the card",
+            actionBounds[0] + actions.width <= cardBounds[0] + card.width)
+
+        for (i in 0 until actions.childCount) {
+            val button = actions.getChildAt(i) as android.widget.TextView
+            val textWidth = button.paint.measureText(button.text.toString())
+            val availableWidth = button.width - button.paddingLeft - button.paddingRight
+            assertTrue("${button.text} has a measured width", button.width > 0)
+            assertTrue("full ${button.text} label fits at font scale 2.0: measured=$textWidth, available=$availableWidth",
+                textWidth <= availableWidth)
+            assertTrue("${button.text} retains a 44 dp touch target", button.height >= 44)
+        }
+    }
+
     /** Narrower still: the same screen with a camera cutout taking 68 dp of its width. */
     @Test @Config(qualifiers = "w732dp-h360dp-land-xhdpi")
     fun narrowView() = shoot("narrow_view", Tab.VIEW, MenuState(
