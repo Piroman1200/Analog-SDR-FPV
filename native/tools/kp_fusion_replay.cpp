@@ -383,9 +383,9 @@ int main(int argc, char **argv) {
       frame_height == 576 ? "PAL" : frame_height == 484 ? "NTSC" : "unknown",
       frame_width, frame_height);
 
-  // Keep input/processing failures distinct from a valid but short capture. The
-  // Python harness may extend only the latter; otherwise tail-repeat could hide
-  // an I/O or replay failure in the original recorded samples.
+  // Keep input/processing failures distinct from a replay that simply did not
+  // reach its complete-field acceptance threshold. The Python harness independently
+  // validates the original lane-pairing/integrity baseline before any tail-repeat.
   if (read_error) return 3;
   if (complete_fields < 15 || optical.frames_detected() < 15 ||
       frame_gate.forwarded() < 15 || runtime_stats.fused_rows == 0 ||
