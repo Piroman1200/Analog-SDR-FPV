@@ -174,13 +174,13 @@ def extend_for_fusion(source: pathlib.Path, destination: pathlib.Path,
 
 def parse_fusion_stats(log: str) -> tuple[dict[str, int], re.Match[str] | None]:
     """Parse the single machine-readable Fusion summary; missing fields are fatal."""
-    matches = list(re.finditer(r"^fusion_replay\\s+(.*)$", log, re.MULTILINE))
+    matches = list(re.finditer(r"^fusion_replay\s+(.*)$", log, re.MULTILINE))
     if len(matches) != 1:
         raise RuntimeError(f"expected exactly one fusion_replay stats record, found {len(matches)}")
     line = matches[0].group(1)
     stats = {
         key: int(value)
-        for key, value in re.findall(r"([a-zA-Z0-9_]+)=(-?\\d+)", line)
+        for key, value in re.findall(r"([a-zA-Z0-9_]+)=(-?\d+)", line)
     }
     return stats, matches[0]
 
@@ -206,7 +206,7 @@ def validate_fusion_stats(log: str, *, minimum_fields: int, context: str) -> dic
         raise RuntimeError(f"{context}: Fusion replay stats missing required fields {missing}: {log[-5000:]}")
 
     line = match.group(1)
-    gaps = re.search(r"input_a_gaps=(\\d+)/(\\d+).*?input_b_gaps=(\\d+)/(\\d+)", line)
+    gaps = re.search(r"input_a_gaps=(\d+)/(\d+).*?input_b_gaps=(\d+)/(\d+)", line)
     if not gaps:
         raise RuntimeError(f"{context}: malformed per-lane row-gap statistics: {log[-5000:]}")
 
