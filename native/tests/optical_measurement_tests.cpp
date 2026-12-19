@@ -195,7 +195,7 @@ bool rejects_stale_opposite_field() {
 bool rejects_invalid_raster_metadata() {
   kp::OpticalMeasurement m;
   kp::OpticalLineSample s;
-  s.flags = 2 | 4 | 16 | 32 | 64;
+  s.flags = 2 | 4 | 16 | 32 | 64 | 128;
   s.picture_row = 10;
   s.field_sequence = 4;
   s.field_parity = 0;
