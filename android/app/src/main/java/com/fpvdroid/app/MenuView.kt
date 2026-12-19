@@ -890,22 +890,70 @@ class MenuView(ctx: Context, private val s: Settings, private val on: Listener) 
         stats.setLineSpacing(dp(3f), 1f)
         p.addView(stats, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dpi(12f) })
         p.addView(divider(context))
-        val exportModes = LinearLayout(context).apply {
-            orientation = LinearLayout.HORIZONTAL
-            val fiveSeconds = PillButton(context, "5 s").apply {
-                setOnClickListener { on.onDiagnosticsExport(DiagnosticCaptureMode.FIVE_SECONDS) }
+        val exportModes = object : LinearLayout(context) {
+            private fun fitActions(width: Int) {
+                // A side-by-side pair needs room for two complete labels and the inter-button gap.
+                // On a narrow portrait card, stack the actions instead of forcing a fixed-width row
+                // beyond the card's clipped outline.
+                val stacked = width < dpi(220f)
+                val target = if (stacked) VERTICAL else HORIZONTAL
+                if (orientation != target) orientation = target
+                for (i in 0 until childCount) {
+                    val lp = getChildAt(i).layoutParams as LinearLayout.LayoutParams
+                    val nextWidth = if (stacked) LayoutParams.MATCH_PARENT else 0
+                    val nextWeight = if (stacked) 0f else 1f
+                    val nextStart = if (!stacked && i == 1) dpi(8f) else 0
+                    val nextTop = if (stacked && i == 1) dpi(8f) else 0
+                    if (lp.width != nextWidth || lp.weight != nextWeight ||
+                        lp.marginStart != nextStart || lp.topMargin != nextTop) {
+                        lp.width = nextWidth
+                        lp.weight = nextWeight
+                        lp.marginStart = nextStart
+                        lp.topMargin = nextTop
+                        getChildAt(i).layoutParams = lp
+                    }
+                }
             }
-            val twentyFourMiB = PillButton(context, "24 MiB").apply {
-                setOnClickListener { on.onDiagnosticsExport(DiagnosticCaptureMode.TWENTY_FOUR_MIB) }
+
+            override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+                fitActions(MeasureSpec.getSize(widthMeasureSpec))
+                super.onMeasure(widthMeasureSpec, heightMeasureSpec)
             }
-            addView(fiveSeconds, LinearLayout.LayoutParams(0, dpi(38f), 1f))
-            addView(twentyFourMiB, LinearLayout.LayoutParams(0, dpi(38f), 1f).apply {
-                marginStart = dpi(8f)
-            })
+
+            init {
+                gravity = Gravity.CENTER_VERTICAL
+                contentDescription = "Diagnostic capture actions"
+
+                fun captureButton(title: String, mode: DiagnosticCaptureMode) =
+                    PillButton(context, title).apply {
+                        isSingleLine = true
+                        maxLines = 1
+                        setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 9f)
+                        gravity = Gravity.CENTER
+                        includeFontPadding = false
+                        // Let the parent constrain the control on compact portrait screens.
+                        minWidth = 0
+                        minHeight = dpi(44f)
+                        setPadding(dpi(2f), 0, dpi(2f), 0)
+                        setOnClickListener { on.onDiagnosticsExport(mode) }
+                    }
+
+                addView(captureButton("5 s", DiagnosticCaptureMode.FIVE_SECONDS),
+                    LinearLayout.LayoutParams(0, dpi(44f), 1f))
+                addView(captureButton("24 MiB", DiagnosticCaptureMode.TWENTY_FOUR_MIB),
+                    LinearLayout.LayoutParams(0, dpi(44f), 1f))
+            }
         }
-        p.addView(SettingRow(context, "Diagnostic capture",
-            "5 seconds records the complete five-second raw stream. 24 MiB records until exactly 24 MiB of raw payload is captured; duration depends on input rate. Both include synchronized telemetry and export one verified ZIP to Downloads.",
-            exportModes))
+        val capturePanel = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(label(context, "Diagnostic capture", 15f, Skin.TEXT, medium = true))
+            addView(label(context,
+                "5 s captures the complete five-second raw stream. 24 MiB captures exactly 24 MiB of raw payload; duration depends on input rate. Both include synchronized telemetry and export one verified ZIP to Downloads.",
+                12.5f, Skin.TEXT_2).apply { setLineSpacing(dp(2f), 1f) },
+                LinearLayout.LayoutParams(-1, -2).apply { topMargin = dpi(4f) })
+            addView(exportModes, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dpi(10f) })
+        }
+        p.addView(capturePanel, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dpi(8f) })
         return p
     }
 

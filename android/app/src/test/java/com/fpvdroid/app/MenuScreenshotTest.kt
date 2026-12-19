@@ -12,6 +12,8 @@ import android.graphics.Shader
 import android.os.Looper
 import android.view.View
 import android.view.ViewGroup
+import android.widget.FrameLayout
+import android.widget.LinearLayout
 import android.widget.ScrollView
 import org.junit.Test
 import org.junit.Assert.assertEquals
@@ -47,6 +49,8 @@ class MenuScreenshotTest {
         val preview = RectF()
         var radius = 0f
         var peeking = false
+        val diagnosticExports = ArrayList<DiagnosticCaptureMode>()
+        override fun onDiagnosticsExport(mode: DiagnosticCaptureMode) { diagnosticExports += mode }
         override fun onTune() {}
         override fun onScan() {}
         override fun onView() {}
@@ -428,6 +432,109 @@ class MenuScreenshotTest {
                 assertEquals("tablet preview preserves ${settings.aspect}:1 aspect", settings.aspect,
                     tile.width.toFloat() / tile.height, 0.02f)
             }
+        }
+    }
+
+    /** Capture labels remain complete on a narrow phone at an enlarged accessibility font scale. */
+    @Test
+    @Config(qualifiers = "w732dp-h360dp-land-xhdpi")
+    fun diagnosticCaptureLabelsDoNotEllipsizeAtLargeFontScale() {
+        val activity = Robolectric.buildActivity(Activity::class.java).setup().get()
+        val configuration = android.content.res.Configuration(activity.resources.configuration).apply {
+            fontScale = 2.0f
+        }
+        @Suppress("DEPRECATION")
+        activity.resources.updateConfiguration(configuration, activity.resources.displayMetrics)
+
+        val settings = Settings(activity.getSharedPreferences("diagnostic-label-fit", Context.MODE_PRIVATE))
+        val listener = Quiet()
+        val menu = MenuView(activity, settings, listener)
+        activity.setContentView(menu)
+        menu.showTab(Tab.SIGNAL, animate = false)
+        layout(menu, 1464, 720)
+        shadowOf(Looper.getMainLooper()).idle()
+        layout(menu, 1464, 720)
+
+        fun findLabel(view: View, text: String): android.widget.TextView? {
+            if (view is android.widget.TextView && view.text.toString() == text) return view
+            if (view is ViewGroup) for (i in 0 until view.childCount) findLabel(view.getChildAt(i), text)?.let { return it }
+            return null
+        }
+
+        val fiveSeconds = findLabel(menu, "5 s") ?: throw AssertionError("five-second capture label is present")
+        val twentyFourMiB = findLabel(menu, "24 MiB") ?: throw AssertionError("24 MiB capture label is present")
+        for (label in listOf(fiveSeconds, twentyFourMiB)) {
+            assertEquals("${label.text} is not ellipsized", null, label.ellipsize)
+            assertEquals("${label.text} remains single-line", 1, label.maxLines)
+            val measuredLabelWidth = label.paint.measureText(label.text.toString())
+            val availableLabelWidth = label.width - label.paddingLeft - label.paddingRight
+            assertTrue("${label.text} control has a measured width: ${label.width}", label.width > 0)
+            assertTrue("full ${label.text} label fits at font scale 2.0: measured=$measuredLabelWidth, available=$availableLabelWidth",
+                measuredLabelWidth <= availableLabelWidth)
+            assertTrue("${label.text} has a 44 dp touch target: height=${label.height}",
+                label.height >= 44f * label.resources.displayMetrics.density)
+        }
+        assertEquals("capture actions have equal measured heights", fiveSeconds.height, twentyFourMiB.height)
+        fiveSeconds.performClick()
+        twentyFourMiB.performClick()
+        assertEquals(listOf(DiagnosticCaptureMode.FIVE_SECONDS, DiagnosticCaptureMode.TWENTY_FOUR_MIB),
+            listener.diagnosticExports)
+    }
+
+    /** Capture actions stack on a compact portrait phone and remain inside the clipped settings card. */
+    @Test
+    @Config(qualifiers = "w360dp-h800dp-port-mdpi")
+    fun diagnosticCaptureActionsFitCompactPortraitCard() {
+        val activity = Robolectric.buildActivity(Activity::class.java).setup().get()
+        val configuration = android.content.res.Configuration(activity.resources.configuration).apply {
+            fontScale = 2.0f
+        }
+        @Suppress("DEPRECATION")
+        activity.resources.updateConfiguration(configuration, activity.resources.displayMetrics)
+
+        val menu = MenuView(activity,
+            Settings(activity.getSharedPreferences("diagnostic-portrait-fit", Context.MODE_PRIVATE)), Quiet())
+        activity.setContentView(menu)
+        menu.showTab(Tab.SIGNAL, animate = false)
+        layout(menu, 360, 800)
+        shadowOf(Looper.getMainLooper()).idle()
+        layout(menu, 360, 800)
+
+        fun findActions(view: View): LinearLayout? {
+            if (view.contentDescription == "Diagnostic capture actions" && view is LinearLayout) return view
+            if (view is ViewGroup) for (i in 0 until view.childCount) {
+                findActions(view.getChildAt(i))?.let { return it }
+            }
+            return null
+        }
+        val actions = findActions(menu) ?: throw AssertionError("diagnostic capture actions are present")
+        assertEquals("compact portrait uses a vertical action stack", LinearLayout.VERTICAL, actions.orientation)
+        assertEquals("both capture actions remain present", 2, actions.childCount)
+
+        var clippedCard: FrameLayout? = null
+        var ancestor: View? = actions.parent as? View
+        while (ancestor != null) {
+            if (ancestor is FrameLayout && ancestor.clipToOutline) {
+                clippedCard = ancestor
+                break
+            }
+            ancestor = ancestor.parent as? View
+        }
+        val card = clippedCard ?: throw AssertionError("diagnostic actions are inside the clipped settings card")
+        val actionBounds = IntArray(2).also { actions.getLocationInWindow(it) }
+        val cardBounds = IntArray(2).also { card.getLocationInWindow(it) }
+        assertTrue("action group starts inside the card", actionBounds[0] >= cardBounds[0])
+        assertTrue("action group ends inside the card",
+            actionBounds[0] + actions.width <= cardBounds[0] + card.width)
+
+        for (i in 0 until actions.childCount) {
+            val button = actions.getChildAt(i) as android.widget.TextView
+            val textWidth = button.paint.measureText(button.text.toString())
+            val availableWidth = button.width - button.paddingLeft - button.paddingRight
+            assertTrue("${button.text} has a measured width", button.width > 0)
+            assertTrue("full ${button.text} label fits at font scale 2.0: measured=$textWidth, available=$availableWidth",
+                textWidth <= availableWidth)
+            assertTrue("${button.text} retains a 44 dp touch target", button.height >= 44)
         }
     }
 
