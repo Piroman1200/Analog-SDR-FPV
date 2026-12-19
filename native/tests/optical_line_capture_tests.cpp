@@ -283,7 +283,7 @@ bool captures_receiver_output_when_source_clock_is_unknown() {
   if (!check(capture.push_frame(frame), "capture final output with unavailable source-line timing")) return false;
   kp::OpticalLineSample sample;
   if (!check(capture.pop(sample), "drain receiver-timed row with unknown source clock")) return false;
-  return check((sample.flags & 0x80u) != 0 && (sample.flags & 0x60u) == 0 &&
+  return check((sample.flags & 0x80u) != 0 && (sample.flags & 0x40u) != 0 && (sample.flags & 0x20u) == 0 &&
                sample.receiver_output_time_s > 0 && sample.source_line_time_s == 0 &&
                capture.frames_detected() == 1,
                "receiver output timing remains usable while optional source timestamps stay explicitly absent");
