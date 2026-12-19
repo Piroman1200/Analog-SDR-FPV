@@ -84,6 +84,11 @@ int main(int argc, char **argv) {
   FrameGate frame_gate(output_sink);
   const FrameSink selected_output_sink = frame_gate.sink();
   double arrival_time_s = 0.0;
+  int last_output_row = -1, last_output_parity = -1;
+  uint64_t early_row_zero_restarts = 0, backwards_rows = 0, parity_changes_mid_field = 0;
+  uint64_t input_generation_changes_mid_field = 0, decoder_generation_changes_mid_field = 0;
+  uint64_t field_sequence_changes_mid_field = 0;
+  uint64_t last_input_generation = 0, last_decoder_generation = 0, last_field_sequence = 0;
   const FrameSink unused_frames = [](const Frame &) {};
   FrontEnd fe_a(fs, offset, unused_frames, decoder, picture,
       [&](const CompletedLine &line) {
@@ -106,6 +111,23 @@ int main(int argc, char **argv) {
     for (size_t budget = 0; budget < 512; ++budget) {
       const auto result = runtime.process(now_s, std::span<uint32_t>(fusion_pixels.data(), fusion_pixels.size()));
       if (result.output == fusion::FusionRuntimeOutput::None) break;
+      const int field_rows = result.pal ? 288 : 242;
+      if (last_output_row >= 0) {
+        if (result.picture_row == 0 && last_output_row < field_rows - 32) ++early_row_zero_restarts;
+        if (result.picture_row > 0 && result.picture_row < last_output_row) ++backwards_rows;
+        if (result.picture_row > 0 && result.field_parity != last_output_parity) ++parity_changes_mid_field;
+        if (result.picture_row > 0 && result.input_generation != last_input_generation)
+          ++input_generation_changes_mid_field;
+        if (result.picture_row > 0 && result.decoder_generation != last_decoder_generation)
+          ++decoder_generation_changes_mid_field;
+        if (result.picture_row > 0 && result.field_sequence != last_field_sequence)
+          ++field_sequence_changes_mid_field;
+      }
+      last_output_row = result.picture_row;
+      last_output_parity = result.field_parity;
+      last_input_generation = result.input_generation;
+      last_decoder_generation = result.decoder_generation;
+      last_field_sequence = result.field_sequence;
       assembler.push(result,
                      std::span<const uint32_t>(fusion_pixels.data(), fusion_pixels.size()),
                      selected_output_sink, picture.strips, picture.smooth_lines);
