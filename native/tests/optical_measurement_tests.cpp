@@ -49,9 +49,10 @@ Run run(const Scene &sc) {
       s.field_sequence = field;
       s.picture_row = r;
       s.field_parity = static_cast<int8_t>(field & 1);
-      s.flags = 2 | 4 | 16 | 32 | 64;
+      s.flags = 2 | 4 | 16 | 32 | 64 | 128;
       s.source_line_time_s = now;
       s.row_completion_time_s = now + 50e-6;
+      s.receiver_output_time_s = now;
       const double flicker = sc.flicker * std::sin(2.0 * 3.141592653589793 * 12.0 * now);
       // Correlated field noise survives the estimator's spatial bin/row averaging, so this
       // fixture measures the intended temporal plateau instability rather than averaging it away.
@@ -200,6 +201,7 @@ bool rejects_invalid_raster_metadata() {
   s.field_parity = 0;
   s.source_line_time_s = 1.0;
   s.row_completion_time_s = 1.001;
+  s.receiver_output_time_s = 1.002;
 
   s.source_line_time_s = std::numeric_limits<double>::infinity();
   m.push_line(s);
