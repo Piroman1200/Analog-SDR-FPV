@@ -2,6 +2,7 @@
 // that is on in a line of the log.
 #include <algorithm>
 #include <cmath>
+#include <chrono>
 #include <cstdio>
 #include <sstream>
 
@@ -121,6 +122,12 @@ std::string Radio::status_json() {
     case FusionClockLockState::Holdover: fusion_clock_state = "holdover"; break;
   }
   const auto &fd = _fusion_status.diagnostics;
+  const int64_t status_now_ns = static_cast<int64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(
+      std::chrono::steady_clock::now().time_since_epoch()).count());
+  const auto age_ms = [status_now_ns](int64_t timestamp_ns) {
+    return timestamp_ns > 0 && timestamp_ns <= status_now_ns
+        ? static_cast<double>(status_now_ns - timestamp_ns) / 1e6 : -1.0;
+  };
   o << ",\"fusion\":{\"active\":" << (_fusion_status.active ? "true" : "false")
     << ",\"error\":" << jstr(_fusion_status.error)
     << ",\"clock_state\":" << jstr(fusion_clock_state)
@@ -145,10 +152,10 @@ std::string Radio::status_json() {
     << ",\"decoder_rows_b\":" << _fusion_status.decoder_rows_b
     << ",\"queued_rows_a\":" << _fusion_status.queued_rows_a
     << ",\"queued_rows_b\":" << _fusion_status.queued_rows_b
-    << ",\"last_line_a_ns\":" << _fusion_status.last_line_a_ns
-    << ",\"last_line_b_ns\":" << _fusion_status.last_line_b_ns
+    << ",\"last_line_age_a_ms\":" << num(age_ms(_fusion_status.last_line_a_ns))
+    << ",\"last_line_age_b_ms\":" << num(age_ms(_fusion_status.last_line_b_ns))
     << ",\"assembled_frames\":" << _fusion_status.assembled_frames
-    << ",\"last_assembled_frame_ns\":" << _fusion_status.last_assembled_frame_ns
+    << ",\"last_assembled_frame_age_ms\":" << num(age_ms(_fusion_status.last_assembled_frame_ns))
     << ",\"worker_budget_exhaustions\":" << _fusion_status.worker_budget_exhaustions << "}";
   if (_diagnostic_active.load(std::memory_order_acquire)) {
     o << ",\"fusion_diagnostics\":{"
