@@ -59,8 +59,8 @@ struct BankMeta;
 namespace kp {
 
 struct FusionDecodeContext {
-  explicit FusionDecodeContext(FrameSink sink)
-      : runtime(FusionClockCalibration{}),
+  explicit FusionDecodeContext(FrameSink sink, uint64_t generation)
+      : output_generation(generation), runtime(FusionClockCalibration{}),
         output_sink([this, sink = std::move(sink)](const Frame &frame) {
           // A worker can already be inside assembler.push() when the DSP thread replaces this
           // generation. Serialize publication with deactivate(): after it returns, this context
@@ -79,6 +79,7 @@ struct FusionDecodeContext {
   }
   std::atomic<bool> active{true};
   std::mutex output_mutex;
+  uint64_t output_generation = 0;
   fusion::FusionLineRuntime runtime;
   fusion::FusionFieldAssembler assembler;
   FrameSink output_sink;
