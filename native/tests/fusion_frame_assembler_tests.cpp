@@ -477,6 +477,9 @@ bool same_parity_row_zero_recovers_after_a_missed_field() {
                "accept partial first field")) return false;
   }
 
+  // Ignore the already-published partial strip from the field that will be aborted.
+  output_fields.clear();
+
   // The next usable output is the same parity because the intervening field was lost.
   // It comes from the other decoder, so its local field sequence cannot identify it;
   // the common output-arrival clock must recognize the elapsed field interval.
