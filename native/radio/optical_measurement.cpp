@@ -5,7 +5,7 @@
 
 namespace kp {
 namespace {
-constexpr uint8_t kRequired = 2 | 4 | 16 | 32 | 64 | 128;  // identity, sync, pixels, source/completion/receiver timestamps
+constexpr uint8_t kRequired = 2 | 4 | 16 | 128;  // identity, sync, pixels and receiver-output timestamp
 constexpr uint8_t kHoldover = 8;
 constexpr double kMinDelay = 0.020, kMaxDelay = 1.000, kStep = 0.004, kExclude = 0.060;
 constexpr double kDrift = 1.0;       // half-width of the moving mean that removes exposure drift
@@ -100,11 +100,14 @@ void OpticalMeasurement::push_line(const OpticalLineSample &line) {
     ++_stats.rejected_poisoned;
     return;
   }
+  const bool source_time_valid = (line.flags & 32u) != 0;
+  const bool completion_time_valid = (line.flags & 64u) != 0;
   if ((line.flags & kRequired) != kRequired || (line.flags & kHoldover) || line.picture_row < 0 ||
       line.picture_row >= kRows || (line.field_parity != 0 && line.field_parity != 1) ||
-      !std::isfinite(line.source_line_time_s) || !std::isfinite(line.row_completion_time_s) ||
-      !std::isfinite(line.receiver_output_time_s) || line.source_line_time_s <= 0 ||
-      line.row_completion_time_s < line.source_line_time_s || line.receiver_output_time_s <= 0) {
+      !std::isfinite(line.receiver_output_time_s) || line.receiver_output_time_s <= 0 ||
+      (source_time_valid && (!std::isfinite(line.source_line_time_s) || line.source_line_time_s <= 0)) ||
+      (completion_time_valid && (!source_time_valid || !std::isfinite(line.row_completion_time_s) ||
+                                 line.row_completion_time_s < line.source_line_time_s))) {
     ++_stats.rejected_observations;
     ++_stats.rejected_invalid_metadata;
     return;
