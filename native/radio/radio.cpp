@@ -1243,9 +1243,14 @@ void Radio::new_front_end(const Bank &b) {
             if (time_line && _diagnostic_active.load(std::memory_order_acquire)) {
               const auto stage_start = std::chrono::steady_clock::now();
               observe_video_line(line, quality_stats);
-              const double arrival = std::chrono::duration<double>(
-                  std::chrono::steady_clock::now().time_since_epoch()).count();
-              if (context->runtime.push_a(line, arrival)) kick_fusion_worker();
+              const int64_t line_ns = steady_now_ns();
+              context->decoded_rows_a.fetch_add(1, std::memory_order_relaxed);
+              context->last_line_a_ns.store(line_ns, std::memory_order_relaxed);
+              const double arrival = static_cast<double>(line_ns) * 1e-9;
+              if (context->runtime.push_a(line, arrival)) {
+                context->queued_rows_a.fetch_add(1, std::memory_order_relaxed);
+                kick_fusion_worker();
+              }
               if (capture) {
                 CompletedLine traced = line;
                 traced.pipeline_timing.line_callback_ns = callback_ns;
@@ -1256,9 +1261,14 @@ void Radio::new_front_end(const Bank &b) {
               _diagnostic_decoder_line_a.record(elapsed_ns, diagnostic_cpu_core());
             } else {
               observe_video_line(line, quality_stats);
-              const double arrival = std::chrono::duration<double>(
-                  std::chrono::steady_clock::now().time_since_epoch()).count();
-              if (context->runtime.push_a(line, arrival)) kick_fusion_worker();
+              const int64_t line_ns = steady_now_ns();
+              context->decoded_rows_a.fetch_add(1, std::memory_order_relaxed);
+              context->last_line_a_ns.store(line_ns, std::memory_order_relaxed);
+              const double arrival = static_cast<double>(line_ns) * 1e-9;
+              if (context->runtime.push_a(line, arrival)) {
+                context->queued_rows_a.fetch_add(1, std::memory_order_relaxed);
+                kick_fusion_worker();
+              }
               if (capture) {
                 CompletedLine traced = line;
                 traced.pipeline_timing.line_callback_ns = callback_ns;
@@ -1276,16 +1286,26 @@ void Radio::new_front_end(const Bank &b) {
             if (time_line) _diagnostic_timing_producers.fetch_add(1, std::memory_order_seq_cst);
             if (time_line && _diagnostic_active.load(std::memory_order_acquire)) {
               const auto stage_start = std::chrono::steady_clock::now();
-              const double arrival = std::chrono::duration<double>(
-                  std::chrono::steady_clock::now().time_since_epoch()).count();
-              if (context->runtime.push_b(line, arrival)) kick_fusion_worker();
+              const int64_t line_ns = steady_now_ns();
+              context->decoded_rows_b.fetch_add(1, std::memory_order_relaxed);
+              context->last_line_b_ns.store(line_ns, std::memory_order_relaxed);
+              const double arrival = static_cast<double>(line_ns) * 1e-9;
+              if (context->runtime.push_b(line, arrival)) {
+                context->queued_rows_b.fetch_add(1, std::memory_order_relaxed);
+                kick_fusion_worker();
+              }
               const uint64_t elapsed_ns = static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(
                   std::chrono::steady_clock::now() - stage_start).count());
               _diagnostic_decoder_line_b.record(elapsed_ns, diagnostic_cpu_core());
             } else {
-              const double arrival = std::chrono::duration<double>(
-                  std::chrono::steady_clock::now().time_since_epoch()).count();
-              if (context->runtime.push_b(line, arrival)) kick_fusion_worker();
+              const int64_t line_ns = steady_now_ns();
+              context->decoded_rows_b.fetch_add(1, std::memory_order_relaxed);
+              context->last_line_b_ns.store(line_ns, std::memory_order_relaxed);
+              const double arrival = static_cast<double>(line_ns) * 1e-9;
+              if (context->runtime.push_b(line, arrival)) {
+                context->queued_rows_b.fetch_add(1, std::memory_order_relaxed);
+                kick_fusion_worker();
+              }
             }
             if (time_line) _diagnostic_timing_producers.fetch_sub(1, std::memory_order_seq_cst);
           }, next_identity_b);
@@ -2134,8 +2154,10 @@ void Radio::fusion_loop() {
       // If the bounded drain consumed its full budget while either lane still has work,
       // schedule another pass rather than waiting for an unrelated future decoder block.
       if (rows == kFusionWorkerDrainBudget && (current->runtime.queue_depth_a() > 0 ||
-          current->runtime.queue_depth_b() > 0))
+          current->runtime.queue_depth_b() > 0)) {
+        ++_fusion_worker_budget_exhaustions;
         kick_fusion_worker();
+      }
       const double status_now_s = std::chrono::duration<double>(
           std::chrono::steady_clock::now().time_since_epoch()).count();
       const int64_t t = now_ms();
@@ -2154,6 +2176,15 @@ void Radio::fusion_loop() {
           snapshot.last_overflow_time_a_ns = current->runtime.last_overflow_time_a_ns();
           snapshot.last_overflow_time_b_ns = current->runtime.last_overflow_time_b_ns();
           snapshot.assembler = current->assembler.diagnostics();
+          snapshot.decoder_rows_a = current->decoded_rows_a.load(std::memory_order_relaxed);
+          snapshot.decoder_rows_b = current->decoded_rows_b.load(std::memory_order_relaxed);
+          snapshot.queued_rows_a = current->queued_rows_a.load(std::memory_order_relaxed);
+          snapshot.queued_rows_b = current->queued_rows_b.load(std::memory_order_relaxed);
+          snapshot.last_line_a_ns = current->last_line_a_ns.load(std::memory_order_relaxed);
+          snapshot.last_line_b_ns = current->last_line_b_ns.load(std::memory_order_relaxed);
+          snapshot.assembled_frames = current->assembled_frames.load(std::memory_order_relaxed);
+          snapshot.last_assembled_frame_ns = current->last_assembled_frame_ns.load(std::memory_order_relaxed);
+          snapshot.worker_budget_exhaustions = _fusion_worker_budget_exhaustions;
           snapshot.frame_gate_forwarded = _gate.forwarded();
           snapshot.frame_gate_hidden = _gate.hidden();
         }
