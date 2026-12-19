@@ -101,26 +101,26 @@ class FusionFieldAssembler {
     // Decoder-local counters can change on an A/B switch, so same-parity row-zero restarts
     // are distinguished using source-local sequence when stable, otherwise elapsed field time.
     const bool same_field_coordinates = _active && result.pal == _pal &&
-        result.field_parity == _field_parity &&
         result.input_generation == _input_generation && result.width == _width;
     const bool row_zero_restart = result.picture_row == 0 && same_field_coordinates;
     const double field_period_s = result.pal ? 0.020 : (1.0 / 59.94);
-    // A/B decoder switches can legitimately repeat row zero within the same field.
-    // Do not mistake that duplicate for a new field. Conversely, after a sync loss the
-    // next field can arrive with the same parity if the opposite field was not assembled.
-    // Use the source-local sequence when the decoder is unchanged, and the common host
-    // arrival clock when the output switched decoders.
+    // A/B decoder switches can change source-local parity mid-field. Preserve the first
+    // strip's output parity while row order continues. A row-zero restart is a new field
+    // only when the same decoder advances its sequence/parity or enough common-clock time
+    // has elapsed; this distinguishes a real restart from a duplicate row zero on A/B switch.
     const bool sequence_advanced = result.decoder_generation == _decoder_generation &&
         result.field_sequence != 0 && _field_sequence != 0 &&
         result.field_sequence != _field_sequence;
     const bool time_advanced = _field_start_time_valid &&
         std::isfinite(result.source_time_seconds) &&
         result.source_time_seconds - _field_start_time >= field_period_s * 0.75;
-    const bool same_parity_new_field = row_zero_restart && (sequence_advanced || time_advanced);
+    const bool parity_advanced_same_decoder = result.field_parity != _field_parity &&
+        result.decoder_generation == _decoder_generation;
+    const bool row_zero_new_field = row_zero_restart &&
+        (sequence_advanced || time_advanced || parity_advanced_same_decoder);
     const bool new_field = !_active || result.pal != _pal ||
-        result.field_parity != _field_parity ||
         result.input_generation != _input_generation ||
-        result.width != _width || same_parity_new_field;
+        result.width != _width || row_zero_new_field;
 
     if (new_field) {
       // Never mix rows across field identity changes. During initial acquisition or a
