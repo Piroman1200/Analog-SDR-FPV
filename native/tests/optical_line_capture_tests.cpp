@@ -272,8 +272,9 @@ bool keeps_one_output_field_across_a_b_decoder_switch() {
                       sample.field_parity == 0;
     ++rows;
   }
-  return check(rows == 32 && stable_identity && capture.frames_detected() == 1,
-               "A/B decoder-local sequence changes do not split the selected output field");
+  return check(rows == 32 && stable_identity && capture.frames_detected() == 1 &&
+               capture.frames_rejected() == 0 && capture.dropped() == 0,
+               "A/B decoder-local sequence/parity changes do not split or reject the selected output field");
 }
 
 
