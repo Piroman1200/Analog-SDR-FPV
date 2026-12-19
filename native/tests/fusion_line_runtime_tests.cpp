@@ -421,6 +421,66 @@ bool test_thirty_minute_mixed_fusion_and_fallback_soak_stays_bounded() {
                "30-minute mixed fusion/fallback soak has no losses or stale-row rejects");
 }
 
+bool test_pal_ntsc_worker_pause_queue_pressure_and_timestamp_recovery() {
+  constexpr std::size_t capacity = 128;
+  std::array<uint32_t, 720> pixels{};
+  pixels.fill(0xff123456u);
+
+  // Decoder callbacks continue while the single Fusion consumer is descheduled.
+  // PAL: 625 * 25 = 15,625 lines/s. NTSC: 525 * 29.97 ~= 15,734 lines/s.
+  for (int standard = 0; standard < 2; ++standard) {
+    const bool pal = standard == 0;
+    const double line_rate = pal ? 15625.0 : 15734.0;
+    const int callbacks = static_cast<int>(std::ceil(line_rate * 0.300));
+    kp::FusionLineQueue<capacity> queue;
+
+    for (int i = 0; i < callbacks; ++i) {
+      auto row = line(pixels, 100.0 + i / line_rate,
+                      100.0002 + i / line_rate, i % (pal ? 288 : 242), 1, pal);
+      row.field_parity = (i / (pal ? 288 : 242)) % 2;
+      if (i < static_cast<int>(capacity)) {
+        if (!check(queue.push(row, 10.0 + i / line_rate),
+                   pal ? "PAL producer fills queue before worker resumes"
+                       : "NTSC producer fills queue before worker resumes")) return false;
+      } else if (!check(!queue.push(row, 10.0 + i / line_rate),
+                        "paused Fusion consumer causes bounded newest-row rejection")) {
+        return false;
+      }
+    }
+
+    if (!check(queue.size() == capacity && queue.high_watermark() == capacity,
+               "queue remains at its fixed capacity during a 300 ms worker pause")) return false;
+    if (!check(queue.overflow_count() == static_cast<uint64_t>(callbacks) - capacity,
+               "every callback beyond capacity is counted as overflow")) return false;
+
+    // Resume the consumer and drain the stale backlog. A subsequent decoder restart
+    // may reset its source-clock epoch; the new generation must be accepted cleanly.
+    queue.clear_consumer();
+    if (!check(queue.size() == 0, "resumed consumer can release the bounded stale backlog")) return false;
+    const uint64_t old_epoch = queue.generation_epoch();
+    auto restarted = line(pixels, 0.0, 0.0002, 0, 2, pal);
+    restarted.field_parity = 0;
+    if (!check(queue.push(restarted, 10.300),
+               "new decoder generation recovers after source timestamp reset")) return false;
+    if (!check(queue.generation_epoch() == old_epoch + 1,
+               "timestamp epoch discontinuity advances the queue generation")) return false;
+    if (!check(queue.front() && queue.front()->input_generation == 2 &&
+               queue.front()->picture_row == 0,
+               "first post-restart row zero is retained for clean field reacquisition")) return false;
+  }
+
+  // A backwards timestamp without a generation change is rejected rather than
+  // contaminating the monotonic queue; the same reset is legal after a generation change.
+  kp::FusionLineQueue<capacity> monotonic;
+  auto first = line(pixels, 5.0, 5.0002, 0, 7, false);
+  if (!check(monotonic.push(first, 20.0), "enqueue first monotonic timestamp")) return false;
+  auto regressed = line(pixels, 4.9, 5.0001, 1, 7, false);
+  if (!check(!monotonic.push(regressed, 20.001),
+             "same-generation source timestamp regression is rejected")) return false;
+  return check(monotonic.source_time_regression_count() == 1,
+               "source timestamp regression is independently counted");
+}
+
 bool ineligible_matched_pair_uses_held_previous_row() {
   kp::fusion::FusionLineRuntime runtime({0.0001, 0.0, 0.0, 0.0001, true});
   std::array<uint32_t, 720> a{}, b{}, output{};
@@ -481,6 +541,7 @@ int main() {
       !test_live_clock_acquisition_consumes_matching_rows_in_lockstep() ||
       !test_missing_host_arrival_rejects_unmapped_a_fallback() ||
       !test_a_fallback_uses_host_arrival_not_source_clock() ||
+      !test_pal_ntsc_worker_pause_queue_pressure_and_timestamp_recovery() ||
       !test_thirty_minute_mixed_fusion_and_fallback_soak_stays_bounded() ||
       !ineligible_matched_pair_uses_held_previous_row()) return 1;
   std::cout << "Fusion line runtime tests passed\n";
