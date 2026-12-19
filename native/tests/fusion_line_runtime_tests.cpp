@@ -224,6 +224,13 @@ bool test_successful_pair_reports_registration_confidence() {
              "textured corresponding rows fuse successfully")) return false;
   if (!check(diag.fused_a_pixels + diag.fused_b_pixels == static_cast<uint64_t>(result.width),
              "fused contribution counts include overlap selection and A-owned margins")) return false;
+  if (!check(diag.window_a_pixels + diag.window_b_pixels == static_cast<uint64_t>(result.width),
+             "live A/B contribution window accounts for every emitted pixel exactly once")) return false;
+  if (!check(diag.window_quality_a_samples == 1 && diag.window_quality_b_samples == 1 &&
+             diag.window_quality_gain_samples == 1,
+             "paired rows populate independent A/B quality and quality-gain samples")) return false;
+  if (!check(diag.window_both_usable_samples == 1,
+             "each paired-row attempt contributes to the both-usable denominator")) return false;
   return check(std::abs(result.source_time_seconds - 20.0003) < 1e-9,
                "fused frame timestamp uses common host callback-arrival time");
 }
@@ -414,6 +421,66 @@ bool test_thirty_minute_mixed_fusion_and_fallback_soak_stays_bounded() {
                "30-minute mixed fusion/fallback soak has no losses or stale-row rejects");
 }
 
+bool test_pal_ntsc_worker_pause_queue_pressure_and_timestamp_recovery() {
+  constexpr std::size_t capacity = 128;
+  std::array<uint32_t, 720> pixels{};
+  pixels.fill(0xff123456u);
+
+  // Decoder callbacks continue while the single Fusion consumer is descheduled.
+  // Completed visible rows: PAL 288 * 50 fields/s; NTSC 242 * 59.94 fields/s.
+  for (int standard = 0; standard < 2; ++standard) {
+    const bool pal = standard == 0;
+    const double line_rate = pal ? 288.0 * 50.0 : 242.0 * 59.94;
+    const int callbacks = static_cast<int>(std::ceil(line_rate * 0.300));
+    kp::FusionLineQueue<capacity> queue;
+
+    for (int i = 0; i < callbacks; ++i) {
+      auto row = line(pixels, 100.0 + i / line_rate,
+                      100.0002 + i / line_rate, i % (pal ? 288 : 242), 1, pal);
+      row.field_parity = (i / (pal ? 288 : 242)) % 2;
+      if (i < static_cast<int>(capacity)) {
+        if (!check(queue.push(row, 10.0 + i / line_rate),
+                   pal ? "PAL producer fills queue before worker resumes"
+                       : "NTSC producer fills queue before worker resumes")) return false;
+      } else if (!check(!queue.push(row, 10.0 + i / line_rate),
+                        "paused Fusion consumer causes bounded newest-row rejection")) {
+        return false;
+      }
+    }
+
+    if (!check(queue.size() == capacity && queue.high_watermark() == capacity,
+               "queue remains at its fixed capacity during a 300 ms worker pause")) return false;
+    if (!check(queue.overflow_count() == static_cast<uint64_t>(callbacks) - capacity,
+               "every callback beyond capacity is counted as overflow")) return false;
+
+    // Resume the consumer and drain the stale backlog. A subsequent decoder restart
+    // may reset its source-clock epoch; the new generation must be accepted cleanly.
+    queue.clear_consumer();
+    if (!check(queue.size() == 0, "resumed consumer can release the bounded stale backlog")) return false;
+    const uint64_t old_epoch = queue.generation_epoch();
+    auto restarted = line(pixels, 0.0, 0.0002, 0, 2, pal);
+    restarted.field_parity = 0;
+    if (!check(queue.push(restarted, 10.300),
+               "new decoder generation recovers after source timestamp reset")) return false;
+    if (!check(queue.generation_epoch() == old_epoch + 1,
+               "timestamp epoch discontinuity advances the queue generation")) return false;
+    if (!check(queue.front() && queue.front()->input_generation == 2 &&
+               queue.front()->picture_row == 0,
+               "first post-restart row zero is retained for clean field reacquisition")) return false;
+  }
+
+  // A backwards timestamp without a generation change is rejected rather than
+  // contaminating the monotonic queue; the same reset is legal after a generation change.
+  kp::FusionLineQueue<capacity> monotonic;
+  auto first = line(pixels, 5.0, 5.0002, 0, 7, false);
+  if (!check(monotonic.push(first, 20.0), "enqueue first monotonic timestamp")) return false;
+  auto regressed = line(pixels, 4.9, 5.0001, 1, 7, false);
+  if (!check(!monotonic.push(regressed, 20.001),
+             "same-generation source timestamp regression is rejected")) return false;
+  return check(monotonic.source_time_regression_count() == 1,
+               "source timestamp regression is independently counted");
+}
+
 bool ineligible_matched_pair_uses_held_previous_row() {
   kp::fusion::FusionLineRuntime runtime({0.0001, 0.0, 0.0, 0.0001, true});
   std::array<uint32_t, 720> a{}, b{}, output{};
@@ -474,6 +541,7 @@ int main() {
       !test_live_clock_acquisition_consumes_matching_rows_in_lockstep() ||
       !test_missing_host_arrival_rejects_unmapped_a_fallback() ||
       !test_a_fallback_uses_host_arrival_not_source_clock() ||
+      !test_pal_ntsc_worker_pause_queue_pressure_and_timestamp_recovery() ||
       !test_thirty_minute_mixed_fusion_and_fallback_soak_stays_bounded() ||
       !ineligible_matched_pair_uses_held_previous_row()) return 1;
   std::cout << "Fusion line runtime tests passed\n";

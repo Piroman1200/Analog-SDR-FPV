@@ -140,7 +140,8 @@ std::string Radio::status_json() {
     << ",\"quality_gain\":" << num(fd.window_quality_gain_samples ? fd.window_quality_gain_sum / static_cast<double>(fd.window_quality_gain_samples) : 0.0)
     << ",\"both_usable_percent\":" << num(fd.window_both_usable_samples ? fd.window_both_usable_percent_sum / static_cast<double>(fd.window_both_usable_samples) : 0.0)
     << ",\"quality_samples\":" << fd.window_quality_gain_samples
-    << ",\"both_usable_samples\":" << fd.window_both_usable_samples << "}";
+    << ",\"both_usable_samples\":" << fd.window_both_usable_samples
+    << "}";
   if (_diagnostic_active.load(std::memory_order_acquire)) {
     o << ",\"fusion_diagnostics\":{"
       << "\"queue_a\":" << _fusion_status.queue_depth_a << ",\"queue_b\":" << _fusion_status.queue_depth_b
@@ -151,6 +152,12 @@ std::string Radio::status_json() {
       << ",\"last_overflow_time_b_ns\":" << _fusion_status.last_overflow_time_b_ns
       << ",\"overflow_time_clock\":\"native_steady_clock_epoch_ns\""
       << ",\"counter_scope\":\"since_diagnostic_capture_start\""
+      << ",\"window_a_pixels\":" << fd.window_a_pixels
+      << ",\"window_b_pixels\":" << fd.window_b_pixels
+      << ",\"window_quality_a_samples\":" << fd.window_quality_a_samples
+      << ",\"window_quality_b_samples\":" << fd.window_quality_b_samples
+      << ",\"window_quality_gain_samples\":" << fd.window_quality_gain_samples
+      << ",\"window_both_usable_samples\":" << fd.window_both_usable_samples
       << ",\"fused_rows\":" << fd.fused_rows << ",\"fallback_a_rows\":" << fd.fallback_a_rows
       << ",\"fallback_b_rows\":" << fd.fallback_b_rows
       << ",\"fused_a_pixels\":" << fd.fused_a_pixels << ",\"fused_b_pixels\":" << fd.fused_b_pixels

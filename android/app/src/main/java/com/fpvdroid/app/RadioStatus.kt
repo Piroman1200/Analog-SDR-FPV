@@ -60,7 +60,7 @@ class RadioStatus private constructor(s: JSONObject) {
     }
 
     /** Live diagnostics for the independent same-frequency A/B fusion runtime. */
-    class Fusion(o: JSONObject) {
+    class Fusion(o: JSONObject, diagnostics: JSONObject?) {
         val active = o.optBoolean("active")
         val error = o.optString("error")
         val clockState = o.optString("clock_state", "unlocked").let { state ->
@@ -133,6 +133,13 @@ class RadioStatus private constructor(s: JSONObject) {
         val bothUsablePercent = o.num("both_usable_percent").toFloat().coerceIn(0f, 100f)
         val qualitySamples = o.optLong("quality_samples").coerceAtLeast(0L)
         val bothUsableSamples = o.optLong("both_usable_samples").coerceAtLeast(0L)
+        // Present only while a diagnostic capture is active; keep routine Fusion UI compact.
+        val diagnosticWindowAPixels = diagnostics?.optLong("window_a_pixels")?.coerceAtLeast(0L) ?: 0L
+        val diagnosticWindowBPixels = diagnostics?.optLong("window_b_pixels")?.coerceAtLeast(0L) ?: 0L
+        val qualityASamples = diagnostics?.optLong("window_quality_a_samples")?.coerceAtLeast(0L) ?: 0L
+        val qualityBSamples = diagnostics?.optLong("window_quality_b_samples")?.coerceAtLeast(0L) ?: 0L
+        val qualityGainSamples = diagnostics?.optLong("window_quality_gain_samples")?.coerceAtLeast(0L) ?: 0L
+        val bothUsableWindowSamples = diagnostics?.optLong("window_both_usable_samples")?.coerceAtLeast(0L) ?: 0L
         val assemblerAcceptedRows = o.optLong("assembler_accepted_rows").coerceAtLeast(0L)
         val assemblerRejectedRows = o.optLong("assembler_rejected_rows").coerceAtLeast(0L)
         val assemblerInvalidRows = o.optLong("assembler_invalid_rows").coerceAtLeast(0L)
@@ -259,7 +266,7 @@ class RadioStatus private constructor(s: JSONObject) {
     val undecodedMode: String? = s.optJSONObject("hdz")?.takeUnless { it.optBoolean("decoded", true) }?.optString("mode")
     val antennas: Antennas? = s.optJSONObject("antennas")?.let { Antennas(it) }
     /** null when the native build predates Fusion diagnostics. */
-    val fusion: Fusion? = s.optJSONObject("fusion")?.let { Fusion(it) }
+    val fusion: Fusion? = s.optJSONObject("fusion")?.let { Fusion(it, s.optJSONObject("fusion_diagnostics")) }
     val render: Render? = s.optJSONObject("render")?.let { Render(it) }
 
     // the scan
