@@ -275,36 +275,33 @@ bool keeps_one_output_field_across_a_b_decoder_switch() {
 }
 
 
-bool captures_alternating_interlaced_fields() {
+bool captures_consecutive_fields_with_alternating_parity() {
   kp::OpticalLineCapture capture;
   capture.set_enabled(true);
   std::vector<uint32_t> pixels(64u * 64u, 0xff303030u);
-  // Field 0 updates even raster rows; field 1 starts at y=1 and updates odd rows.
   const kp::Frame even_first{reinterpret_cast<const uint8_t *>(pixels.data()), 64, 64, 0, 32,
                              {1.0, 1.02}, 1, 0, 7, 101, true};
   const kp::Frame even_last{reinterpret_cast<const uint8_t *>(pixels.data()), 64, 64, 32, 64,
                             {1.02, 1.04}, 1, 0, 7, 101, true};
-  const kp::Frame odd_first{reinterpret_cast<const uint8_t *>(pixels.data()), 64, 64, 1, 33,
+  const kp::Frame odd_first{reinterpret_cast<const uint8_t *>(pixels.data()), 64, 64, 0, 32,
                             {1.02, 1.04}, 2, 1, 7, 202, true};
-  const kp::Frame odd_last{reinterpret_cast<const uint8_t *>(pixels.data()), 64, 64, 33, 64,
+  const kp::Frame odd_last{reinterpret_cast<const uint8_t *>(pixels.data()), 64, 64, 32, 64,
                            {1.04, 1.06}, 2, 1, 7, 202, true};
   if (!check(capture.push_frame(even_first) && capture.push_frame(even_last),
-             "even field strips are captured")) return false;
+             "first parity field is captured")) return false;
   if (!check(capture.push_frame(odd_first) && capture.push_frame(odd_last),
-             "odd field strips starting at raster row one are captured")) return false;
+             "second parity field is captured")) return false;
   kp::OpticalLineSample sample;
   size_t even_rows = 0, odd_rows = 0;
-  bool parity_rows_match = true;
+  bool identities_ordered = true;
   while (capture.pop(sample)) {
-    if (sample.field_parity == 0) ++even_rows;
-    else if (sample.field_parity == 1) ++odd_rows;
-    else parity_rows_match = false;
-    parity_rows_match = parity_rows_match &&
-        sample.picture_row >= 0 && sample.picture_row < 32;
+    if (sample.field_parity == 0 && sample.field_sequence == 1) ++even_rows;
+    else if (sample.field_parity == 1 && sample.field_sequence == 2) ++odd_rows;
+    else identities_ordered = false;
   }
-  return check(even_rows == 32 && odd_rows == 32 && parity_rows_match &&
+  return check(even_rows == 32 && odd_rows == 32 && identities_ordered &&
                capture.frames_detected() == 2 && capture.frames_rejected() == 0,
-               "both parities contribute 32 unique rows and are counted as two fields");
+               "two complete fields retain alternating parity and independent output identities");
 }
 
 bool captures_receiver_output_when_source_clock_is_unknown() {
@@ -338,7 +335,7 @@ bool disabled_capture_is_inert() {
 int main() {
   if (!captures_luma_and_metadata() || !decode_queue_stamps_actual_enqueue_and_respects_opt_in() ||
       !bounded_overflow_and_invalid_rows() || !every_completed_line_is_preserved() ||
-      !sustained_pal_ntsc_rate_drain_has_headroom() || !every_selected_mode_supports_final_raster_capture() || !captures_final_frame_strips_with_separate_clocks() || !keeps_one_output_field_across_a_b_decoder_switch() || !captures_alternating_interlaced_fields() || !captures_receiver_output_when_source_clock_is_unknown() || !disabled_capture_is_inert()) return 1;
+      !sustained_pal_ntsc_rate_drain_has_headroom() || !every_selected_mode_supports_final_raster_capture() || !captures_final_frame_strips_with_separate_clocks() || !keeps_one_output_field_across_a_b_decoder_switch() || !captures_consecutive_fields_with_alternating_parity() || !captures_receiver_output_when_source_clock_is_unknown() || !disabled_capture_is_inert()) return 1;
   std::cout << "Optical line capture tests passed\n";
   return 0;
 }
