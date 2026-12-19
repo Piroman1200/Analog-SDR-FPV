@@ -459,6 +459,51 @@ bool assembler_rejects_an_input_span_shorter_than_the_reported_width() {
                "short input is rejected before the row copy begins");
 }
 
+
+bool same_parity_row_zero_recovers_after_a_missed_field() {
+  kp::fusion::FusionFieldAssembler assembler;
+  assembler.prepare(4);
+  std::array<uint32_t, 4> pixels{};
+  std::vector<uint64_t> output_fields;
+  kp::FrameSink sink = [&](const kp::Frame &frame) {
+    output_fields.push_back(frame.field_sequence);
+  };
+
+  // A field is interrupted after its first 41 rows.
+  for (int i = 0; i < 41; ++i) {
+    auto input = row(i, false, 7);
+    input.source_time_seconds = 1.0 + i * 0.000064;
+    if (!check(assembler.push(input, std::span<const uint32_t>(pixels), sink),
+               "accept partial first field")) return false;
+  }
+
+  // The next usable output is the same parity because the intervening field was lost.
+  // It comes from the other decoder, so its local field sequence cannot identify it;
+  // the common output-arrival clock must recognize the elapsed field interval.
+  auto next = row(0, false, 7);
+  next.decoder_generation = 4;
+  next.source_time_seconds = 1.034;
+  if (!check(assembler.push(next, std::span<const uint32_t>(pixels), sink),
+             "start a new same-parity field after the missed field")) return false;
+  if (!check(assembler.next_row() == 1 && assembler.diagnostics().aborted_fields == 1,
+             "same-parity restart aborts the incomplete old field and resets row order")) return false;
+
+  for (int i = 1; i < 242; ++i) {
+    auto input = row(i, false, 7);
+    input.decoder_generation = 4;
+    input.source_time_seconds = 1.034 + i * 0.000064;
+    if (!check(assembler.push(input, std::span<const uint32_t>(pixels), sink),
+               "complete recovered same-parity field")) return false;
+  }
+  return check(assembler.diagnostics().completed_fields == 1 &&
+               assembler.diagnostics().aborted_fields == 1 &&
+               assembler.diagnostics().row_order_rejections == 0 &&
+               output_fields.size() == 8 &&
+               std::all_of(output_fields.begin(), output_fields.end(),
+                           [](uint64_t sequence) { return sequence == 2; }),
+               "same-parity recovery publishes a complete new output field without mixing old rows");
+}
+
 bool duplicate_and_backwards_rows_still_require_a_clean_boundary() {
   kp::fusion::FusionFieldAssembler assembler;
   assembler.prepare(4);
@@ -680,6 +725,7 @@ int main() {
       !live_gap_limit_fills_32_rows_but_rejects_larger_gaps() ||
       !pal_field_completes_with_nine_percent_missing_rows() ||
       !assembler_rejects_an_input_span_shorter_than_the_reported_width() ||
+      !same_parity_row_zero_recovers_after_a_missed_field() ||
       !duplicate_and_backwards_rows_still_require_a_clean_boundary() ||
       !pal_max_width_rows_copy_full_2880_byte_rows() ||
       !pal_max_width_smooth_deinterlace_stays_inside_preallocated_frame() ||
