@@ -1675,7 +1675,7 @@ void Radio::kick_audio_worker() noexcept {
     _audio_wakeup.release();
 }
 
-void Radio::process_audio(const std::vector<float> &discriminator, int source,
+void Radio::process_audio(const std::vector<float> &discriminator, int source, bool fusion,
                           uint64_t audio_epoch, uint64_t source_epoch) {
   if (!_audio_enabled.load(std::memory_order_acquire) || source < 0 || source > 1 ||
       _audio_epoch.load(std::memory_order_acquire) != audio_epoch) return;
@@ -1701,7 +1701,7 @@ void Radio::process_audio(const std::vector<float> &discriminator, int source,
   const uint64_t current_source_epoch = _audio_source_epoch.load(std::memory_order_acquire);
   // Non-selected lanes are continuously demodulated, but never published. Old queued
   // blocks are consumed to keep the lane state current without leaking stale PCM.
-  if (source != selected || source_epoch != current_source_epoch ||
+  if (!AudioDemodBlockQueue::accepts_pcm(fusion, source, selected, source_epoch, current_source_epoch) ||
       _audio_epoch.load(std::memory_order_acquire) != audio_epoch) return;
   const bool source_changed = source != _audio_last_source || source_epoch != _audio_seen_source_epoch;
   if (source_changed) {
@@ -1751,7 +1751,7 @@ void Radio::audio_loop() {
         const uint64_t audio_epoch = _audio_epoch.load(std::memory_order_acquire);
         if (_audio_enabled.load(std::memory_order_acquire) &&
             block.audio_epoch == audio_epoch && block.source == path) {
-          process_audio(block.samples, block.source, block.audio_epoch, block.source_epoch);
+          process_audio(block.samples, block.source, block.fusion, block.audio_epoch, block.source_epoch);
         }
         pool.recycle(std::move(block.samples));
       }
@@ -1974,14 +1974,15 @@ void Radio::decode_loop(unsigned path) {
       const bool generation_current =
           audio_epoch == _audio_epoch.load(std::memory_order_acquire) &&
           source_epoch == _audio_source_epoch.load(std::memory_order_acquire);
-      if (generation_current && diversity == Diversity::Fusion &&
-          blk.fusion_context && blk.fusion_context->active.load(std::memory_order_acquire)) {
+      if (generation_current && blk.fusion_context &&
+          blk.fusion_context->active.load(std::memory_order_acquire)) {
         // Queue both independent antenna streams so both audio demodulators stay warm.
         auto &audio_queue = antenna_b ? _audio_blocks_b : _audio_blocks_a;
-        audio_queued = audio_queue.push(blk.d, audio_epoch, source_epoch, static_cast<int>(path));
-      } else if (generation_current && diversity != Diversity::Fusion &&
-                 !antenna_b && !blk.fusion_context) {
-        audio_queued = _audio_blocks_a.push(blk.d, audio_epoch, source_epoch, 0);
+        audio_queued = audio_queue.push(blk.d, audio_epoch, source_epoch, static_cast<int>(path), true);
+      } else if (generation_current && !antenna_b && !blk.fusion_context) {
+        // The block's decoder topology is authoritative: a requested Fusion mode may be
+        // reduced to Best/Combine on this device, in which case legacy A is the audio stream.
+        audio_queued = _audio_blocks_a.push(blk.d, audio_epoch, source_epoch, 0, false);
       }
     }
     if (audio_queued) kick_audio_worker();
