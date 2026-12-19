@@ -64,6 +64,11 @@ bool g_optical_measurement_active = false;
 std::atomic<bool> g_optical_new_session{false};
 uint64_t g_optical_measurement_drop_baseline = 0;
 uint64_t g_optical_frame_count_baseline = 0, g_optical_rejected_frame_baseline = 0;
+uint64_t g_optical_frame_callbacks_baseline = 0, g_optical_frame_starts_baseline = 0;
+uint64_t g_optical_frame_continuations_baseline = 0, g_optical_rows_submitted_baseline = 0;
+uint64_t g_optical_rows_enqueued_baseline = 0, g_optical_incomplete_fields_baseline = 0;
+uint64_t g_optical_geometry_rejections_baseline = 0, g_optical_identity_rejections_baseline = 0;
+uint64_t g_optical_continuation_rejections_baseline = 0, g_optical_queue_rejections_baseline = 0;
 OpticalMeasurementStats g_optical_stats_baseline{};
 // Serializes JNI-side queue consumers and clear operations; decoder push remains the sole producer.
 std::mutex g_optical_line_poll_mutex;
@@ -655,6 +660,16 @@ JNIEXPORT jboolean JNICALL Java_com_fpvdroid_app_Native_startOpticalMeasurement(
   g_optical_measurement_drop_baseline = g_optical_lines.dropped();
   g_optical_frame_count_baseline = g_optical_lines.frames_detected();
   g_optical_rejected_frame_baseline = g_optical_lines.frames_rejected();
+  g_optical_frame_callbacks_baseline = g_optical_lines.frame_callbacks();
+  g_optical_frame_starts_baseline = g_optical_lines.frame_starts();
+  g_optical_frame_continuations_baseline = g_optical_lines.frame_continuations();
+  g_optical_rows_submitted_baseline = g_optical_lines.rows_submitted();
+  g_optical_rows_enqueued_baseline = g_optical_lines.rows_enqueued();
+  g_optical_incomplete_fields_baseline = g_optical_lines.incomplete_fields();
+  g_optical_geometry_rejections_baseline = g_optical_lines.geometry_rejections();
+  g_optical_identity_rejections_baseline = g_optical_lines.identity_rejections();
+  g_optical_continuation_rejections_baseline = g_optical_lines.continuation_rejections();
+  g_optical_queue_rejections_baseline = g_optical_lines.queue_rejections();
   KP_LOGI("optical: native measurement started");
   return JNI_TRUE;
 }
@@ -741,16 +756,16 @@ JNIEXPORT jstring JNICALL Java_com_fpvdroid_app_Native_finishOpticalMeasurement(
   out += ",\"stats\":{\"linesIn\":" + std::to_string(stats.lines_in);
   out += ",\"outputFramesDetected\":" + std::to_string(g_optical_lines.frames_detected() - g_optical_frame_count_baseline);
   out += ",\"rejectedOutputFrames\":" + std::to_string(g_optical_lines.frames_rejected() - g_optical_rejected_frame_baseline);
-  out += ",\"frameCallbacks\":" + std::to_string(g_optical_lines.frame_callbacks());
-  out += ",\"frameStarts\":" + std::to_string(g_optical_lines.frame_starts());
-  out += ",\"frameContinuations\":" + std::to_string(g_optical_lines.frame_continuations());
-  out += ",\"rowsSubmitted\":" + std::to_string(g_optical_lines.rows_submitted());
-  out += ",\"rowsEnqueued\":" + std::to_string(g_optical_lines.rows_enqueued());
-  out += ",\"incompleteFields\":" + std::to_string(g_optical_lines.incomplete_fields());
-  out += ",\"geometryRejects\":" + std::to_string(g_optical_lines.geometry_rejections());
-  out += ",\"identityRejects\":" + std::to_string(g_optical_lines.identity_rejections());
-  out += ",\"continuationRejects\":" + std::to_string(g_optical_lines.continuation_rejections());
-  out += ",\"queueRejects\":" + std::to_string(g_optical_lines.queue_rejections());
+  out += ",\"frameCallbacks\":" + std::to_string(g_optical_lines.frame_callbacks() - g_optical_frame_callbacks_baseline);
+  out += ",\"frameStarts\":" + std::to_string(g_optical_lines.frame_starts() - g_optical_frame_starts_baseline);
+  out += ",\"frameContinuations\":" + std::to_string(g_optical_lines.frame_continuations() - g_optical_frame_continuations_baseline);
+  out += ",\"rowsSubmitted\":" + std::to_string(g_optical_lines.rows_submitted() - g_optical_rows_submitted_baseline);
+  out += ",\"rowsEnqueued\":" + std::to_string(g_optical_lines.rows_enqueued() - g_optical_rows_enqueued_baseline);
+  out += ",\"incompleteFields\":" + std::to_string(g_optical_lines.incomplete_fields() - g_optical_incomplete_fields_baseline);
+  out += ",\"geometryRejects\":" + std::to_string(g_optical_lines.geometry_rejections() - g_optical_geometry_rejections_baseline);
+  out += ",\"identityRejects\":" + std::to_string(g_optical_lines.identity_rejections() - g_optical_identity_rejections_baseline);
+  out += ",\"continuationRejects\":" + std::to_string(g_optical_lines.continuation_rejections() - g_optical_continuation_rejections_baseline);
+  out += ",\"queueRejects\":" + std::to_string(g_optical_lines.queue_rejections() - g_optical_queue_rejections_baseline);
   out += ",\"lineQueueDrops\":" +
       std::to_string(g_optical_lines.dropped() - g_optical_measurement_drop_baseline);
   out += ",\"firstObservations\":" + std::to_string(stats.first_observations);
