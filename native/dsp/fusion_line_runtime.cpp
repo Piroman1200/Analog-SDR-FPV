@@ -92,15 +92,26 @@ bool FusionLineRuntime::hold_previous_row(const FusionRuntimeResult &next_row, d
   return true;
 }
 
-void FusionLineRuntime::note_output_row(const FusionRuntimeResult &result) noexcept {
+void FusionLineRuntime::note_output_row(FusionRuntimeResult &result) noexcept {
   if (result.output == FusionRuntimeOutput::None || result.picture_row < 0) return;
   const int field_rows = result.pal ? 288 : 242;
-  const bool same = _output_field_active && result.pal == _output_pal &&
-      result.field_parity == _output_field_parity &&
+  const bool same_stream = _output_field_active && result.pal == _output_pal &&
       result.input_generation == _output_input_generation;
-  if (result.picture_row == 0) {
-    // Row zero with unchanged field identity is a duplicate, not a new field.
-    if (same) {
+  const bool row_zero_restart = result.picture_row == 0 && same_stream;
+  const double field_period_s = result.pal ? 0.020 : (1.0 / 59.94);
+  const bool sequence_advanced = result.decoder_generation == _output_decoder_generation &&
+      result.field_sequence != 0 && _output_field_sequence != 0 &&
+      result.field_sequence != _output_field_sequence;
+  const bool time_advanced = _output_field_start_time_valid &&
+      std::isfinite(result.source_time_seconds) &&
+      result.source_time_seconds - _output_field_start_time >= field_period_s * 0.75;
+  const bool parity_advanced_same_decoder = result.field_parity != _output_field_parity &&
+      result.decoder_generation == _output_decoder_generation;
+  const bool new_field = !_output_field_active || !same_stream ||
+      (row_zero_restart && (sequence_advanced || time_advanced || parity_advanced_same_decoder));
+
+  if (new_field) {
+    if (result.picture_row != 0) {
       _output_field_active = false;
       _fallback_source_locked = false;
       return;
@@ -109,8 +120,19 @@ void FusionLineRuntime::note_output_row(const FusionRuntimeResult &result) noexc
     _output_pal = result.pal;
     _output_field_parity = result.field_parity;
     _output_input_generation = result.input_generation;
+    _output_field_start_time = result.source_time_seconds;
+    _output_field_start_time_valid = std::isfinite(result.source_time_seconds);
+    _output_field_sequence = result.field_sequence;
+    _output_decoder_generation = result.decoder_generation;
     _output_next_row = 1;
-  } else if (same && result.picture_row == _output_next_row) {
+    return;
+  }
+
+  // The selected source may change its local parity during a field. Keep the output
+  // parity from row zero; a repeated row zero from the other decoder is still a duplicate.
+  result.field_parity = _output_field_parity;
+  if (result.picture_row == 0) return;
+  if (result.picture_row == _output_next_row) {
     ++_output_next_row;
   } else {
     _output_field_active = false;
