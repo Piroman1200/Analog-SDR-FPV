@@ -380,7 +380,11 @@ bool disabled_capture_is_inert() {
 int main() {
   if (!captures_luma_and_metadata() || !decode_queue_stamps_actual_enqueue_and_respects_opt_in() ||
       !bounded_overflow_and_invalid_rows() || !every_completed_line_is_preserved() ||
-      !sustained_pal_ntsc_rate_drain_has_headroom() || !every_selected_mode_supports_final_raster_capture() || !captures_final_frame_strips_with_separate_clocks() || !keeps_one_output_field_across_a_b_decoder_switch() || !captures_consecutive_fields_with_alternating_parity() || !captures_receiver_output_when_source_clock_is_unknown() || !disabled_capture_is_inert()) return 1;
+      !sustained_pal_ntsc_rate_drain_has_headroom() || !every_selected_mode_supports_final_raster_capture() ||
+      !captures_final_frame_strips_with_separate_clocks() || !keeps_one_output_field_across_a_b_decoder_switch() ||
+      !captures_consecutive_fields_with_alternating_parity() || !captures_receiver_output_when_source_clock_is_unknown() ||
+      !capture_enable_mid_field_resynchronizes_at_next_row_zero() || !incomplete_output_fields_are_reported() ||
+      !disabled_capture_is_inert()) return 1;
   std::cout << "Optical line capture tests passed\n";
   return 0;
 }
