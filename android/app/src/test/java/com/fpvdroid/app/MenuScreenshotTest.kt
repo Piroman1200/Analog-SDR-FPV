@@ -47,6 +47,8 @@ class MenuScreenshotTest {
         val preview = RectF()
         var radius = 0f
         var peeking = false
+        val diagnosticExports = ArrayList<DiagnosticCaptureMode>()
+        override fun onDiagnosticsExport(mode: DiagnosticCaptureMode) { diagnosticExports += mode }
         override fun onTune() {}
         override fun onScan() {}
         override fun onView() {}
@@ -443,27 +445,38 @@ class MenuScreenshotTest {
         activity.resources.updateConfiguration(configuration, activity.resources.displayMetrics)
 
         val settings = Settings(activity.getSharedPreferences("diagnostic-label-fit", Context.MODE_PRIVATE))
-        val menu = MenuView(activity, settings, Quiet())
+        val listener = Quiet()
+        val menu = MenuView(activity, settings, listener)
         activity.setContentView(menu)
         menu.showTab(Tab.SIGNAL, animate = false)
         layout(menu, 1464, 720)
         shadowOf(Looper.getMainLooper()).idle()
         layout(menu, 1464, 720)
 
-        fun findLabel(view: View): android.widget.TextView? {
-            if (view is android.widget.TextView && view.text.toString() == "24 MiB") return view
-            if (view is ViewGroup) for (i in 0 until view.childCount) findLabel(view.getChildAt(i))?.let { return it }
+        fun findLabel(view: View, text: String): android.widget.TextView? {
+            if (view is android.widget.TextView && view.text.toString() == text) return view
+            if (view is ViewGroup) for (i in 0 until view.childCount) findLabel(view.getChildAt(i), text)?.let { return it }
             return null
         }
 
-        val label = findLabel(menu) ?: throw AssertionError("diagnostic capture size label is present")
-        assertEquals("capture size is not ellipsized", null, label.ellipsize)
-        assertEquals("capture size remains single-line", 1, label.maxLines)
-        val measuredLabelWidth = label.paint.measureText(label.text.toString())
-        val availableLabelWidth = label.width - label.paddingLeft - label.paddingRight
-        assertTrue("capture control has a measured width: ${label.width}", label.width > 0)
-        assertTrue("full 24 MiB label fits at font scale 2.0: measured=$measuredLabelWidth, available=$availableLabelWidth",
-            measuredLabelWidth <= availableLabelWidth)
+        val fiveSeconds = findLabel(menu, "5 s") ?: throw AssertionError("five-second capture label is present")
+        val twentyFourMiB = findLabel(menu, "24 MiB") ?: throw AssertionError("24 MiB capture label is present")
+        for (label in listOf(fiveSeconds, twentyFourMiB)) {
+            assertEquals("${label.text} is not ellipsized", null, label.ellipsize)
+            assertEquals("${label.text} remains single-line", 1, label.maxLines)
+            val measuredLabelWidth = label.paint.measureText(label.text.toString())
+            val availableLabelWidth = label.width - label.paddingLeft - label.paddingRight
+            assertTrue("${label.text} control has a measured width: ${label.width}", label.width > 0)
+            assertTrue("full ${label.text} label fits at font scale 2.0: measured=$measuredLabelWidth, available=$availableLabelWidth",
+                measuredLabelWidth <= availableLabelWidth)
+            assertTrue("${label.text} has a 44 dp touch target: height=${label.height}",
+                label.height >= 44f * label.resources.displayMetrics.density)
+        }
+        assertEquals("capture actions have equal measured heights", fiveSeconds.height, twentyFourMiB.height)
+        fiveSeconds.performClick()
+        twentyFourMiB.performClick()
+        assertEquals(listOf(DiagnosticCaptureMode.FIVE_SECONDS, DiagnosticCaptureMode.TWENTY_FOUR_MIB),
+            listener.diagnosticExports)
     }
 
     /** Narrower still: the same screen with a camera cutout taking 68 dp of its width. */
