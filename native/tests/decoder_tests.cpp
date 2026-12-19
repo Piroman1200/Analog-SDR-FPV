@@ -9,6 +9,7 @@
 #include <functional>
 #include <map>
 #include <optional>
+#include <set>
 #include <string_view>
 #include <utility>
 #include <vector>
@@ -146,37 +147,53 @@ static void optical_capture_counts_pal_and_ntsc_fields() {
   for (const Tv *tv : kBothTv) {
     const Signal signal = moving_stripes(0.31, *tv);
     int callbacks = 0, completed_fields = 0;
-    size_t rows = 0;
+    std::map<uint64_t, std::set<int>> rows_by_field;
+    std::set<uint64_t> completed_sequences;
     PictureOpts picture;
     picture.strips = true;
     kp::OpticalLineCapture capture;
     capture.set_enabled(true);
     FrontEnd fe(kFs, 0, [&](const Frame &frame) {
       ++callbacks;
-      if (frame.finished()) ++completed_fields;
       capture.push_frame(frame);
       // The production JNI consumer drains this bounded queue while the decoder is running.
-      // Drain synchronously here so this integration test measures row coverage, not the
-      // deliberate 4096-row overflow behaviour of a consumer that never polls.
+      // The stream starts mid-field, so the first output identity can legitimately contain
+      // only the tail of a field. Validate every field that actually reaches its final strip.
       kp::OpticalLineSample sample{};
-      while (capture.pop(sample)) ++rows;
+      uint64_t last_sequence = 0;
+      while (capture.pop(sample)) {
+        rows_by_field[sample.field_sequence].insert(sample.picture_row);
+        last_sequence = sample.field_sequence;
+      }
+      if (frame.finished()) {
+        ++completed_fields;
+        if (last_sequence != 0) completed_sequences.insert(last_sequence);
+      }
     }, DecoderOpts{}, picture, {}, LineSinkIdentity{17, 29, true});
     feed(fe, signal);
     const int expected_rows = tv->std.window.lines;
-    kp::OpticalLineSample sample{};
-    while (capture.pop(sample)) ++rows;
     CHECK(callbacks > completed_fields * 4);  // the real decoder delivered multiple strips per field
     CHECK(completed_fields >= 8);
     CHECK(capture.frames_detected() == static_cast<uint64_t>(completed_fields));
     CHECK(capture.frames_rejected() == 0);
     CHECK(capture.dropped() == 0);
-    if (rows != static_cast<size_t>(completed_fields) * static_cast<size_t>(expected_rows))
-      std::fprintf(stderr, "  optical %s: callbacks=%d completed=%d rows=%zu expected_rows/field=%d detected=%llu rejected=%llu dropped=%llu\n",
-                   tv->std.name, callbacks, completed_fields, rows, expected_rows,
-                   static_cast<unsigned long long>(capture.frames_detected()),
-                   static_cast<unsigned long long>(capture.frames_rejected()),
-                   static_cast<unsigned long long>(capture.dropped()));
-    CHECK(rows == static_cast<size_t>(completed_fields) * static_cast<size_t>(expected_rows));
+    CHECK(completed_sequences.size() == static_cast<size_t>(completed_fields));
+    bool complete_rows = true;
+    for (const uint64_t sequence : completed_sequences) {
+      const auto it = rows_by_field.find(sequence);
+      if (it == rows_by_field.end() || it->second.size() != static_cast<size_t>(expected_rows) ||
+          *it->second.begin() != 0 || *it->second.rbegin() != expected_rows - 1)
+        complete_rows = false;
+    }
+    if (!complete_rows) {
+      std::fprintf(stderr, "  optical %s: callbacks=%d completed=%d complete_sequences=%zu expected_rows/field=%d",
+                   tv->std.name, callbacks, completed_fields, completed_sequences.size(), expected_rows);
+      for (const auto &entry : rows_by_field)
+        std::fprintf(stderr, " [field=%llu rows=%zu]",
+                     static_cast<unsigned long long>(entry.first), entry.second.size());
+      std::fprintf(stderr, "\n");
+    }
+    CHECK(complete_rows);
   }
 }
 
