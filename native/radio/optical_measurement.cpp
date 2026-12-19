@@ -102,14 +102,38 @@ void OpticalMeasurement::push_line(const OpticalLineSample &line) {
   }
   const bool source_time_valid = (line.flags & 32u) != 0;
   const bool completion_time_valid = (line.flags & 64u) != 0;
-  if ((line.flags & kRequired) != kRequired || (line.flags & kHoldover) || line.picture_row < 0 ||
-      line.picture_row >= kRows || (line.field_parity != 0 && line.field_parity != 1) ||
-      !std::isfinite(line.receiver_output_time_s) || line.receiver_output_time_s <= 0 ||
-      (source_time_valid && (!std::isfinite(line.source_line_time_s) || line.source_line_time_s <= 0)) ||
-      (completion_time_valid && (!source_time_valid || !std::isfinite(line.row_completion_time_s) ||
-                                 line.row_completion_time_s < line.source_line_time_s))) {
+  auto reject_metadata = [&](uint64_t &reason) {
     ++_stats.rejected_observations;
     ++_stats.rejected_invalid_metadata;
+    ++reason;
+  };
+  if ((line.flags & kRequired) != kRequired) {
+    reject_metadata(_stats.rejected_missing_flags);
+    return;
+  }
+  if (line.flags & kHoldover) {
+    reject_metadata(_stats.rejected_holdover);
+    return;
+  }
+  if (line.picture_row < 0 || line.picture_row >= kRows) {
+    reject_metadata(_stats.rejected_invalid_row);
+    return;
+  }
+  if (line.field_parity != 0 && line.field_parity != 1) {
+    reject_metadata(_stats.rejected_invalid_parity);
+    return;
+  }
+  if (!std::isfinite(line.receiver_output_time_s) || line.receiver_output_time_s <= 0) {
+    reject_metadata(_stats.rejected_invalid_receiver_timestamp);
+    return;
+  }
+  if (source_time_valid && (!std::isfinite(line.source_line_time_s) || line.source_line_time_s <= 0)) {
+    reject_metadata(_stats.rejected_invalid_source_timestamp);
+    return;
+  }
+  if (completion_time_valid && (!source_time_valid || !std::isfinite(line.row_completion_time_s) ||
+                                line.row_completion_time_s < line.source_line_time_s)) {
+    reject_metadata(_stats.rejected_invalid_completion_timestamp);
     return;
   }
   if (_source_set && (line.input_stream_generation != _stream ||
