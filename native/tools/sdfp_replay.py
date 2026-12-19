@@ -125,7 +125,7 @@ def replay(kp_replay: pathlib.Path, recording: pathlib.Path, sample_rate: float,
         )
 
     count, standard, log = run(command)
-    if count:
+    if count >= 2:
         return count, standard, log
 
     # Short diagnostic captures can end just as the decoder acquires sync. Replay one
@@ -143,7 +143,7 @@ def replay(kp_replay: pathlib.Path, recording: pathlib.Path, sample_rate: float,
             "--seconds", "0.5",
         ]
         count, standard, log = run(extended)
-        if count:
+        if count >= 2:
             return count, standard, (
                 f"tail segment repeated at {field_hz:g} fields/s for decoder warm-up; {log}"
             )
