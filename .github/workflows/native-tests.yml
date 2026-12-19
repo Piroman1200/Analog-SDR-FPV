@@ -78,7 +78,7 @@ jobs:
           -DFPVDROID_RADIO=OFF
 
       - name: Build generator and replay decoder
-        run: cmake --build build/replay --parallel 2 --target kp_gen kp_replay
+        run: cmake --build build/replay --parallel 2 --target kp_gen kp_replay kp_fusion_replay
 
       - name: Assert PAL and NTSC replay lock and frame output
         run: >-
@@ -91,3 +91,4 @@ jobs:
           python3 native/tools/sdfp_replay.py
           --archive diagnostics/SDR-FPV-diagnostic-24MiB-20261218-214616.zip
           --kp-replay build/replay/kp_replay
+          --kp-fusion-replay build/replay/kp_fusion_replay
