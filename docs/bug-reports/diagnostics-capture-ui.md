@@ -19,8 +19,8 @@
 1. [x] Both labels are configured as single-line text and use bounded auto-sizing rather than ellipsizing.
 2. [x] Buttons have matching sizing, padding and touch-target height.
 3. [x] The capture label is not ellipsized; the group reserves a fixed width and text can shrink to 11 sp.
-4. [x] Robolectric regression test checks the full `24 MiB` label at 1.5x font scale on a narrow phone layout.
+4. [x] Robolectric regression test checks the full `24 MiB` label at 2.0x font scale on a narrow phone layout.
 5. [ ] Verify no clipping, overlap or layout shift in portrait/landscape on physical supported devices.
 
 **Status**
-Implementation is committed in PR #232. The large-font narrow-layout regression test is added. Exact-head CI and physical-device layout verification remain pending.
+Implementation is committed in PR #232. The large-font narrow-layout regression test is added. The exact-head Android test is being rerun after fixing a Kotlin test compilation error. Physical-device layout verification remains pending.
