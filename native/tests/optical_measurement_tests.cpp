@@ -208,6 +208,26 @@ bool uses_receiver_output_clock_not_source_sample_clock() {
   return ok;
 }
 
+
+bool accepts_receiver_timestamp_without_source_timestamp() {
+  kp::OpticalMeasurement measurement;
+  kp::OpticalLineSample sample;
+  sample.flags = 2 | 4 | 16 | 128;
+  sample.input_stream_generation = 1;
+  sample.decoder_instance_generation = 1;
+  sample.field_sequence = 1;
+  sample.field_parity = 0;
+  sample.picture_row = 20;
+  sample.receiver_output_time_s = 1.25;
+  sample.luma.fill(100);
+  measurement.push_line(sample);
+  const bool ok = measurement.stats().lines_in == 1 &&
+                  measurement.stats().rejected_observations == 0;
+  std::cout << (ok ? "ok   " : "FAIL ")
+            << "receiver-side observation remains valid without source-line timing\\n";
+  return ok;
+}
+
 bool rejects_invalid_raster_metadata() {
   kp::OpticalMeasurement m;
   kp::OpticalLineSample s;
@@ -296,6 +316,7 @@ int main() {
   ok = characterizes_transitions() && ok;
   ok = rejects_ambiguous_transition_correlation() && ok;
   ok = uses_receiver_output_clock_not_source_sample_clock() && ok;
+  ok = accepts_receiver_timestamp_without_source_timestamp() && ok;
   ok = rejects_invalid_raster_metadata() && ok;
   ok = keeps_state_safe() && ok;
   ok = rejects_invalid_presentation_timestamps() && ok;
