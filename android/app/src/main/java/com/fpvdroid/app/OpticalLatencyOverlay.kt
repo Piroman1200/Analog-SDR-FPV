@@ -61,8 +61,6 @@ internal class OpticalLatencyOverlay(
     private var captureSummary = "Selected-output capture: waiting for completed raster frames."
     @Volatile private var generation: Pair<Long, Long>? = null
     private var rowsSeen = 0L
-    private var synchronizedRows = 0L
-    private var validPixelRows = 0L
     private var timestampedRows = 0L
     private var sourceTimestampedRows = 0L
     private var completionTimestampedRows = 0L
@@ -440,8 +438,6 @@ internal class OpticalLatencyOverlay(
             if (generation != key) {
                 generation = key
                 rowsSeen = 0
-                synchronizedRows = 0
-                validPixelRows = 0
                 timestampedRows = 0
                 sourceTimestampedRows = 0
                 completionTimestampedRows = 0
@@ -452,8 +448,6 @@ internal class OpticalLatencyOverlay(
                 adapterClockBankKeys.clear()
             }
             rowsSeen += drainedRows
-            synchronizedRows += root.optInt("syncLockedRows", 0).coerceAtLeast(0)
-            validPixelRows += root.optInt("validPixelRows", 0).coerceAtLeast(0)
             timestampedRows += root.optInt("timestampedRows", 0).coerceAtLeast(0)
             sourceTimestampedRows += root.optInt("sourceTimestampedRows", 0).coerceAtLeast(0)
             completionTimestampedRows += root.optInt("completionTimestampedRows", 0).coerceAtLeast(0)
