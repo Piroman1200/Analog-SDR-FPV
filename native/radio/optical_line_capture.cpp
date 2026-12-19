@@ -96,7 +96,6 @@ bool OpticalLineCapture::push_frame(const Frame &frame) {
     _last_input_generation = frame.input_stream_generation;
     _last_decoder_generation = frame.decoder_instance_generation;
     _last_source_time = source_first;
-    _frames_detected.fetch_add(1, std::memory_order_relaxed);
   } else if (!_have_frame || frame.field_sequence != _last_field_sequence ||
              frame.field_parity != _last_field_parity ||
              frame.input_stream_generation != _last_input_generation ||
@@ -166,6 +165,7 @@ bool OpticalLineCapture::push_frame(const Frame &frame) {
     _last_captured_row = row;
     accepted_any = true;
   }
+  if (frame.finished()) _frames_detected.fetch_add(1, std::memory_order_relaxed);
   return accepted_any;
 }
 
