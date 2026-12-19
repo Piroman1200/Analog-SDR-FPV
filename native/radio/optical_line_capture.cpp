@@ -74,7 +74,6 @@ bool OpticalLineCapture::push_frame(const Frame &frame) {
       frame.y0 < 0 || frame.y1 <= frame.y0 || frame.y1 > frame.height ||
       !frame.identity_valid || frame.field_sequence == 0 ||
       (frame.field_parity != 0 && frame.field_parity != 1) ||
-      frame.input_stream_generation == 0 || frame.decoder_instance_generation == 0 ||
       !std::isfinite(source_first) || !std::isfinite(source_last) ||
       source_first <= 0 || source_last < source_first) {
     _frames_rejected.fetch_add(1, std::memory_order_relaxed);
