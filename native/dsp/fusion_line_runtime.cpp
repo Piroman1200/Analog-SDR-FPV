@@ -275,11 +275,25 @@ FusionRuntimeResult FusionLineRuntime::fallback(double now, std::span<uint32_t> 
   discard_unusable(_a);
   discard_unusable(_b);
 
+  auto starts_new_output_field = [&](const FusionLineRecord *row) {
+    if (!row || !_output_field_active || row->picture_row != 0 ||
+        row->pal != _output_pal || row->input_generation != _output_input_generation) return false;
+    const double field_period_s = row->pal ? 0.020 : (1.0 / 59.94);
+    const bool sequence_advanced = row->decoder_generation == _output_decoder_generation &&
+        row->field_sequence != 0 && _output_field_sequence != 0 &&
+        row->field_sequence != _output_field_sequence;
+    const bool time_advanced = _output_field_start_time_valid &&
+        std::isfinite(row->arrival_time_s) &&
+        row->arrival_time_s - _output_field_start_time >= field_period_s * 0.75;
+    const bool parity_advanced_same_decoder = row->field_parity != _output_field_parity &&
+        row->decoder_generation == _output_decoder_generation;
+    return sequence_advanced || time_advanced || parity_advanced_same_decoder;
+  };
   auto same_output_field = [&](const FusionLineRecord *row) {
-    // Source-local parity can differ after an A/B switch; row order and shared stream
-    // generation identify the selected output field.
+    // Source-local parity can differ after an A/B switch; a real row-zero field boundary
+    // is detected separately using sequence progression or the common arrival clock.
     return row && _output_field_active && row->pal == _output_pal &&
-        row->input_generation == _output_input_generation;
+        row->input_generation == _output_input_generation && !starts_new_output_field(row);
   };
   auto owned_queue = [&]() -> FusionLineQueue<kQueueCapacity> & {
     return _fallback_source_a ? _a : _b;
@@ -324,7 +338,7 @@ FusionRuntimeResult FusionLineRuntime::fallback(double now, std::span<uint32_t> 
   }
 
   auto matches_expected = [&](const FusionLineRecord *row) {
-    if (!_output_field_active) return row && row->picture_row == 0;
+    if (!_output_field_active || starts_new_output_field(row)) return row && row->picture_row == 0;
     return same_output_field(row) && row->picture_row >= _output_next_row &&
         row->picture_row - _output_next_row <= 32;
   };
