@@ -239,8 +239,8 @@ class FusionFieldAssembler {
         frame.field_sequence = _output_field_sequence;
         frame.field_parity = _field_parity;
         frame.input_stream_generation = _input_generation;
-        frame.decoder_instance_generation = _input_generation;
-        frame.identity_valid = _input_generation != 0;
+        frame.decoder_instance_generation = _output_generation;
+        frame.identity_valid = true;
         sink(frame);
         if (_diagnostics_enabled) ++_diagnostics.published_batches;
       }
