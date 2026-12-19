@@ -69,6 +69,7 @@ struct FusionDecodeContext {
           if (active.load(std::memory_order_acquire)) sink(frame);
         }) {
     assembler.prepare(DecoderOpts{}.width);
+    assembler.set_output_generation(output_generation);
     // Live Fusion can tolerate short decoder-worker scheduling bursts by repeating the
     // previous row. Identity changes are still rejected before gap filling.
     assembler.set_max_gap_rows(32);
