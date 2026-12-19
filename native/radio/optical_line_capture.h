@@ -51,8 +51,8 @@ class OpticalLineCapture {
   std::atomic<uint64_t> _dropped{0};
   std::atomic<uint64_t> _frames_detected{0}, _frames_rejected{0};
   std::mutex _frame_mutex;
-  uint64_t _last_field_sequence = 0;
-  uint64_t _last_input_generation = 0, _last_decoder_generation = 0;
+  uint64_t _output_generation = 1, _output_field_sequence = 0;
+  uint64_t _last_input_generation = 0;
   int _last_field_parity = -1, _last_captured_row = -1;
   double _last_source_time = 0;
   bool _have_frame = false;
