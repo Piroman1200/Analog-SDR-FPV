@@ -38,11 +38,24 @@ class OpticalLineCapture {
   bool push_frame(const Frame &frame);
   uint64_t frames_detected() const { return _frames_detected.load(std::memory_order_relaxed); }
   uint64_t frames_rejected() const { return _frames_rejected.load(std::memory_order_relaxed); }
+  uint64_t frame_callbacks() const { return _frame_callbacks.load(std::memory_order_relaxed); }
+  uint64_t frame_starts() const { return _frame_starts.load(std::memory_order_relaxed); }
+  uint64_t frame_continuations() const { return _frame_continuations.load(std::memory_order_relaxed); }
+  uint64_t rows_submitted() const { return _rows_submitted.load(std::memory_order_relaxed); }
+  uint64_t rows_enqueued() const { return _rows_enqueued.load(std::memory_order_relaxed); }
+  uint64_t incomplete_fields() const { return _incomplete_fields.load(std::memory_order_relaxed); }
+  uint64_t geometry_rejections() const { return _geometry_rejections.load(std::memory_order_relaxed); }
+  uint64_t identity_rejections() const { return _identity_rejections.load(std::memory_order_relaxed); }
+  uint64_t continuation_rejections() const { return _continuation_rejections.load(std::memory_order_relaxed); }
+  uint64_t queue_rejections() const { return _queue_rejections.load(std::memory_order_relaxed); }
   bool pop(OpticalLineSample &sample);
   uint64_t dropped() const { return _dropped.load(std::memory_order_relaxed); }
   void set_enabled(bool enabled) { _enabled.store(enabled, std::memory_order_release); }
   bool enabled() const { return _enabled.load(std::memory_order_acquire); }
   void clear();
+  // Start a new capture epoch without stopping the receiver. The producer is serialized
+  // by _frame_mutex; the next accepted frame must begin at raster row zero.
+  void begin_capture();
 
  private:
   std::array<OpticalLineSample, kCapacity> _queue{};
@@ -50,12 +63,16 @@ class OpticalLineCapture {
   alignas(64) std::atomic<uint64_t> _read{0};
   std::atomic<uint64_t> _dropped{0};
   std::atomic<uint64_t> _frames_detected{0}, _frames_rejected{0};
+  std::atomic<uint64_t> _frame_callbacks{0}, _frame_starts{0}, _frame_continuations{0};
+  std::atomic<uint64_t> _rows_submitted{0}, _rows_enqueued{0}, _incomplete_fields{0};
+  std::atomic<uint64_t> _geometry_rejections{0}, _identity_rejections{0};
+  std::atomic<uint64_t> _continuation_rejections{0}, _queue_rejections{0};
   std::mutex _frame_mutex;
   uint64_t _output_generation = 1, _output_field_sequence = 0;
   uint64_t _last_input_generation = 0;
   int _last_field_parity = -1, _last_captured_row = -1;
   double _last_source_time = 0;
-  bool _have_frame = false;
+  bool _have_frame = false, _field_active = false;
   std::atomic<bool> _enabled{false};
 };
 
