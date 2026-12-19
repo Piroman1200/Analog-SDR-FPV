@@ -969,13 +969,13 @@ class MenuView(ctx: Context, private val s: Settings, private val on: Listener) 
                     PillButton(context, title).apply {
                         isSingleLine = true
                         maxLines = 1
-                        setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 11f)
+                        setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 9f)
                         gravity = Gravity.CENTER
                         includeFontPadding = false
                         // Let the parent constrain the control on compact portrait screens.
                         minWidth = 0
                         minHeight = dpi(44f)
-                        setPadding(dpi(4f), 0, dpi(4f), 0)
+                        setPadding(dpi(2f), 0, dpi(2f), 0)
                         setOnClickListener { on.onDiagnosticsExport(mode) }
                     }
 
