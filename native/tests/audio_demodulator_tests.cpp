@@ -1,5 +1,6 @@
 #include "audio_demodulator.h"
 #include "channel_filter.h"
+#include "fusion_audio_selector.h"
 
 #include <array>
 #include <cmath>
@@ -232,6 +233,16 @@ bool pcm_queue_is_bounded_and_reports_overflow() {
                queue.dropped_samples() == 32,
                "bounded PCM queue drops newest overflow and reports exact count");
 }
+bool fusion_audio_selection_uses_hysteresis_dwell_and_immediate_loss_fallback() {
+  kp::FusionAudioSelector selector(0);
+  if (!check(selector.update_fused(1000, 100, 103) == 0, "near-ties retain current source")) return false;
+  if (!check(selector.update_fused(1100, 100, 140) == 0, "new lead starts confirmation")) return false;
+  if (!check(selector.update_fused(1200, 100, 140) == 0, "brief reversals do not switch")) return false;
+  if (!check(selector.update_fused(1450, 100, 140) == 1, "stable lead switches after confirmation")) return false;
+  if (!check(selector.update_fused(1500, 140, 100) == 1, "minimum dwell blocks immediate reversal")) return false;
+  if (!check(selector.update_single(0, 1510) == 0, "SingleA fallback is immediate")) return false;
+  return check(selector.update_single(1, 1520) == 1, "SingleB fallback is immediate");
+}
 }  // namespace
 
 int main() {
@@ -243,7 +254,8 @@ int main() {
   const bool f = audio_input_queue_is_bounded_and_returns_moved_buffers();
   const bool g = adaptive_channel_filter_preserves_the_configured_sound_subcarrier();
   const bool h = audio_gate_closes_when_a_detected_carrier_is_replaced_by_broadband_noise();
-  const bool ok = a && b && c && d && e && f && g && h;
+  const bool i = fusion_audio_selection_uses_hysteresis_dwell_and_immediate_loss_fallback();
+  const bool ok = a && b && c && d && e && f && g && h && i;
   std::printf("audio demod: %s\n", ok ? "passed" : "failed");
   return ok ? 0 : 1;
 }
