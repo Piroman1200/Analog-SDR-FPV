@@ -515,7 +515,7 @@ bool same_parity_row_zero_recovers_after_a_missed_field() {
                "same-parity recovery publishes a complete new output field without mixing old rows");
 }
 
-bool duplicate_and_backwards_rows_still_require_a_clean_boundary() {
+bool duplicate_rows_are_ignored_without_aborting_the_current_field() {
   kp::fusion::FusionFieldAssembler assembler;
   assembler.prepare(4);
   std::array<uint32_t, 4> pixels{};
@@ -524,19 +524,19 @@ bool duplicate_and_backwards_rows_still_require_a_clean_boundary() {
   auto duplicate = row(0);
   duplicate.decoder_generation++;
   if (!check(!assembler.push(duplicate, std::span<const uint32_t>(pixels), sink),
-             "reject duplicate row zero within the same output identity")) return false;
-  if (!check(!assembler.push(row(1), std::span<const uint32_t>(pixels), sink),
-             "require row zero after a duplicate abort")) return false;
+             "ignore duplicate row zero from the replacement decoder")) return false;
+  if (!check(assembler.push(row(1), std::span<const uint32_t>(pixels), sink),
+             "continue the same field after the duplicate row")) return false;
+  if (!check(assembler.next_row() == 2, "duplicate did not reset the expected output row")) return false;
   auto next = row(0);
   next.field_parity = 1;
   if (!check(assembler.push(next, std::span<const uint32_t>(pixels), sink),
-             "recover at the next clean row-zero boundary")) return false;
+             "recover at the next real field boundary")) return false;
   const auto &d = assembler.diagnostics();
-  return check(d.row_order_rejections == 1 && d.field_start_rejections == 1 &&
+  return check(d.row_order_rejections == 1 && d.field_start_rejections == 0 &&
                d.aborted_fields == 1 && !d.waiting_for_row_zero,
-               "duplicate/backwards rows remain strict while clean recovery is allowed");
+               "duplicate rows are dropped without discarding the active output field");
 }
-
 
 
 bool pal_max_width_smooth_deinterlace_stays_inside_preallocated_frame() {
@@ -737,7 +737,7 @@ int main() {
       !pal_field_completes_with_nine_percent_missing_rows() ||
       !assembler_rejects_an_input_span_shorter_than_the_reported_width() ||
       !same_parity_row_zero_recovers_after_a_missed_field() ||
-      !duplicate_and_backwards_rows_still_require_a_clean_boundary() ||
+      !duplicate_rows_are_ignored_without_aborting_the_current_field() ||
       !pal_max_width_rows_copy_full_2880_byte_rows() ||
       !pal_max_width_smooth_deinterlace_stays_inside_preallocated_frame() ||
       !reset_reuse_and_standard_switch_keep_all_row_ranges_bounded() ||
