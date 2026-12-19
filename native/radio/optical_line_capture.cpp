@@ -32,9 +32,11 @@ bool OpticalLineCapture::push(const CompletedLine &line) {
       (line.identity_valid ? 2u : 0u) | (line.hsync_locked ? 4u : 0u) |
       (line.holdover ? 8u : 0u) | (line.samples_valid ? 16u : 0u) |
       (line.source_line_time_valid ? 32u : 0u) |
-      (line.row_completion_time_valid ? 64u : 0u));
+      (line.row_completion_time_valid ? 64u : 0u) | 128u);
   sample.source_line_time_s = line.source_line_time_valid ? line.source_line_time_estimate : 0.0;
   sample.row_completion_time_s = line.row_completion_time_valid ? line.row_completion_time_estimate : 0.0;
+  sample.receiver_output_time_s = static_cast<double>(std::chrono::duration_cast<std::chrono::nanoseconds>(
+      std::chrono::steady_clock::now().time_since_epoch()).count()) * 1e-9;
   sample.line_grid_sample = line.line_grid_sample;
   sample.pipeline_timing = line.pipeline_timing;
 
