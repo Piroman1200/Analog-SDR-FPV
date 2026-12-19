@@ -25,7 +25,7 @@ This PR is a diagnostics and observability change. It does **not** claim to fix 
 
 1. A/B output contribution and quality telemetry remain independent, bounded and truthful; unavailable samples are not fabricated.
 2. Comprehensive counters and stage timings remain on the explicit capture-only path.
-3. Deterministic regression coverage exercises 300 ms producer bursts at nominal PAL and NTSC line rates, fixed-capacity overflow accounting, same-generation timestamp regression rejection and clean generation/timestamp-epoch recovery.
+3. Deterministic regression coverage exercises 300 ms producer bursts at nominal PAL and NTSC decoded-row rates, fixed-capacity overflow accounting, same-generation timestamp regression rejection and clean generation/timestamp-epoch recovery.
 4. Native and Android CI pass on the exact final code head.
 5. The PR description distinguishes automated evidence from physical-device acceptance.
 
