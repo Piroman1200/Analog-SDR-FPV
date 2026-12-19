@@ -171,7 +171,7 @@ static void optical_capture_counts_pal_and_ntsc_fields() {
     CHECK(capture.frames_rejected() == 0);
     CHECK(capture.dropped() == 0);
     if (rows != static_cast<size_t>(completed_fields) * static_cast<size_t>(expected_rows))
-      std::fprintf(stderr, "  optical %s: callbacks=%d completed=%d rows=%zu expected_rows/field=%d detected=%llu rejected=%llu dropped=%llu\\n",
+      std::fprintf(stderr, "  optical %s: callbacks=%d completed=%d rows=%zu expected_rows/field=%d detected=%llu rejected=%llu dropped=%llu\n",
                    tv->std.name, callbacks, completed_fields, rows, expected_rows,
                    static_cast<unsigned long long>(capture.frames_detected()),
                    static_cast<unsigned long long>(capture.frames_rejected()),
