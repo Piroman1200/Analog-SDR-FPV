@@ -270,12 +270,15 @@ int main(int argc, char **argv) {
        "mismatch_rejections=%llu invalid_clock_rejections=%llu assembler_accepted_rows=%llu "
       "assembler_rejected_rows=%llu field_start_rejections=%llu row_order_rejections=%llu "
        "assembler_completed_fields=%llu assembler_aborted_fields=%llu frame_gate_forwarded=%llu frame_gate_hidden=%llu "
-      "early_row_zero_restarts=%llu backwards_rows=%llu parity_changes_mid_field=%llu "
+      "early_row_zero_restarts=%llu backwards_rows=%llu forward_gaps=%llu large_forward_gaps=%llu max_forward_gap=%d "
+       "parity_changes_mid_field=%llu "
       "input_generation_changes_mid_field=%llu decoder_generation_changes_mid_field=%llu "
       "field_sequence_changes_mid_field=%llu input_meta_a=%llu input_meta_b=%llu "
       "input_time_pairs=%llu input_identity_pairs=%llu input_row_mismatch=%llu "
       "input_parity_mismatch=%llu input_hsync_both=%llu input_holdover_both=%llu "
-      "input_samples_both=%llu input_max_skew_us=%.2f input_row_delta=%d..%d "
+      "input_samples_both=%llu input_a_hsync=%llu input_b_hsync=%llu "
+       "input_a_holdover=%llu input_b_holdover=%llu input_a_samples=%llu input_b_samples=%llu "
+       "input_max_skew_us=%.2f input_row_delta=%d..%d "
       "standard=%s size=%dx%d\n",
       done, fs, offset / 1000.0,
       static_cast<unsigned long long>(frame_callbacks),
