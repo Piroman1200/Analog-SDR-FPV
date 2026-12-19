@@ -10,8 +10,8 @@
 - Explanatory copy remains readable and does not force the action row into an unstable layout.
 
 **Implementation**
-- `MenuView.kt`: the action group has a stable 176 dp width; both actions use equal weighted widths, matching 44 dp heights, centered single-line labels and an 80 dp minimum width.
-- Labels auto-size down to 11 sp instead of ellipsizing, so `24 MiB` is not intentionally shortened at large font scales.
+- `MenuView.kt`: the action group has a stable 192 dp width; both actions use equal weighted widths, matching 44 dp heights, centered single-line labels and an 80 dp minimum width.
+- Labels use a compact fixed 11 sp size, reduced horizontal padding and a wider 192 dp group so `24 MiB` remains complete at large font scales.
 - Capture callbacks and capture modes are unchanged.
 - The diagnostic description is shortened without changing the meaning of either capture mode.
 
