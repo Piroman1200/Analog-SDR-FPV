@@ -549,7 +549,8 @@ JNIEXPORT jstring JNICALL Java_com_fpvdroid_app_Native_opticalLines(JNIEnv *env,
       ++drained_rows;
       if ((sample.flags & 0x04u) && !(sample.flags & 0x08u)) ++sync_locked_rows;
       if (sample.flags & 0x10u) ++valid_pixel_rows;
-      if ((sample.flags & 0xe0u) == 0xe0u) ++timestamped_rows;
+      if (sample.flags & 0x80u) ++timestamped_rows;
+      if ((sample.flags & 0x60u) == 0x60u) ++source_timestamped_rows;
       const auto &timing = sample.pipeline_timing;
       const auto key = std::make_pair(timing.bank_generation, timing.bank_sequence);
       if (timing.bank_sequence > 0 && timing.bank_callback_ns > 0 && seen_banks.insert(key).second)
