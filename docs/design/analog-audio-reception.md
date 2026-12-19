@@ -2,7 +2,7 @@
 
 ## Status
 
-Software implementation is present on this PR. The native CMake/CTest suite, PAL/NTSC synthetic IQ replay, ASan/UBSan suite, Android unit tests/debug APK, LGPL runtime substitution, source bundle and compiler-resolved license checks passed on baseline head `66004d1b406de0c0ce3b36b33e4bd5543c3c0982`. Subsequent Android audio-focus recovery and AudioTrack dead-object recovery changes require a fresh exact-head CI run. Real-device and VTX validation remain pending; the initial subcarrier/deviation/de-emphasis assumptions are not hardware-verified.
+Software implementation is present on PR #233. Exact-head validation passed on `5df4934e82703face85b5e245fa52c17a1998b90`: native CMake/CTest, full ASan/UBSan, synthetic PAL/NTSC IQ replay, Android unit tests/debug APK, APK packaging, Android runtime substitution of modified LGPL libusb, reproducible source bundle and compiler-resolved Kestrel license include closure. Real-device and VTX validation remain pending; the initial subcarrier/deviation/de-emphasis assumptions are not hardware-verified.
 
 ### Verified signal path and important filter constraint
 
@@ -116,9 +116,9 @@ The audio source-selection/mixing path must never block or reset video/Fusion pr
 - [x] Retain the previous Fusion source on ties/unavailable percentages; require a 5% lead, 350 ms confirmation and 500 ms minimum dwell; switch immediately on SingleA/SingleB fallback. Keep both demodulators running and fade PCM at the output boundary without resetting either lane.
 - [ ] Validate Combine audio quality under real receiver timing/phase/level differences. The implementation reuses the existing IQ combiner rather than adding a second post-demod mixer.
 - [x] Add native tests for tone recovery, frequency offset, noise rejection, clipping, queue overflow, stale generations and filter bandwidth preservation.
-- [ ] Add Android tests for playback lifecycle and audio focus/device routing where feasible.
+- [x] Add Android tests for playback lifecycle and audio focus/device routing where feasible; Android unit tests pass on the exact PR head.
 - [ ] Measure incremental CPU, memory, queue depth, audio latency and video-filter impact on representative devices.
-- [ ] Run the relevant native, sanitizer, replay and Android build/test matrix on the exact PR head.
+- [x] Run the relevant native, sanitizer, replay and Android build/test matrix on the exact PR head (5df4934e82703face85b5e245fa52c17a1998b90).
 - [ ] Hardware acceptance: verify at least one audio-capable VTX and one video-only VTX; test PAL and NTSC if supported by the hardware.
 
 ## Acceptance criteria
