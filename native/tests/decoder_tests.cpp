@@ -149,6 +149,7 @@ static void optical_capture_counts_pal_and_ntsc_fields() {
     int callbacks = 0, completed_fields = 0;
     std::map<uint64_t, std::set<int>> rows_by_field;
     std::set<uint64_t> completed_sequences;
+    uint64_t last_captured_sequence = 0;
     PictureOpts picture;
     picture.strips = true;
     kp::OpticalLineCapture capture;
@@ -160,14 +161,13 @@ static void optical_capture_counts_pal_and_ntsc_fields() {
       // The stream starts mid-field, so the first output identity can legitimately contain
       // only the tail of a field. Validate every field that actually reaches its final strip.
       kp::OpticalLineSample sample{};
-      uint64_t last_sequence = 0;
       while (capture.pop(sample)) {
         rows_by_field[sample.field_sequence].insert(sample.picture_row);
-        last_sequence = sample.field_sequence;
+        last_captured_sequence = sample.field_sequence;
       }
       if (frame.finished()) {
         ++completed_fields;
-        if (last_sequence != 0) completed_sequences.insert(last_sequence);
+        if (last_captured_sequence != 0) completed_sequences.insert(last_captured_sequence);
       }
     }, DecoderOpts{}, picture, {}, LineSinkIdentity{17, 29, true});
     feed(fe, signal);
