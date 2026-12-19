@@ -225,7 +225,7 @@ bool accepts_receiver_timestamp_without_source_timestamp() {
                   measurement.stats().rejected_observations == 0;
   std::cout << (ok ? "ok   " : "FAIL ")
             << "receiver-side observation remains valid without source-line timing\\n";
-  return ok;
+            << "receiver-side observation remains valid without source-line timing\n";
 }
 
 bool rejects_invalid_raster_metadata() {
