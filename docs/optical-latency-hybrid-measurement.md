@@ -6,6 +6,21 @@ The optical loopback result currently has two distinct endpoints: the target's d
 
 The implementation must not collapse these endpoints into one number or apply an assumed USB/CPU delay correction.
 
+## Timestamp boundaries — do not conflate these endpoints
+
+The optical result and the received-preview display diagnostic answer different questions:
+
+| Event | Timestamp / boundary | Meaning | Does not mean |
+|---|---|---|---|
+| PRBS target presentation | `presented_s` recorded by `record_presented()`; selected provider is SurfaceFlinger present-fence or the HWUI frame-commit fallback | Time the target transition is submitted/presented by the Android display pipeline | A direct photon/scanout timestamp. The HWUI fallback is only a commit proxy. |
+| Receiver output | `receiver_output_time_s`, sampled from the host steady clock at the final selected-mode `FrameSink` callback, after Fusion assembly, `FrameGate`, and `g_screen->post()` | When the decoded raster reaches the app's receiver-output callback boundary | When that received raster is actually presented or illuminated by the Android panel. |
+| Received-preview presentation diagnostic | Per-present EGL/display timing, paired by the exact renderer present ID; otherwise the documented compositor/front-buffer expected estimate | Concurrent estimate of the received preview's age at the display-presentation boundary | A one-to-one association between a particular PRBS target transition and a particular received preview frame. It is not the optical correlation endpoint. |
+| Panel photons / physical scanout | Not timestamped by the current implementation | Actual visible illumination of the received video on the panel | Cannot be inferred from `g_screen->post()`, an EGL submit timestamp, or an HWUI commit callback. Requires an external optical instrument such as a photodiode or high-speed camera. |
+
+The optical correlation uses the target-presentation timestamp as its reference and `receiver_output_time_s` as its observation. Its result is therefore **target-presentation-to-receiver-output-callback latency**. It is not end-to-end latency to the received preview's panel presentation. Keep the separately reported received-preview timing and renderer pipeline stages separate; do not add them to, subtract them from, or rename the optical result as display-present latency.
+
+For a physical comparison, define the same start/end boundaries in the external measurement. A camera that observes the target and the received inset can validate an end-to-end visible loopback interval, but cannot by itself identify USB-only delay. Panel scanout/illumination claims require an optical measurement at the panel.
+
 ## Upstream reference and reuse boundary
 
 Reference: https://github.com/joshuabardwell/fpv-latency-tool
