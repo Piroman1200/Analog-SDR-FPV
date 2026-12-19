@@ -449,7 +449,7 @@ int main(int argc, char **argv) {
       if (expected_rows > 0 && field.second.size() == static_cast<size_t>(expected_rows) &&
           *field.second.begin() == 0 && *field.second.rbegin() == expected_rows - 1)
         ++complete_fields;
-    std::fprintf(stderr, "optical_capture fields=%llu complete_fields=%llu rejected=%llu rows=%llu drops=%llu standard=%s\\n",
+    std::fprintf(stderr, "optical_capture fields=%llu complete_fields=%llu rejected=%llu rows=%llu drops=%llu standard=%s\n",
                  static_cast<unsigned long long>(optical_capture.frames_detected()),
                  static_cast<unsigned long long>(complete_fields),
                  static_cast<unsigned long long>(optical_capture.frames_rejected()),
