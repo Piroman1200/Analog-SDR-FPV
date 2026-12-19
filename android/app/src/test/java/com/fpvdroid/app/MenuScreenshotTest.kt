@@ -459,8 +459,10 @@ class MenuScreenshotTest {
         val label = findLabel(menu) ?: throw AssertionError("diagnostic capture size label is present")
         assertEquals("capture size is not ellipsized", null, label.ellipsize)
         assertEquals("capture size remains single-line", 1, label.maxLines)
-        assertTrue("full 24 MiB label fits at font scale 1.5: measured=${label.paint.measureText(label.text)}, available=${label.width - label.paddingLeft - label.paddingRight}",
-            label.paint.measureText(label.text) <= label.width - label.paddingLeft - label.paddingRight)
+        val measuredLabelWidth = label.paint.measureText(label.text.toString())
+        val availableLabelWidth = label.width - label.paddingLeft - label.paddingRight
+        assertTrue("full 24 MiB label fits at font scale 1.5: measured=$measuredLabelWidth, available=$availableLabelWidth",
+            measuredLabelWidth <= availableLabelWidth)
     }
 
     /** Narrower still: the same screen with a camera cutout taking 68 dp of its width. */
