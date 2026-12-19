@@ -34,6 +34,35 @@ struct LineMeta {
   uint64_t stream_epoch = 0;
   double source_time_s = 0;
 };
+struct RowGapStats {
+  uint64_t gaps = 0, large_gaps = 0, early_row_resets = 0;
+  uint64_t field_sequence_changes = 0, stream_epoch_changes = 0;
+  int max_gap = 0;
+};
+RowGapStats row_gap_stats(const std::vector<LineMeta> &lines) {
+  RowGapStats stats;
+  for (size_t i = 1; i < lines.size(); ++i) {
+    const auto &previous = lines[i - 1];
+    const auto &current = lines[i];
+    const int field_rows = current.pal ? 288 : 242;
+    if (current.row == 0 && previous.row >= 0 && previous.row < field_rows - 32)
+      ++stats.early_row_resets;
+    if (current.row > 0 && previous.row > 0 &&
+        current.parity == previous.parity && current.field_sequence == previous.field_sequence) {
+      const int gap = static_cast<int>(current.row - previous.row - 1);
+      if (gap > 0) {
+        ++stats.gaps;
+        stats.max_gap = std::max(stats.max_gap, gap);
+        if (gap > 32) ++stats.large_gaps;
+      }
+    }
+    if (current.row > 0 && previous.row > 0 &&
+        current.field_sequence != previous.field_sequence) ++stats.field_sequence_changes;
+    if (current.row > 0 && previous.row > 0 &&
+        current.stream_epoch != previous.stream_epoch) ++stats.stream_epoch_changes;
+  }
+  return stats;
+}
 
 bool read_iq(FILE *file, std::vector<int16_t> &raw, std::vector<cf> &iq, size_t want, size_t &count) {
   count = std::fread(raw.data(), 4, std::min(want, kBlockSamples), file);
@@ -224,6 +253,8 @@ int main(int argc, char **argv) {
   const uint64_t input_a_hsync = count_hsync(line_meta_a), input_b_hsync = count_hsync(line_meta_b);
   const uint64_t input_a_holdover = count_holdover(line_meta_a), input_b_holdover = count_holdover(line_meta_b);
   const uint64_t input_a_samples = count_samples(line_meta_a), input_b_samples = count_samples(line_meta_b);
+  const RowGapStats input_a_gaps = row_gap_stats(line_meta_a);
+  const RowGapStats input_b_gaps = row_gap_stats(line_meta_b);
 
   uint64_t input_time_pairs = 0, input_identity_pairs = 0, input_row_mismatch = 0;
   uint64_t input_parity_mismatch = 0, input_hsync_both = 0, input_holdover_both = 0;
