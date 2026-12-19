@@ -97,9 +97,10 @@ bool OpticalLineCapture::push_frame(const Frame &frame) {
       source_time_valid = false;
     _last_captured_row = -1;
     _have_frame = true;
-    // Decoder-local parity can differ between A and B. Anchor the first output field to
-    // its source, then advance parity by output-field order, not by the active decoder.
-    _last_field_parity = new_source ? frame.field_parity : 1 - _last_field_parity;
+    // Decoder-local parity can differ between A and B during a mid-field switch.
+    // Keep the parity from the first strip of this output field; never invent parity
+    // by toggling because complete fields may have been dropped upstream.
+    _last_field_parity = frame.field_parity;
     _last_input_generation = frame.input_stream_generation;
     _last_source_time = source_time_valid ? source_first : 0;
   } else if (!_have_frame || frame.input_stream_generation != _last_input_generation) {

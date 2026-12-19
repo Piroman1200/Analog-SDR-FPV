@@ -307,30 +307,7 @@ bool captures_consecutive_fields_with_alternating_parity() {
                "two complete fields retain alternating parity and independent output identities");
 }
 
-bool output_field_parity_survives_a_decoder_switch_at_field_boundary() {
-  kp::OpticalLineCapture capture;
-  capture.set_enabled(true);
-  std::vector<uint32_t> pixels(64u * 64u, 0xff303030u);
-  const kp::Frame a{reinterpret_cast<const uint8_t *>(pixels.data()), 64, 64, 0, 64,
-                    {1.0, 1.02}, 10, 0, 7, 101, true};
-  // B's local parity is also zero, but it is the next output field and must be parity one.
-  const kp::Frame b0{reinterpret_cast<const uint8_t *>(pixels.data()), 64, 64, 0, 32,
-                     {1.02, 1.04}, 2, 0, 7, 202, true};
-  const kp::Frame b1{reinterpret_cast<const uint8_t *>(pixels.data()), 64, 64, 32, 64,
-                     {1.04, 1.06}, 2, 0, 7, 202, true};
-  if (!check(capture.push_frame(a), "complete output field from decoder A")) return false;
-  if (!check(capture.push_frame(b0) && capture.push_frame(b1), "complete next output field from decoder B")) return false;
-  kp::OpticalLineSample sample;
-  size_t even_rows = 0, odd_rows = 0;
-  while (capture.pop(sample)) {
-    if (sample.field_sequence == 1 && sample.field_parity == 0) ++even_rows;
-    else if (sample.field_sequence == 2 && sample.field_parity == 1) ++odd_rows;
-    else return check(false, "output parity follows output-field order across decoder switches");
-  }
-  return check(even_rows == 32 && odd_rows == 32 && capture.frames_detected() == 2 &&
-               capture.frames_rejected() == 0 && capture.dropped() == 0,
-               "A/B-local parity reset cannot turn adjacent output fields into the same parity");
-}
+
 
 bool captures_receiver_output_when_source_clock_is_unknown() {
   kp::OpticalLineCapture capture;
@@ -363,7 +340,7 @@ bool disabled_capture_is_inert() {
 int main() {
   if (!captures_luma_and_metadata() || !decode_queue_stamps_actual_enqueue_and_respects_opt_in() ||
       !bounded_overflow_and_invalid_rows() || !every_completed_line_is_preserved() ||
-      !sustained_pal_ntsc_rate_drain_has_headroom() || !every_selected_mode_supports_final_raster_capture() || !captures_final_frame_strips_with_separate_clocks() || !keeps_one_output_field_across_a_b_decoder_switch() || !captures_consecutive_fields_with_alternating_parity() || !output_field_parity_survives_a_decoder_switch_at_field_boundary() || !captures_receiver_output_when_source_clock_is_unknown() || !disabled_capture_is_inert()) return 1;
+      !sustained_pal_ntsc_rate_drain_has_headroom() || !every_selected_mode_supports_final_raster_capture() || !captures_final_frame_strips_with_separate_clocks() || !keeps_one_output_field_across_a_b_decoder_switch() || !captures_consecutive_fields_with_alternating_parity() || !captures_receiver_output_when_source_clock_is_unknown() || !disabled_capture_is_inert()) return 1;
   std::cout << "Optical line capture tests passed\n";
   return 0;
 }

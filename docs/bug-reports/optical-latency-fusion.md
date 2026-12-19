@@ -10,7 +10,7 @@
 
 1. Capture each available final selected-mode output frame/field and every unique row delivered in strips.
 2. Use the same final `FrameSink` for Off, Best, Combine and Fusion; Fusion capture must occur after field assembly and `FrameGate`.
-3. Preserve actual output field sequence, parity and stream/decoder generations. Do not infer parity by toggling when fields can be dropped.
+3. Preserve actual output field sequence, parity and stream/decoder generations. Do not infer parity by toggling when fields can be dropped; during a mid-field A/B switch, keep the parity from the first strip of that output field.
 4. Keep target presentation timestamps, source sample timestamps and receiver output timestamps as separate values.
 5. Count completed output frames, target transitions recorded/rejected, valid first-change observations, valid full-frame observations and accepted runs independently.
 6. Classify rejected observations by reason and expose those counts in the result.
