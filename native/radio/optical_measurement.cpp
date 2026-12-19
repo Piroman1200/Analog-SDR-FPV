@@ -131,8 +131,9 @@ void OpticalMeasurement::push_line(const OpticalLineSample &line) {
     reject_metadata(_stats.rejected_invalid_source_timestamp);
     return;
   }
-  if (completion_time_valid && (!source_time_valid || !std::isfinite(line.row_completion_time_s) ||
-                                line.row_completion_time_s < line.source_line_time_s)) {
+  if (completion_time_valid && (!std::isfinite(line.row_completion_time_s) ||
+                                line.row_completion_time_s <= 0 ||
+                                (source_time_valid && line.row_completion_time_s < line.source_line_time_s))) {
     reject_metadata(_stats.rejected_invalid_completion_timestamp);
     return;
   }
