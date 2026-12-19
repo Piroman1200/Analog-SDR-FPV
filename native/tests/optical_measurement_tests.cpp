@@ -295,7 +295,8 @@ int main() {
   ok = rejects("decoder restart", decoderRestart) && ok;
   ok = characterizes_transitions() && ok;
   ok = rejects_ambiguous_transition_correlation() && ok;
-  ok = uses_receiver_output_clock_not_source_sample_clock() && ok;\n  ok = rejects_invalid_raster_metadata() && ok;
+  ok = uses_receiver_output_clock_not_source_sample_clock() && ok;
+  ok = rejects_invalid_raster_metadata() && ok;
   ok = keeps_state_safe() && ok;
   ok = rejects_invalid_presentation_timestamps() && ok;
   return ok ? 0 : 1;
