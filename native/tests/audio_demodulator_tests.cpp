@@ -125,11 +125,11 @@ bool audio_input_queue_is_bounded_and_returns_moved_buffers() {
   kp::AudioDemodBlockQueue queue;
   for (int i = 0; i < static_cast<int>(kp::AudioDemodBlockQueue::kCapacity); ++i) {
     std::vector<float> samples(16, static_cast<float>(i + 1));
-    if (!check(queue.push(samples, 4, 7, 0) && samples.empty(),
+    if (!check(queue.push(samples, 4, 7, 0, true) && samples.empty(),
                "audio input queue takes ownership of a decoder buffer")) return false;
   }
   std::vector<float> overflow(16, 99.0f);
-  if (!check(!queue.push(overflow, 4, 7, 0) && !overflow.empty() &&
+  if (!check(!queue.push(overflow, 4, 7, 0, true) && !overflow.empty() &&
              queue.dropped_blocks() == 1,
              "full audio input queue drops without stealing the decoder buffer")) return false;
   kp::AudioDemodBlock block;
