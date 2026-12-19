@@ -6,6 +6,7 @@
 #include <string>
 
 #include "latency.h"
+#include "frame_damage.h"
 
 using namespace kp;
 
@@ -23,6 +24,17 @@ static bool near(float a, double b) { return std::fabs(a - b) < 0.01; }
 
 // Whole fields: a present each, the picture's top line taken a field before its bottom; the display shows each
 // present 10 ms after it was handed over.
+static void restored_back_buffer_marks_entire_raster_dirty() {
+  const FrameDamage restored = merge_frame_damage(576, 0, 576, 0, 24, true);
+  CHECK(restored.lo == 0 && restored.hi == 576);
+  const FrameDamage first = merge_frame_damage(576, 0, 576, 4, 12, false);
+  const FrameDamage second = merge_frame_damage(first.lo, first.hi, 576, 12, 20, false);
+  CHECK(first.lo == 4 && first.hi == 12);
+  CHECK(second.lo == 4 && second.hi == 20);
+  const FrameDamage whole = merge_frame_damage(576, 0, 576, 0, 576, false);
+  CHECK(whole.lo == 0 && whole.hi == 576);
+}
+
 static void whole_fields() {
   LatencyMeter m;
   std::map<uint64_t, int64_t> shown;  // what the display says of each present
@@ -116,6 +128,7 @@ static void the_window_for_the_app_and_the_log() {
 }
 
 int main() {
+  restored_back_buffer_marks_entire_raster_dirty();
   whole_fields();
   replaced_presents_go_up_with_the_next();
   the_window_for_the_app_and_the_log();
