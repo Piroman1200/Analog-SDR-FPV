@@ -48,16 +48,22 @@ bool test_mismatch_and_skew_drop(){
   la=line(px,2.0,5);lb=line(px,2.01,5);push(a, la);push(b, lb);
   return check(p.next(2.02,out)==kp::FusionPairStatus::DroppedSkew,"excessive timestamp skew rejected");
 }
-bool test_standard_parity_vswitch_and_generation_are_not_crossmatched(){
-  kp::FusionLineQueue<8>a,b;std::array<uint32_t,720>px{};
-  push(a, line(px,3.0,7,0,true,true,11,4));push(b, line(px,3.0001,7,0,true,false,12,8));
-  kp::FusionLinePairer<8> p(a,b,{0,0,0,0,true});kp::FusionLinePair out;
-  if(!check(p.next(3.01,out)==kp::FusionPairStatus::DroppedMismatch,"PAL V-switch mismatch rejected"))return false;
-  a.clear_consumer();b.clear_consumer();
-  push(a, line(px,3.02,7,1,true,true,11,4));push(b, line(px,3.0201,7,0,true,true,12,8));
-  return check(p.next(3.03,out)==kp::FusionPairStatus::DroppedMismatch,"field parity mismatch rejected");
-}
-bool test_video_standard_and_width_mismatches_are_rejected() {
+bool test_pal_v_switch_is_source_local_but_field_parity_is_not() {
+  kp::FusionLineQueue<8> a, b;
+  std::array<uint32_t, 720> pixels{};
+  push(a, line(pixels, 3.0, 7, 0, true, true, 11, 4));
+  push(b, line(pixels, 3.0001, 7, 0, true, false, 11, 8));
+  kp::FusionLinePairer<8> pairer(a, b, {0, 0, 0, 0, true});
+  kp::FusionLinePair out;
+  if (!check(pairer.next(3.01, out) == kp::FusionPairStatus::Pair,
+             "PAL-V switch difference does not block matching output rows")) return false;
+  if (!check(pairer.consume_pair(), "PAL-V differing pair releases normally")) return false;
+
+  push(a, line(pixels, 3.02, 7, 1, true, true, 11, 4));
+  push(b, line(pixels, 3.0201, 7, 0, true, true, 11, 8));
+  return check(pairer.next(3.03, out) == kp::FusionPairStatus::DroppedMismatch,
+               "field-parity mismatch remains a hard pairing boundary");
+}bool test_video_standard_and_width_mismatches_are_rejected() {
   kp::FusionLineQueue<4> a, b;
   std::array<uint32_t, 720> pixels_a{}, pixels_b{};
   auto pal = line(pixels_a, 7.0, 12, 0, true, false);
@@ -322,7 +328,7 @@ bool test_callback_arrival_freshness_is_enforced(){
 int main(){
  if(!test_pair_with_clock_offset_and_drift()||!test_mismatch_and_skew_drop()||
     !test_video_standard_and_width_mismatches_are_rejected()||
-    !test_standard_parity_vswitch_and_generation_are_not_crossmatched()||
+    !test_pal_v_switch_is_source_local_but_field_parity_is_not()||
     !test_queue_is_bounded_and_validates_input()||!test_runtime_queue_capacity_absorbs_worker_scheduling_bursts()||
     !test_runtime_queue_spsc_concurrent_producer_consumer()||
     !test_generation_change_flushes_both_queues()||
