@@ -2,9 +2,10 @@
 """Replay both 12-bit receiver lanes from a committed SDFP v2 diagnostic ZIP.
 
 The archive contains the adapter's original packed Bank.data payload. This tool
-extracts each lane as the signed CS16 stream consumed by kp_replay, then runs
-the real desktop decoder on each lane independently. It is a decoder replay,
-not a hardware latency calibration or a simulation of Android scheduling.
+extracts each lane as the signed CS16 stream consumed by kp_replay, checks both
+decoders independently, then replays both streams together through the production
+FusionLineRuntime, FusionFieldAssembler and FrameGate. It is not a hardware latency
+calibration or a simulation of Android scheduling.
 """
 from __future__ import annotations
 
@@ -13,7 +14,6 @@ import math
 import pathlib
 import re
 import struct
-import subprocess
 import subprocess
 import tempfile
 import zipfile
