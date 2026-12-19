@@ -32,12 +32,14 @@
 
 - The post path now records the entire raster as dirty whenever it restores a buffer after the swap.
 - Ordinary strip callbacks still accumulate only their changed row range.
-- A host regression test covers restore-after-swap, ordinary strip accumulation and full-frame updates.
+- The copy-and-damage decision is factored into `update_frame_buffer()` in `native/render/frame_damage.h`; both Android `Screen::post()` and host tests call this exact operation.
+- Host regression tests verify that a strip callback after a buffer swap restores every row from the decoder's full backing raster and marks the full raster dirty, while ordinary strips copy and mark only their own rows.
+- These tests cover the copy/damage seam, not EGL upload, row/field assembly, Vsync scheduling or on-device presentation.
 
 **Validation**
 
-- Native screen regression test is included in the existing `kp_screen_tests` target.
-- Exact-head native CI and Android build are pending.
+- Host screen regression coverage is included in the existing `kp_screen_tests` target.
+- Exact-head native CI and Android build for the integration seam are pending.
 - Physical comparison in Off, Best, Combine and Fusion remains required.
 
 **Status:** implementation committed; awaiting exact-head CI and device verification.
