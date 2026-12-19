@@ -495,6 +495,8 @@ bool replay_diagnostic_capture() {
             "real decoded rows assemble into display strips") &&
       check(assembly.row_order_rejections == 0, "real capture has no field row-order discontinuities") &&
       check(queue_rejections == 0, "real capture rows are accepted by the bounded Fusion queues") &&
+      check(assembler_push_rejections == 0,
+            "real capture rows are accepted by the frame assembler") &&
       check(!bad_frame, "real capture replay has valid frame geometry");
   return ok;
 #endif
@@ -502,11 +504,25 @@ bool replay_diagnostic_capture() {
 
 }  // namespace
 
-int main() {
-  const bool ntsc = replay_standard(kNtscTv);
-  const bool pal = replay_standard(kPalTv);
-  if (!ntsc || !pal) return 1;
-  if (!replay_diagnostic_capture()) return 1;
-  std::puts("Synthetic and device-capture dual-IQ fusion replay passed");
+int main(int argc, char **argv) {
+  // CTest invokes each mode independently so the recorded-SDR CI gate cannot
+  // be masked by a synthetic PAL/NTSC regression (or vice versa).
+  const bool synthetic_only = argc == 2 && std::strcmp(argv[1], "--synthetic-only") == 0;
+  const bool recorded_only = argc == 2 && std::strcmp(argv[1], "--recorded-only") == 0;
+  if (argc > 2 || (argc == 2 && !synthetic_only && !recorded_only)) {
+    std::fprintf(stderr, "Usage: %s [--synthetic-only|--recorded-only]\n", argv[0]);
+    return 2;
+  }
+
+  if (!recorded_only) {
+    const bool ntsc = replay_standard(kNtscTv);
+    const bool pal = replay_standard(kPalTv);
+    if (!ntsc || !pal) return 1;
+  }
+  if (!synthetic_only && !replay_diagnostic_capture()) return 1;
+
+  if (synthetic_only) std::puts("Synthetic PAL/NTSC dual-IQ fusion replay passed");
+  else if (recorded_only) std::puts("Recorded SDR dual-IQ fusion replay passed");
+  else std::puts("Synthetic and device-capture dual-IQ fusion replay passed");
   return 0;
 }
