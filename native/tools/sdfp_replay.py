@@ -85,7 +85,7 @@ def extract_lanes(raw: bytes, paths: tuple[pathlib.Path, pathlib.Path]):
 
 
 def replay(kp_replay: pathlib.Path, recording: pathlib.Path, sample_rate: float,
-           shift_hz: float, lane: str):
+           shift_hz: float, lane: str, sample_count: int):
     command = [
         str(kp_replay), str(recording),
         "--offset", str(shift_hz),
@@ -93,26 +93,52 @@ def replay(kp_replay: pathlib.Path, recording: pathlib.Path, sample_rate: float,
         "--undc",
         "--frames",
     ]
-    result = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                            check=False, timeout=120)
-    if result.returncode:
-        raise RuntimeError(
-            f"{lane} replay exited {result.returncode}: "
-            f"{result.stderr.decode(errors='replace')[-4000:]}"
-        )
 
-    frame_sizes = {720 * 576 * 4: "PAL", 720 * 484 * 4: "NTSC"}
-    matches = [(size, standard) for size, standard in frame_sizes.items()
-               if len(result.stdout) % size == 0]
-    if not result.stdout:
-        return 0, "none", result.stderr.decode(errors="replace")[-1200:]
-    if len(matches) != 1:
-        raise RuntimeError(
-            f"{lane} replay emitted {len(result.stdout)} bytes, not a whole number "
-            f"of PAL/NTSC fields; stderr: {result.stderr.decode(errors='replace')[-2000:]}"
-        )
-    size, standard = matches[0]
-    return len(result.stdout) // size, standard, result.stderr.decode(errors="replace")[-1200:]
+    def run(args: list[str]):
+        result = subprocess.run(args, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                check=False, timeout=120)
+        if result.returncode:
+            raise RuntimeError(
+                f"{lane} replay exited {result.returncode}: "
+                f"{result.stderr.decode(errors='replace')[-4000:]}"
+            )
+        frame_sizes = {720 * 576 * 4: "PAL", 720 * 484 * 4: "NTSC"}
+        matches = [(size, standard) for size, standard in frame_sizes.items()
+                   if len(result.stdout) % size == 0]
+        if not result.stdout:
+            return 0, "none", result.stderr.decode(errors='replace')[-1200:]
+        if len(matches) != 1:
+            raise RuntimeError(
+                f"{lane} replay emitted {len(result.stdout)} bytes, not a whole number "
+                f"of PAL/NTSC fields; stderr: {result.stderr.decode(errors='replace')[-2000:]}"
+            )
+        size, standard = matches[0]
+        return len(result.stdout) // size, standard, result.stderr.decode(errors='replace')[-1200:]
+
+    count, standard, log = run(command)
+    if count:
+        return count, standard, log
+
+    # Short diagnostic captures can end just as the decoder acquires sync. Replay one
+    # field-period from the tail repeatedly so the recorded RF samples continue long
+    # enough to emit complete fields. The source samples are unchanged; only the
+    # playback duration is extended, and the log makes this fallback explicit.
+    for field_hz in (50.0, 59.94):
+        loop_samples = round(sample_rate / field_hz)
+        if sample_count < loop_samples:
+            continue
+        start_sample = sample_count - loop_samples
+        extended = command + [
+            "--start", format(start_sample / sample_rate, ".12g"),
+            "--loop", str(loop_samples),
+            "--seconds", "0.5",
+        ]
+        count, standard, log = run(extended)
+        if count:
+            return count, standard, (
+                f"tail segment repeated at {field_hz:g} fields/s for decoder warm-up; {log}"
+            )
+    return count, standard, log
 
 
 def main() -> int:
@@ -130,8 +156,8 @@ def main() -> int:
         records, samples, gaps, sample_rate, shift_hz, first = extract_lanes(
             raw, (lane_a, lane_b)
         )
-        count_a, standard_a, log_a = replay(args.kp_replay, lane_a, sample_rate, shift_hz, "A")
-        count_b, standard_b, log_b = replay(args.kp_replay, lane_b, sample_rate, shift_hz, "B")
+        count_a, standard_a, log_a = replay(args.kp_replay, lane_a, sample_rate, shift_hz, "A", samples)
+        count_b, standard_b, log_b = replay(args.kp_replay, lane_b, sample_rate, shift_hz, "B", samples)
 
     duration_ms = samples / sample_rate * 1000.0
     print(
