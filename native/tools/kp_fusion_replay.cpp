@@ -30,23 +30,13 @@ bool read_iq(FILE *file, std::vector<int16_t> &raw, std::vector<cf> &iq, size_t 
 }
 
 int main(int argc, char **argv) {
-  if (argc != 5) {
+  if (argc != 7 || std::string(argv[3]) != "--fs" || std::string(argv[5]) != "--offset") {
     std::fprintf(stderr, "usage: kp_fusion_replay RECEIVER_A.cs16 RECEIVER_B.cs16 --fs HZ --offset HZ\n");
     return 2;
   }
   const std::string file_a = argv[1], file_b = argv[2];
-  if (std::string(argv[3]) != "--fs" || std::string(argv[4]) == "--offset") {
-    std::fprintf(stderr, "usage: kp_fusion_replay RECEIVER_A.cs16 RECEIVER_B.cs16 --fs HZ --offset HZ\n");
-    return 2;
-  }
-  // Accept the two numeric parameters as positional values after the two lane files.
-  // The wrapper supplies --fs=... and --offset=... as separate argv tokens.
-  if (argc != 6 || std::string(argv[4]) != "--offset") {
-    std::fprintf(stderr, "usage: kp_fusion_replay RECEIVER_A.cs16 RECEIVER_B.cs16 --fs HZ --offset HZ\n");
-    return 2;
-  }
-  const double fs = std::atof(argv[3]);
-  const double offset = std::atof(argv[5]);
+  const double fs = std::atof(argv[4]);
+  const double offset = std::atof(argv[6]);
   if (!(fs > 0.0) || !std::isfinite(fs) || !std::isfinite(offset)) return 2;
 
   FILE *a = std::fopen(file_a.c_str(), "rb");
