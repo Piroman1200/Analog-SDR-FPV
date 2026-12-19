@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <iostream>
 #include <utility>
+#include <vector>
 
 namespace {
 bool check(bool ok, const char *what) {
