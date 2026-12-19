@@ -1,5 +1,6 @@
 // kp_screen_tests: the screen's rules that need no GL (ctest: "screen"). Plain checks, as in radio_tests.cpp.
-#include <array>\n#include <cmath>
+#include <array>
+#include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <map>
@@ -157,7 +158,8 @@ static void the_window_for_the_app_and_the_log() {
 }
 
 int main() {
-  restored_back_buffer_copies_full_raster_and_marks_it_dirty();\n  ordinary_strip_copies_and_marks_only_its_rows();
+  restored_back_buffer_copies_full_raster_and_marks_it_dirty();
+  ordinary_strip_copies_and_marks_only_its_rows();
   whole_fields();
   replaced_presents_go_up_with_the_next();
   the_window_for_the_app_and_the_log();
